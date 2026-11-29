@@ -3106,3 +3106,138 @@ test("rejects compound scheduler writes, legacy octal textContent keys, awaiting
 		assert.equal(audit(`${card}${good}`, page).status, 0, good);
 	}
 });
+
+test("handles object-key exits, IIFE arg safety, listener signal lifetime, cancel bindings, U+2028/2029 keys, helper removals, spaced member receivers, and async scripts", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Object/property names like `return:` are not control-flow exits, while real `return;` remains rejected.
+	for (const good of [
+		`(() => { const cfg = { return: 1, throw: 2 }; ${body} })();`,
+		`(() => { const cfg = { return() { const x = 1; } }; ${body} })();`,
+		`(() => { const v = obj . return; ${body} })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`(() => { const cfg = { return: 1 }; return; ${body} })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 2. IIFE activation accounts for argument evaluation: zero-arg and safe literals pass; throwing/unproven args fail.
+	for (const good of [
+		`(() => { ${body} })();`,
+		`((a, b, x, d, e) => { ${body} })(1, "ok", true, null, \`plain\`);`,
+		`(function (x) { ${body} })(undefined);`,
+		`!function (x) { ${body} }(42);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`((x) => { ${body} })(mayThrow());`,
+		`((x) => { ${body} })(a.b);`,
+		`((x) => { ${body} })(unknownVar);`,
+		`!function (x) { ${body} }(mayThrow());`,
+		`((x) => { ${body} })(\`\${mayThrow()}\`);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 3. Inline and named lifecycle listeners reject unproven AbortSignal options while keeping signal-free registrations eligible.
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: false, signal: undefined });`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { signal: ac.signal });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, opts);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { signal: ac.signal });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { ...opts });`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 4. Timer cancellation verifies binding and receiver; mock.clearTimeout(id) and shadowed clearTimeout do not cancel.
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); mock.clearTimeout(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); mock . clearTimeout(id);`,
+		`const clearTimeout = () => {}; const id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); window.clearInterval(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); globalThis.clearTimeout(id);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 5. Computed-key textContent checks use offset-aligned lexer output without losing keys after U+2028/U+2029 comments.
+	for (const bad of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2028'textContent'] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2029\`textContent\`] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>document.querySelector('#c1 script')[// c\u2028'text'] = 'flowchart LR\\nX --> Y';</script><script type="module">const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2028'dataset'] = 'ok'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s[// c\u2028'textContent'] = 'x'; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 6. Removal scan ignores helpers that cannot run before dispatch while blocking removals invoked after registration.
+	for (const good of [
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`,
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } cleanup(); document.addEventListener('DOMContentLoaded', draw);`,
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} cleanup(); } document.addEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); cleanup();`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); (() => { document.removeEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 7. Lifecycle matcher rejects member accesses with whitespace around `.` while preserving bare and supported global calls.
+	for (const bad of [
+		`customObj . addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`customObj . document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`function draw() { ${lifeBody} } customObj . addEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+	for (const good of [
+		`window . addEventListener('load', () => { ${lifeBody} });`,
+		`window . document . addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+
+	// 8. Async classic and module scripts cannot certify DOMContentLoaded before dispatch; non-async modules, sync classic scripts, and load stay eligible.
+	for (const bad of [
+		`<script async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module" async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module">await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module">document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module" async>window.addEventListener('load', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+});

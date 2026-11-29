@@ -217,7 +217,7 @@ const TAG_ATTRIBUTE_RE = new RegExp(
 const VARIANT_ATTRIBUTE_NAMES = new Set(["class", "classname", "variant", "data-variant", "data-testid"]);
 
 /** A `textContent` or `text` template-literal key after blankNonCodeText (body blanked, length kept). */
-const TEMPLATE_TEXT_CONTENT_KEY = String.raw`\x60 *\x60`;
+const TEMPLATE_TEXT_CONTENT_KEY = String.raw`\x60[ \n]*\x60`;
 
 /**
  * Confirms that a write matched in masked source names textContent or text in the raw source.
@@ -227,15 +227,22 @@ const TEMPLATE_TEXT_CONTENT_KEY = String.raw`\x60 *\x60`;
  * @return {boolean} False only for a blanked template key that is not `textContent` or `text`.
  */
 function isTextContentKey(write, rawSource) {
-  // Comments between tokens are not code: validate syntax with them blanked; keys come from the raw text.
-  const raw = rawSource.slice(write.index, write.index + write[0].length).replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, " ");
-  if (/(?:^|[^\]])\.\s*(?:textContent|text)\b\s*(?:(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=|\+\+|--)?$/.test(raw)) {
+  // `write[0]` comes from the offset-aligned lexer output (`literalSource`), which already
+  // stripped comments (including U+2028/U+2029 line terminators); read only the key's literal
+  // span from `rawSource` to decode escapes and blanked template contents.
+  const masked = write[0];
+  if (/(?:^|[^\]])\.\s*(?:textContent|text)\b\s*(?:(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=|\+\+|--)?$/.test(masked)) {
     return true;
   }
-  const key = /\[\s*(?:'((?:[^'\\\r\n]|\\[\s\S])*)'|"((?:[^"\\\r\n]|\\[\s\S])*)"|\x60((?:[^\x60\\$]|\\[\s\S]|\$(?!\{))*)\x60)\s*\]\s*(?:(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=|\+\+|--)?$/.exec(raw);
-  if (!key) return false;
-  const isQuoted = key[1] !== undefined || key[2] !== undefined;
-  const rawKey = key[1] ?? key[2] ?? key[3] ?? "";
+  const keyMatch = /\[\s*('(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*"|\x60[ \n]*\x60)\s*\]\s*(?:(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=|\+\+|--)?$/.exec(masked);
+  if (!keyMatch) return false;
+  const keyOffset = keyMatch.index + keyMatch[0].search(/['"`]/);
+  const keyStart = write.index + keyOffset;
+  const rawLiteral = rawSource.slice(keyStart, keyStart + keyMatch[1].length);
+  const quote = rawLiteral[0];
+  if ((quote !== "'" && quote !== '"' && quote !== "`") || rawLiteral[rawLiteral.length - 1] !== quote) return false;
+  const isQuoted = quote !== "`";
+  const rawKey = rawLiteral.slice(1, -1);
   const escapeRe = isQuoted
     ? /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|([0-3][0-7]{0,2}|[4-7][0-7]?)|(?:\r\n?|\n|\u2028|\u2029)|([\s\S]))/g
     : /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|((?!))|(?:\r\n?|\n|\u2028|\u2029)|([\s\S]))/g;
@@ -258,12 +265,24 @@ function isTextContentKey(write, rawSource) {
  * @param {string} executable - Comment- and string-masked script source.
  * @param {string} handle - The identifier holding the scheduler return value.
  * @param {string} scheduler - The scheduling function name.
+ * @param {(name: string) => boolean} [isUnshadowed] - Predicate verifying a global binding is unshadowed.
  * @return {boolean} True only for a cancel call that pairs with the scheduler; microtasks are never cancellable.
  */
-function cancelsSchedulerHandle(executable, handle, scheduler) {
+function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true) {
   const cancel = { setTimeout: "clearTimeout|clearInterval", setInterval: "clearInterval|clearTimeout", requestAnimationFrame: "cancelAnimationFrame" }[scheduler];
   if (!cancel || handle === undefined) return false;
-  return new RegExp(String.raw`(?<![\w$])(?:${cancel})\s*\(\s*${handle.replace(/\$/g, "\\$")}\s*\)`).test(executable);
+  const re = new RegExp(
+    String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(\s*${handle.replace(/\$/g, "\\$")}\s*\)`,
+    "g"
+  );
+  for (const m of executable.matchAll(re)) {
+    if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
+    const [, owner, cancelName] = m;
+    if (owner && !isUnshadowed(owner)) continue;
+    if (!isUnshadowed(cancelName)) continue;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1980,7 +1999,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (regStatement === null || /^\s*(?:if|else|while|for|do|switch|with)(?![\w$])/.test(regStatement) || /&&|\|\||\?|=>/.test(regStatement)) return false;
           // A timer whose handle is cancelled in the scope may never run for this iteration.
           const handle = /([A-Za-z_$][\w$]*)\s*=\s*(?:window\s*\.\s*)?$/.exec(head.slice(0, timerCall.index))?.[1];
-          const cancelled = cancelsSchedulerHandle(executable, handle, timerCall[1]);
+          const cancelled = cancelsSchedulerHandle(executable, handle, timerCall[1], isUnshadowedScheduler);
           if (!cancelled) {
             // A return/throw in the callback (at any brace depth, outside nested functions)
             // before the read or render can end the callback early.
@@ -2415,7 +2434,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const writes = new RegExp(`${target}\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|[+\\-*/%&|^])=|\\+\\+|--)`, "g");
     const prefixWrites = new RegExp(`(?:\\+\\+|--)\\s*${target}`, "g");
     if ([...literalSource.matchAll(writes), ...literalSource.matchAll(prefixWrites)]
-      .some(write => writeCanPrecedeRead(write.index) && isTextContentKey(write, rawSource) && mayBeSelectedScript(write[1], write.index))) return false;
+      .some(write => executable[write.index] === literalSource[write.index] && writeCanPrecedeRead(write.index) && isTextContentKey(write, rawSource) && mayBeSelectedScript(write[1], write.index))) return false;
     // Structural edits can change which script the card query returns (for example removing
     // the first matching script), so the read no longer proves this payload. Edits elsewhere,
     // such as replacing a separate diagram host's markup or appending after the script, keep it.
@@ -2707,6 +2726,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (nestedFns.some(fn => fn.body < idx && idx < fn.end)) continue;
       if ((m[1] === "break" || m[1] === "continue") &&
           closedLoops.some(loop => loop.open < idx && idx < loop.end)) continue;
+      // Property accesses (including whitespace around `.`) and object/class property names
+      // such as `{ return: 1 }` or `{ return() {} }` are not control-flow exit statements.
+      if (/\.\s*$/.test(executable.slice(0, idx))) continue;
+      if (/^\s*(?::|\([^()]*\)\s*\{)/.test(executable.slice(idx + m[0].length))) continue;
       return true;
     }
     return false;
@@ -2733,6 +2756,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const match = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(addEventListener)\s*\(\s*(['"])(DOMContentLoaded|load)\5\s*,\s*$/.exec(beforeLit);
     if (!match) return -1;
     if (beforeExec[match.index] !== beforeLit[match.index]) return -1;
+    if (/\.\s*$/.test(beforeExec.slice(0, match.index))) return -1;
     const [, docOwner, docName, winOwner, methodName, , eventName] = match;
     // `load` fires on window/globalThis/self (or bare global addEventListener), not `document`.
     if (eventName === "load" && docName) return -1;
@@ -2765,16 +2789,20 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (timerMatch[1] && !isUnshadowedGlobalBinding(timerMatch[1])) return -1;
       if (!isUnshadowedGlobalBinding(timerMatch[2])) return -1;
       const handle = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before.slice(0, timerMatch.index))?.[1];
-      const cancelled = cancelsSchedulerHandle(executable, handle, timerMatch[2]);
+      const cancelled = cancelsSchedulerHandle(executable, handle, timerMatch[2], isUnshadowedGlobalBinding);
       return cancelled ? -1 : timerMatch.index;
     };
     // DOMContentLoaded only reaches a listener registered before dispatch: every enclosing
     // function of the registration must run synchronously (IIFE) without suspending on
     // `await` before registration; deferred or unproven registrations (timers, later calls,
-    // other listeners) are not certified.
+    // other listeners, async scripts) are not certified.
     const isLifecycleOrderProven = siteIndex => {
       const eventName = /^(?:[\w$]+\s*\.\s*)*addEventListener\s*\(\s*(['"])(DOMContentLoaded|load)\1/.exec(literalSource.slice(siteIndex))?.[2];
       if (eventName !== "load" && eventName !== "DOMContentLoaded") return false;
+      if (eventName === "DOMContentLoaded") {
+        if (!selectedScript.classic && !selectedScript.deferredModule) return false;
+        if (selectedScript.classic && selectedScript.segments[segmentOf(siteIndex)]?.async) return false;
+      }
       const enclosingFns = functions.filter(f => f.body < siteIndex && siteIndex < f.end);
       if (!selectedScript.classic && hasPriorAwait(0, enclosingFns[0]?.start ?? siteIndex)) return false;
       return enclosingFns.every((f, idx) => {
@@ -2836,49 +2864,37 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       }
       return "unknown";
     };
-    const isLifecycleListenerRemoved = (lifecycleSite, fn, callableName, callableNameIndex, boundDecl) => {
-      const addHead = /^(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?addEventListener\s*\(/.exec(literalSource.slice(lifecycleSite));
-      if (!addHead) return false;
-      const addTarget = addHead[2] ? "document" : "window";
-      const addArgs = parseCallArgsWithSpans(lifecycleSite + addHead[0].length - 1);
-      if (!addArgs || addArgs.length < 2) return false;
-      const addEvMatch = /^(['"])(DOMContentLoaded|load)\1$/.exec(addArgs[0].text);
-      if (!addEvMatch) return false;
-      const addEvent = addEvMatch[2];
-      const addCapture = extractCaptureOption(addArgs[2]?.text);
-      const removeRe = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(removeEventListener)\s*\(/g;
-      for (const m of literalSource.matchAll(removeRe)) {
-        if (executable[m.index] !== literalSource[m.index]) continue;
-        const [, docOwner, docName, winOwner] = m;
-        const remTarget = docName ? "document" : "window";
-        if (remTarget !== addTarget) continue;
-        if (docOwner && !isUnshadowedGlobalBinding(docOwner)) continue;
-        if (winOwner && !isUnshadowedGlobalBinding(winOwner)) continue;
-        const remArgs = parseCallArgsWithSpans(m.index + m[0].length - 1);
-        if (!remArgs || remArgs.length < 2) continue;
-        const remEvMatch = /^(['"])((?:[^\\]|\\.)*)\1$/.exec(remArgs[0].text);
-        if (!remEvMatch) continue;
-        if (decodeQuotedEntryEscapes(remEvMatch[2]) !== addEvent) continue;
-        if (remArgs[1].text !== callableName) continue;
-        const leadingWs = /^\s*/.exec(executable.slice(remArgs[1].start, remArgs[1].end))[0].length;
-        const remCbIndex = remArgs[1].start + leadingWs;
-        if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, remCbIndex)) continue;
-        const remCapture = extractCaptureOption(remArgs[2]?.text);
-        if (addCapture !== "unknown" && remCapture !== "unknown" && addCapture !== remCapture) continue;
-        // Self-removal inside the callback body executes only after dispatch.
-        if (fn.body < m.index && m.index < fn.end) continue;
-        // A top-level synchronous removal strictly before registration does not affect it.
-        const inFnOrLoop = functions.some(f => f.body < m.index && m.index < f.end) ||
-          loops.some(l => l.open < m.index && m.index < l.end);
-        if (m.index < lifecycleSite && !inFnOrLoop) continue;
-        return true;
+    const isSafeLiteralExpr = expr => {
+      const trimmed = expr.trim();
+      if (trimmed === "") return false;
+      if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+        let depth = 0;
+        let wrapsAll = true;
+        for (let k = 0; k < trimmed.length - 1; k++) {
+          if (trimmed[k] === "(") depth++;
+          else if (trimmed[k] === ")" && --depth === 0) { wrapsAll = false; break; }
+        }
+        if (wrapsAll && depth === 1) return isSafeLiteralExpr(trimmed.slice(1, -1));
       }
+      if (/^(?:true|false|null)$/.test(trimmed)) return true;
+      if (trimmed === "undefined") return isUnshadowedGlobalBinding("undefined");
+      if (/^(?:[+-]\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$/.test(trimmed)) return true;
+      if (/^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(trimmed)) return true;
+      if (/^(?:'[ \n]*'|"[ \n]*"|\x60[ \n]*\x60)$/.test(trimmed)) return true;
+      if (/^void\s+/.test(trimmed)) return isSafeLiteralExpr(trimmed.slice(4));
       return false;
     };
-    const isDirectOrCallbackActivation = (fn, iifeOnly = false) => {
-      const rawBefore = executable.slice(0, fn.start);
-      const beforeFn = rawBefore.replace(/\basync\s*$/, "");
-      const beforeFnLit = literalSource.slice(0, fn.start).replace(/\basync\s*$/, "");
+    const areSafeIifeArgs = openParenIndex => {
+      const args = parseCallArgsWithSpans(openParenIndex);
+      if (!args) return false;
+      return args.every((arg, idx) => {
+        const execArg = executable.slice(arg.start, arg.end).trim();
+        if (execArg === "" && idx === args.length - 1 && args.length > 1) return true;
+        return isSafeLiteralExpr(execArg);
+      });
+    };
+    const findIifeInvocation = fn => {
+      const beforeFn = executable.slice(0, fn.start).replace(/\basync\s*$/, "");
       const afterFn = executable.slice(fn.end);
       // Immediately invoked function expression: (fn)(), (fn()), !fn(), void fn(), etc.
       // Only parentheses that group an expression count; call-argument parentheses
@@ -2909,14 +2925,149 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         closeParens++;
       }
       const isArrowFn = /=>/.test(executable.slice(fn.start, fn.body));
-      const isGroupedIife = groupingOpens.length > 0 &&
-        (closeParens > 0 || !isArrowFn) &&
-        /^\s*\(/.test(afterFn.slice(right));
-      const iifeStart = groupingOpens[Math.max(0, closeParens - 1)] ?? fn.start;
+      const groupedCall = /^\s*\(/.exec(afterFn.slice(right));
+      if (groupingOpens.length > 0 && (closeParens > 0 || !isArrowFn) && groupedCall !== null) {
+        return {
+          start: groupingOpens[Math.max(0, closeParens - 1)] ?? fn.start,
+          openParen: fn.end + right + groupedCall[0].length - 1,
+        };
+      }
       const unaryIife = /(?:[!~+-]|\bvoid)\s*$/.exec(beforeFn);
-      const isUnaryIife = unaryIife !== null && !isArrowFn && /^\s*\(/.test(afterFn);
-      if (isGroupedIife && isReachableSite(iifeStart)) return true;
-      if (isUnaryIife && isReachableSite(unaryIife.index)) return true;
+      const unaryCall = /^\s*\(/.exec(afterFn);
+      if (unaryIife !== null && !isArrowFn && unaryCall !== null) {
+        return {
+          start: unaryIife.index,
+          openParen: fn.end + unaryCall[0].length - 1,
+        };
+      }
+      return null;
+    };
+    const hasUnprovenLifecycleSignal = lifecycleSite => {
+      const addHead = /^(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?addEventListener\s*\(/.exec(literalSource.slice(lifecycleSite));
+      if (!addHead) return true;
+      const addArgs = parseCallArgsWithSpans(lifecycleSite + addHead[0].length - 1);
+      if (!addArgs || addArgs.length < 2) return true;
+      if (addArgs.length < 3) return false;
+      const optArg = addArgs[2];
+      const optExec = executable.slice(optArg.start, optArg.end).trim();
+      if (optExec === "") return false;
+      if (isSafeLiteralExpr(optExec)) return false;
+      if (!optExec.startsWith("{") || !optExec.endsWith("}")) return true;
+      const optSlice = executable.slice(optArg.start, optArg.end);
+      const innerStart = optArg.start + optSlice.indexOf("{") + 1;
+      const innerEnd = optArg.start + optSlice.lastIndexOf("}");
+      const props = [];
+      let propStart = innerStart;
+      let paren = 0, bracket = 0, brace = 0;
+      for (let k = innerStart; k < innerEnd; k++) {
+        const ch = executable[k];
+        if (ch === "(") paren++;
+        else if (ch === ")") paren--;
+        else if (ch === "[") bracket++;
+        else if (ch === "]") bracket--;
+        else if (ch === "{") brace++;
+        else if (ch === "}") brace--;
+        else if (ch === "," && paren === 0 && bracket === 0 && brace === 0) {
+          props.push({ start: propStart, end: k });
+          propStart = k + 1;
+        }
+      }
+      props.push({ start: propStart, end: innerEnd });
+      for (const prop of props) {
+        const pExec = executable.slice(prop.start, prop.end).trim();
+        if (pExec === "") continue;
+        if (pExec.startsWith("...") || pExec.startsWith("[")) return true;
+        const pLit = literalSource.slice(prop.start, prop.end).trim();
+        const kv = /^(?:(?:get|set|async)\s+)?(?:'((?:[^'\\\r\n]|\\[\s\S])*)'|"((?:[^"\\\r\n]|\\[\s\S])*)"|([A-Za-z_$][\w$]*))\s*(?:(:)|(\()|$)/.exec(pLit);
+        if (!kv) return true;
+        const keyName = kv[1] !== undefined ? decodeQuotedEntryEscapes(kv[1])
+          : kv[2] !== undefined ? decodeQuotedEntryEscapes(kv[2])
+          : kv[3];
+        if (keyName === "signal") {
+          if (kv[4] === ":") {
+            const propExecSlice = executable.slice(prop.start, prop.end);
+            const valExec = propExecSlice.slice(propExecSlice.indexOf(":") + 1).trim();
+            if (valExec === "undefined" && isUnshadowedGlobalBinding("undefined")) continue;
+          }
+          return true;
+        }
+      }
+      return false;
+    };
+    const isLifecycleListenerRemoved = (lifecycleSite, fn, callableName, callableNameIndex, boundDecl) => {
+      const addHead = /^(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?addEventListener\s*\(/.exec(literalSource.slice(lifecycleSite));
+      if (!addHead) return false;
+      const addTarget = addHead[2] ? "document" : "window";
+      const addArgs = parseCallArgsWithSpans(lifecycleSite + addHead[0].length - 1);
+      if (!addArgs || addArgs.length < 2) return false;
+      const addEvMatch = /^(['"])(DOMContentLoaded|load)\1$/.exec(addArgs[0].text);
+      if (!addEvMatch) return false;
+      const addEvent = addEvMatch[2];
+      const addCapture = extractCaptureOption(addArgs[2]?.text);
+      const canRunBeforeDispatch = (siteIndex, visitedFns = new Set()) => {
+        // Self-removal inside the callback body executes only after dispatch.
+        if (fn.body < siteIndex && siteIndex < fn.end) return false;
+        const enclosingFn = functions.filter(f => f.body < siteIndex && siteIndex < f.end).at(-1);
+        if (!enclosingFn) {
+          // A top-level synchronous removal strictly before registration does not affect it.
+          const inLoop = loops.some(l => l.open < siteIndex && siteIndex < l.end);
+          return !(siteIndex < lifecycleSite && !inLoop);
+        }
+        if (visitedFns.has(enclosingFn)) return false;
+        visitedFns.add(enclosingFn);
+        const iife = findIifeInvocation(enclosingFn);
+        if (iife) return canRunBeforeDispatch(iife.start, visitedFns);
+        const rawBefore = executable.slice(0, enclosingFn.start).replace(/\basync\s*$/, "");
+        const beforeTrimmed = rawBefore.trimEnd();
+        if (/(?<![\w$.])export(?:\s+default)?$/.test(beforeTrimmed)) return true;
+        const isFnDecl = Boolean(enclosingFn.name) && (beforeTrimmed === "" || /[;{}]$/.test(beforeTrimmed));
+        const hBoundDecl = !enclosingFn.name ? /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBefore) : null;
+        const isBoundStmt = hBoundDecl !== null && (executable.slice(0, hBoundDecl.index).trimEnd() === "" || /[;{}]$/.test(executable.slice(0, hBoundDecl.index).trimEnd()));
+        if (!isFnDecl && !isBoundStmt) return true;
+        const hName = enclosingFn.name ?? hBoundDecl[2];
+        const hNameIndex = enclosingFn.name ? enclosingFn.nameIndex : hBoundDecl.index + hBoundDecl[1].length;
+        if (Array.from(writeIndexes(hName)).some(w => w !== hNameIndex)) return true;
+        const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
+        for (const ref of hRefs) {
+          if (ref.index === hNameIndex) continue;
+          if (!resolvesToCallableBinding(enclosingFn, hName, hNameIndex, hBoundDecl, ref.index)) continue;
+          const afterRef = executable.slice(ref.index + ref[0].length);
+          if (!/^\s*\(/.test(afterRef)) return true;
+          if (canRunBeforeDispatch(ref.index, visitedFns)) return true;
+        }
+        return false;
+      };
+      const removeRe = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(removeEventListener)\s*\(/g;
+      for (const m of literalSource.matchAll(removeRe)) {
+        if (executable[m.index] !== literalSource[m.index]) continue;
+        const [, docOwner, docName, winOwner] = m;
+        const remTarget = docName ? "document" : "window";
+        if (remTarget !== addTarget) continue;
+        if (docOwner && !isUnshadowedGlobalBinding(docOwner)) continue;
+        if (winOwner && !isUnshadowedGlobalBinding(winOwner)) continue;
+        const remArgs = parseCallArgsWithSpans(m.index + m[0].length - 1);
+        if (!remArgs || remArgs.length < 2) continue;
+        const remEvMatch = /^(['"])((?:[^\\]|\\.)*)\1$/.exec(remArgs[0].text);
+        if (!remEvMatch) continue;
+        if (decodeQuotedEntryEscapes(remEvMatch[2]) !== addEvent) continue;
+        if (remArgs[1].text !== callableName) continue;
+        const leadingWs = /^\s*/.exec(executable.slice(remArgs[1].start, remArgs[1].end))[0].length;
+        const remCbIndex = remArgs[1].start + leadingWs;
+        if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, remCbIndex)) continue;
+        const remCapture = extractCaptureOption(remArgs[2]?.text);
+        if (addCapture !== "unknown" && remCapture !== "unknown" && addCapture !== remCapture) continue;
+        if (!canRunBeforeDispatch(m.index)) continue;
+        return true;
+      }
+      return false;
+    };
+    const isDirectOrCallbackActivation = (fn, iifeOnly = false) => {
+      const rawBefore = executable.slice(0, fn.start);
+      const beforeFn = rawBefore.replace(/\basync\s*$/, "");
+      const beforeFnLit = literalSource.slice(0, fn.start).replace(/\basync\s*$/, "");
+      const afterFn = executable.slice(fn.end);
+      const iife = findIifeInvocation(fn);
+      if (iife && areSafeIifeArgs(iife.openParen) && isReachableSite(iife.start)) return true;
       if (iifeOnly) return false;
       // Timer callback: setTimeout/requestAnimationFrame/queueMicrotask with unshadowed scheduler.
       const endsAtArgument = /^\s*[,)]/.test(afterFn);
@@ -2924,7 +3075,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (timerSite >= 0 && isReachableSite(timerSite)) return true;
       // Document/window load lifecycle callback on a supported, unshadowed receiver.
       const lifecycleSite = endsAtArgument ? findLifecycleActivationSite(beforeFn, beforeFnLit) : -1;
-      if (lifecycleSite >= 0 && isReachableSite(lifecycleSite) && isLifecycleOrderProven(lifecycleSite)) {
+      if (lifecycleSite >= 0 && isReachableSite(lifecycleSite) && isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite)) {
         return true;
       }
       return false;
@@ -3062,7 +3213,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (!isCall && lifecycleSite < 0 && timerSite < 0) continue;
           if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, ref.index)) continue;
           const siteIndex = isCall ? ref.index : (lifecycleSite >= 0 ? lifecycleSite : timerSite);
-          if (isReachableSite(siteIndex) && (isCall || lifecycleSite < 0 || (isLifecycleOrderProven(lifecycleSite) && !isLifecycleListenerRemoved(lifecycleSite, fn, callableName, callableNameIndex, boundDecl)))) {
+          if (isReachableSite(siteIndex) && (isCall || lifecycleSite < 0 || (isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite) && !isLifecycleListenerRemoved(lifecycleSite, fn, callableName, callableNameIndex, boundDecl)))) {
             invoked = true;
             break;
           }
@@ -3309,6 +3460,7 @@ function materializePlainTextCards(src) {
     let offset = 0;
     const segments = group.map(script => {
       const segment = { start: offset, end: offset + script.payload.length,
+        async: readHtmlAttribute(script.attributes, "async") !== undefined,
         documentPosition: stashed.indexOf(`<script data-audit-payload="${script.index}"></script>`) };
       offset = segment.end + "\n;\n".length;
       return segment;
@@ -3478,6 +3630,7 @@ function materializePlainTextCards(src) {
       const resolvedSource = renderer && (renderer.computedRenderer ? null : rendererSuffix(renderer.literalSource, renderer.rawSource, script.payload, payload, card.openingTag,
         { any: firstScript?.[1] === marker[1], plain: firstPlain?.[1] === marker[1],
           classic: renderer.classic,
+          deferredModule: renderer.deferredModule,
           docMode,
           segments: renderer.segments,
           // Non-async module scripts run after the document is parsed; classic scripts and
