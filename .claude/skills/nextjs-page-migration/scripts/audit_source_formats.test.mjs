@@ -3031,3 +3031,78 @@ test("validates grouped IIFEs, lifecycle receivers, callable bindings, and enclo
 		assert.equal(audit(html, expectedPage).status, 1, html);
 	}
 });
+
+test("rejects compound scheduler writes, legacy octal textContent keys, awaiting lifecycle registrations, and removed listeners while preserving valid controls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Compound assignments replacing a qualified scheduler reject the call in both module and classic scripts.
+	for (const bad of [
+		`<script type="module">window.setTimeout &&= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script type="module">window.setTimeout ||= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script type="module">window["setTimeout"] ??= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script>window.setTimeout &&= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script type="module">function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script>function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 2. Legacy octal escapes in classic-script string keys are decoded in local and foreign write scans.
+	for (const bad of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["\\164extContent"] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["text\\103ontent"] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>document.querySelector('#c1 script')["\\164ext"] = 'flowchart LR\\nX --> Y';</script><script type="module">const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["\\144ata"] = 'ok'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s["\\164extContent"] = 'x'; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 3. Lifecycle registrations that can suspend on await before registration are excluded, while synchronous IIFEs stay eligible.
+	for (const bad of [
+		`<script>(async () => { await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(async () => { await ready; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); })();</script>`,
+		`<script type="module">await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>(() => { document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(() => { async function helper() { await ready; } document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(async () => { document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); await done; })();</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 4. Matching removeEventListener before dispatch invalidates the listener, while unrelated removals preserve it.
+	for (const bad of [
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw, true); window.removeEventListener('load', draw, { capture: true });</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw); globalThis.removeEventListener('load', draw);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); window.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } function other() {} document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', other);</script>`,
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((draw) => { document.removeEventListener('DOMContentLoaded', draw); })(() => {});</script>`,
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw, true);</script>`,
+		`<script>function draw() { document.removeEventListener('DOMContentLoaded', draw); ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } document.removeEventListener('DOMContentLoaded', draw); document.addEventListener('DOMContentLoaded', draw);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+});
