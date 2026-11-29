@@ -3440,7 +3440,7 @@ test("validates BigInt timer delays, named-call args, proto capture options, ali
 
 	// 7. Chained querySelector receivers are not mistaken for the script target, while escaped textContent keys are still caught.
 	for (const good of [
-		`const c = document.querySelector('#c1'); c.querySelector('script').querySelector('span').textContent = 'x'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+		`const c = document.querySelector('#c1'); try { c.querySelector('script').querySelector('span').textContent = 'x'; } catch {} const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
 		`const c = document.querySelector('#c1'); c.querySelector('script')["\\144ata"] = 'ok'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
 	]) {
 		assert.equal(run(good), 0, good);
@@ -3450,4 +3450,45 @@ test("validates BigInt timer delays, named-call args, proto capture options, ali
 	]) {
 		assert.equal(run(bad), 1, bad);
 	}
+});
+
+test("handles untyped throwing type edits, extra lifecycle args, callee default params, in-callback timer clears, parenthesized listener removal, and JSX expression quotes", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Untyped script query skips literal type edits but rejects potentially throwing type edits.
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = null.value; const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').setAttribute('type', null.value); const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 1);
+
+	// 2. Extra addEventListener arguments after the lifecycle option are validated.
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true }, null.value);`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, true, compute());`), 1);
+
+	// 3. Named-call certification rejects unproven callee default initializers unless skipped by a defined safe argument.
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw();`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(undefined);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(void 0);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(1);`), 0);
+	assert.equal(run(`function draw(x = 1) { ${lifeBody} } draw();`), 0);
+
+	// 4. Clearing a timer handle inside its own scheduled callback does not cancel entry; clearing outside still does.
+	assert.equal(run(`const id = setTimeout(() => { clearTimeout(id); ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`function draw() { clearTimeout(id); ${lifeBody} } const id = setTimeout(draw, 0);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); clearTimeout(id);`), 1);
+
+	// 5. Listener-removal unwraps parentheses around a single identifier while preserving binding checks.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', (draw));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', (( draw )));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((draw) => { document.removeEventListener('DOMContentLoaded', (draw)); })(() => {});`), 0);
+
+	// 6. extractTagContents ignores quotes inside JSX attribute expressions while preserving quoted attribute > handling.
+	const htmlPara = `<main><p title="a>b">Example paragraph content</p></main>`;
+	const jsxParaExprQuote = `export default function Page() { return <main><p title="a>b" data-note={\`it's\`} data-flag={x > 0 ? "ok" : "no"}>Example paragraph content</p></main>; }`;
+	assert.equal(audit(htmlPara, jsxParaExprQuote).status, 0);
+	assert.equal(audit(htmlPara, jsxParaExprQuote.replace("Example paragraph content", "Different text")).status, 1);
 });
