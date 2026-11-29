@@ -376,22 +376,22 @@ flowchart TD
     F --> API{"どのAPIで呼び出すか"}
     API -- "GenerateContent" --> GACC["現在のモデルターンの各セグメントの出力partsを順に蓄積(新しいモデルターンの開始時に蓄積を空にする)<br/>自前ストリームは新しいcontinuation_tokenが届くたびに未確定バッファのpartsを確定蓄積へ移してから最新continuation_tokenをチェックポイント保存し<br/>チェックポイント後のpartsは次のチェックポイントまで未確定バッファへ分けて保持<br/>SDKのストリームでも自動継続を無効にし、このチェックポイント付き自前ループで継続する<br/>自前ループ(SDK・RESTとも)ではセグメントごとのusageを合算する"]
     GACC --> GDROP{"自前ストリームが<br/>finishReason 前に切断されたか"}
-    GDROP -- "はい チェックポイントあり" --> GRES["未確定バッファのpartsを破棄し<br/>最新チェックポイントまでの蓄積は保持<br/>保存済みcontinuation_tokenで元のリクエストを再送して再開"]
-    GDROP -- "はい チェックポイントなし" --> GRST["未確定バッファを破棄し<br/>continuation_tokenなしで最初から再送"]
+    GDROP -- "はい チェックポイントあり" --> GRES["未確定バッファのpartsを破棄し<br/>最新チェックポイントまでの蓄積は保持<br/>保存済みcontinuation_tokenで現在ターンのリクエスト(contents systemInstruction tools generationConfig と更新済みの toolConfig(function_calling_config を含む))を再送して再開"]
+    GDROP -- "はい チェックポイントなし" --> GRST["未確定バッファを破棄し<br/>continuation_tokenなしで現在ターンのリクエスト(更新済みの toolConfig を含む)を最初から再送"]
     GRES --> GACC
     GRST --> GACC
     GDROP -- "いいえ" --> CONT{"finishReason は何か"}
-    CONT -- "CONTINUATION" --> NEXT["未確定バッファを確定し最新continuation_tokenを更新<br/>元の contents systemInstruction tools<br/>generationConfig(maxOutputTokens と設定時の thinkingConfig を含む)を<br/>毎hopそのまま再送し 最新の continuation_token を付ける"]
+    CONT -- "CONTINUATION" --> NEXT["未確定バッファを確定し最新continuation_tokenを更新<br/>現在ターンの contents systemInstruction tools<br/>generationConfig(maxOutputTokens と設定時の thinkingConfig を含む)と<br/>現在の toolConfig(function_calling_config を含む。ツール結果送信時に更新した場合はその更新済み設定)を<br/>毎hopそのまま再送し 最新の continuation_token を付ける"]
     NEXT --> GACC
     CONT -- "STOP" --> GCOMMIT["未確定バッファのpartsを確定蓄積へ移す"]
     GCOMMIT --> GFC{"現在のモデルターンの蓄積partsに<br/>functionCallがあるか(過去ターンは判定しない)"}
     GFC -- "はい" --> GACT["各functionCallを承認ゲートに通す 12.2節<br/>承認したものだけ実行し functionResponse を返す<br/>拒否は拒否結果を functionResponse として返す"]
-    GACT --> GCALL["現在のモデルターンのpartsを会話履歴に保持して蓄積と保存済みcontinuation_tokenを空にし<br/>functionResponse を含めて次のリクエストを送る<br/>function_calling_config の mode ANY など強制モードを設定した場合は<br/>強制された呼び出しの完了後に、allowed_function_names がある場合は許可リストを維持したまま mode VALIDATED など非強制モードへ切り替え、<br/>許可リストがない場合は外すか mode AUTO へ切り替えて送る(AUTO や未設定ならそのまま再送)<br/>(新しいターンで最初のチェックポイント前に切断された場合はチェックポイントなしとして再送)<br/>最終回答が得られるまで繰り返す"]
+    GACT --> GCALL["現在のモデルターンのpartsを会話履歴に保持して蓄積と保存済みcontinuation_tokenを空にし<br/>functionResponse を含めて次のリクエストを送る<br/>function_calling_config の mode ANY など強制モードを設定した場合は<br/>強制された呼び出しの完了後に、allowed_function_names がある場合は許可リストを維持したまま mode VALIDATED など非強制モードへ切り替え、<br/>許可リストがない場合は外すか mode AUTO へ切り替えて送る(AUTO や未設定ならそのまま再送)<br/>この結果送信で使った更新済み toolConfig(function_calling_config を含む)を現在の設定として保持し、後続の継続hop・リカバリでもそのまま再送する(元の ANY へ戻さない)<br/>(新しいターンで最初のチェックポイント前に切断された場合はチェックポイントなしとして再送)<br/>最終回答が得られるまで繰り返す"]
     GCALL --> GACC
     GFC -- "いいえ" --> GJOIN["蓄積した全セグメントのpartsを会話履歴に保持<br/>表示する回答は思考サマリーでないtextパートだけを結合"]
     GJOIN --> G["累積トークンと課金を監視"]
     CONT -- "MAX_TOKENS" --> MTOK{"continuation_token が返されたか"}
-    MTOK -- "はい" --> RAISE["蓄積したpartsを保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>同じ continuation_token で再開<br/>STOP までは部分出力を採用しない"]
+    MTOK -- "はい" --> RAISE["蓄積したpartsを保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>現在ターンの各フィールド・更新済みの toolConfig(function_calling_config を含む)と<br/>同じ continuation_token で再開<br/>STOP までは部分出力を採用しない"]
     RAISE --> GACC
     MTOK -- "いいえ" --> GERR["未完了として扱い 部分出力を採用しない"]
     CONT -- "SAFETY など" --> GERR
@@ -456,7 +456,7 @@ flowchart TD
 
 GenerateContentで `MAX_TOKENS` に達した応答に `continuation_token` が付いている場合は、蓄積済みのpartsを保持したまま `max_output_tokens`(hopをまたいだ累積の上限)を引き上げ、同じトークンで再開します。`STOP` になるまで部分出力は採用せず、トークンがない場合は未完了として扱います。Interactions APIで `incomplete` になった場合も同様に、`continuation_token` が返されていれば完了済みのhopの出力を保持したまま `max_output_tokens` を引き上げて継続し、トークンがなければ未完了として例外にします。`failed` と `cancelled` は従来どおり例外です(再開の可否と引数は[公式Long Decode](https://ai.google.dev/gemini-api/docs/generate-content/long-decode)で確認してください)。
 
-`requires_action` はモデルがツール呼び出しを求めた状態で、完了ではありません。12.2節の承認ゲートを通し、承認された場合だけクライアント側でツールを実行します。後続ターンでも他のツール(ツールBなど)を引き続き呼び出せるよう、結果を送るすべてのリクエストで元の同じ `tools` 宣言を再送します。ただし、`tool_choice="any"` や `function_calling_config` の `mode: ANY` のように関数呼び出しを強制するモードを設定していた場合、それを有効なまま結果(拒否結果を含む)を送ると、最終回答の代わりに再び関数呼び出しが強制されます。強制された呼び出しが完了したら、Interactions API で許可リスト(`tool_choice.allowed_tools.tools`)を設定している場合は `tool_choice.allowed_tools.tools` を維持したまま `mode` を `auto` に変更してください(`tool_choice` を削除したりトップレベルの `auto` へ切り替えたりすると許可リストの制限まで外れます)。GenerateContent API で `function_calling_config` に `allowed_function_names` を設定している場合は、設定を削除したり `AUTO` に切り替えたりせず、許可リストを維持したまま `mode: VALIDATED` などの非強制モードへ切り替えてください。許可リストを設定していない場合は、結果を送るリクエストで強制モードを外すか、`auto` / `AUTO` などの非強制モードへ切り替えてください。ツール結果送信リクエストで `generation_config`（`tool_choice` 等）を更新した場合は、その更新済み設定を現在の生成設定として保存し、後続の継続hopやリカバリでも同じ更新済み設定を再送してください（元の `any` に戻さないこと）。`auto` の場合や強制モードを設定していない場合は、従来どおり同じ設定をそのまま再送します。`store=True` では結果をこのinteractionの `id` と同じ `tools` 宣言とともに送り、`store=False` ではサーバーがツール呼び出しの履歴を復元できないため、元の入力・同じ `tools` 宣言・返されたmodelのsteps・`function_result` を次のリクエストにまとめて送ります。`requires_continuation` に対して `continuation_token` で手動の継続を送るのは、SDKの自動継続を `automatic_continuation=False` で無効にした自前ループに限ります。`incomplete` は終了状態なので、自動継続の設定にかかわらず、上の手順で `max_output_tokens` を引き上げて再開します。`store=False` の自前ループでは、サーバーに前のhopが残らないため、hopごとに元の入力・モデル・ツール・system instruction(設定時)・生成設定を毎回再送し、`continuation_token` を付けます(`store=True` は従来どおり `previous_interaction_id` を付けます)。自動継続が有効なままでは、SDKのストリームが次のhopを続けるため、自前で別のhopを開始しないでください。再接続の引数名・イベント形式・対応SDKバージョンは[公式Interactions Long Decode](https://ai.google.dev/gemini-api/docs/long-decode#client-side-continuation)とストリーミングの公式ドキュメントで確認してください。
+`requires_action` はモデルがツール呼び出しを求めた状態で、完了ではありません。12.2節の承認ゲートを通し、承認された場合だけクライアント側でツールを実行します。後続ターンでも他のツール(ツールBなど)を引き続き呼び出せるよう、結果を送るすべてのリクエストで元の同じ `tools` 宣言を再送します。ただし、`tool_choice="any"` や `function_calling_config` の `mode: ANY` のように関数呼び出しを強制するモードを設定していた場合、それを有効なまま結果(拒否結果を含む)を送ると、最終回答の代わりに再び関数呼び出しが強制されます。強制された呼び出しが完了したら、Interactions API で許可リスト(`tool_choice.allowed_tools.tools`)を設定している場合は `tool_choice.allowed_tools.tools` を維持したまま `mode` を `auto` に変更してください(`tool_choice` を削除したりトップレベルの `auto` へ切り替えたりすると許可リストの制限まで外れます)。GenerateContent API で `function_calling_config` に `allowed_function_names` を設定している場合は、設定を削除したり `AUTO` に切り替えたりせず、許可リストを維持したまま `mode: VALIDATED` などの非強制モードへ切り替えてください。許可リストを設定していない場合は、結果を送るリクエストで強制モードを外すか、`auto` / `AUTO` などの非強制モードへ切り替えてください。ツール結果送信リクエストで `generation_config`（`tool_choice` 等）や `toolConfig`（`function_calling_config` 等）を更新した場合は、その更新済み設定を現在の設定として保存し、後続の継続hopやリカバリでも同じ更新済み設定を再送してください（元の `any` / `ANY` に戻さないこと）。`auto` の場合や強制モードを設定していない場合は、従来どおり同じ設定をそのまま再送します。`store=True` では結果をこのinteractionの `id` と同じ `tools` 宣言とともに送り、`store=False` ではサーバーがツール呼び出しの履歴を復元できないため、元の入力・同じ `tools` 宣言・返されたmodelのsteps・`function_result` を次のリクエストにまとめて送ります。`requires_continuation` に対して `continuation_token` で手動の継続を送るのは、SDKの自動継続を `automatic_continuation=False` で無効にした自前ループに限ります。`incomplete` は終了状態なので、自動継続の設定にかかわらず、上の手順で `max_output_tokens` を引き上げて再開します。`store=False` の自前ループでは、サーバーに前のhopが残らないため、hopごとに元の入力・モデル・ツール・system instruction(設定時)・生成設定を毎回再送し、`continuation_token` を付けます(`store=True` は従来どおり `previous_interaction_id` を付けます)。自動継続が有効なままでは、SDKのストリームが次のhopを続けるため、自前で別のhopを開始しないでください。再接続の引数名・イベント形式・対応SDKバージョンは[公式Interactions Long Decode](https://ai.google.dev/gemini-api/docs/long-decode#client-side-continuation)とストリーミングの公式ドキュメントで確認してください。
 
 ---
 
