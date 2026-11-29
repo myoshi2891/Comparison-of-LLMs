@@ -273,18 +273,39 @@ function isTextContentKey(write, rawSource) {
 function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true, handleIndex = -1) {
   const cancel = { setTimeout: "clearTimeout|clearInterval", setInterval: "clearInterval|clearTimeout", requestAnimationFrame: "cancelAnimationFrame" }[scheduler];
   if (!cancel || handle === undefined) return false;
-  const esc = handle.replace(/\$/g, "\\$");
-  const handleRef = new RegExp(String.raw`(?<![\w$.])${esc}(?![\w$])`);
+  const isReassigned = (name, allowedIndex) => {
+    const esc = name.replace(/\$/g, "\\$");
+    const writeRe = new RegExp(
+      String.raw`(?<![\w$.])((?:\+\+|--)\s*)?${esc}(?![\w$])(\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--))?`,
+      "g"
+    );
+    return Array.from(executable.matchAll(writeRe)).some(w => {
+      if (w[1] === undefined && w[2] === undefined) return false;
+      const at = w.index + (w[1]?.length ?? 0);
+      return at !== allowedIndex && !/\.\s*$/.test(executable.slice(0, at));
+    });
+  };
   // Any write other than the scheduler assignment means a cancel call may see a different value.
-  const writeRe = new RegExp(
-    String.raw`(?<![\w$.])((?:\+\+|--)\s*)?${esc}(?![\w$])(\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--))?`,
-    "g"
-  );
-  const reassigned = Array.from(executable.matchAll(writeRe)).some(w => {
-    if (w[1] === undefined && w[2] === undefined) return false;
-    const at = w.index + (w[1]?.length ?? 0);
-    return at !== handleIndex && !/\.\s*$/.test(executable.slice(0, at));
-  });
+  const reassigned = isReassigned(handle, handleIndex);
+  // Resolve simple immutable copies (e.g. `const alias = id;`) so clearing an alias counts as cancellation.
+  const handles = new Map([[handle, handleIndex]]);
+  const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([A-Za-z_$][\w$]*)\s*(?=[;,\r\n}]|$)/g;
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of executable.matchAll(copyRe)) {
+      if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
+      const [, lhs, rhs] = c;
+      if (handles.has(lhs) || !handles.has(rhs)) continue;
+      const rhsIndex = handles.get(rhs);
+      if (rhsIndex >= 0 && c.index <= rhsIndex) continue;
+      if (isReassigned(lhs, c.index)) continue;
+      handles.set(lhs, c.index);
+      grew = true;
+    }
+  }
+  const handleAlternation = Array.from(handles.keys()).map(name => name.replace(/\$/g, "\\$")).join("|");
+  const handleRef = new RegExp(String.raw`(?<![\w$.])(?:${handleAlternation})(?![\w$])`);
   const re = new RegExp(String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(`, "g");
   let result = false;
   for (const m of executable.matchAll(re)) {
@@ -303,7 +324,7 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     }
     const arg = executable.slice(argStart, end).trim();
     if (!handleRef.test(arg)) continue;
-    if (arg !== handle || reassigned) { result = "unresolved"; continue; }
+    if (!handles.has(arg) || reassigned) { result = "unresolved"; continue; }
     return true;
   }
   return result;
@@ -2454,7 +2475,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     // Static computed access (script["textContent"]) writes the same property as dot access.
     // Template keys are blanked in literalSource; match their length and confirm them in rawSource.
     const writeCanPrecedeRead = writeIndex => editCanPrecedeTarget(writeIndex, initialBinding.at);
-    const target = String.raw`(\w+(?:\.querySelector\(\s*(['"])(.*?)\2\s*\))?)(?:\s*\.\s*(?:textContent|text)\b|\s*\[\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*"|${TEMPLATE_TEXT_CONTENT_KEY})\s*\])`;
+    const target = String.raw`(?<![\w$.])(\w+(?:\.querySelector\(\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")\s*\))?)(?:\s*\.\s*(?:textContent|text)\b|\s*\[\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*"|${TEMPLATE_TEXT_CONTENT_KEY})\s*\])`;
     const writes = new RegExp(`${target}\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|[+\\-*/%&|^])=|\\+\\+|--)`, "g");
     const prefixWrites = new RegExp(`(?:\\+\\+|--)\\s*${target}`, "g");
     if ([...literalSource.matchAll(writes), ...literalSource.matchAll(prefixWrites)]
@@ -2820,7 +2841,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const restSafe = timerArgs.slice(1).every((arg, idx) => {
         const execArg = executable.slice(arg.start, arg.end).trim();
         if (execArg === "" && idx === timerArgs.length - 2) return true;
-        return isSafeLiteralExpr(execArg);
+        const allowBigInt = !(timerMatch[2] === "setTimeout" && idx === 0);
+        return isSafeLiteralExpr(execArg, allowBigInt);
       });
       if (!restSafe) return -1;
       const handleMatch = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before.slice(0, timerMatch.index));
@@ -2886,21 +2908,60 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (obj) {
         const inner = obj[1].trim();
         if (inner === "") return false;
-        if (/\.\.\./.test(inner)) return "unknown";
-        // Duplicate keys: the last property defines the effective value; shorthand is unprovable.
-        const capProp = Array.from(inner.matchAll(/(?:^|,)\s*(?:capture|(['"])capture\1)\s*(?::\s*([^,}]+)|(?=,|$))/g)).at(-1);
-        if (capProp) {
-          if (capProp[2] === undefined) return "unknown";
-          const val = capProp[2].trim();
-          if (val === "true") return true;
-          if (val === "false" || val === "undefined" || val === "null" || val === "0" || val === '""' || val === "''") return false;
-          return "unknown";
+        const props = [];
+        let propStart = 0;
+        let paren = 0, bracket = 0, brace = 0;
+        let quote = null;
+        for (let k = 0; k < inner.length; k++) {
+          const ch = inner[k];
+          if (quote) {
+            if (ch === "\\") { k++; continue; }
+            if (ch === quote) quote = null;
+            continue;
+          }
+          if (ch === "'" || ch === '"' || ch === "`") { quote = ch; continue; }
+          if (ch === "(") paren++;
+          else if (ch === ")") paren--;
+          else if (ch === "[") bracket++;
+          else if (ch === "]") bracket--;
+          else if (ch === "{") brace++;
+          else if (ch === "}") brace--;
+          else if (ch === "," && paren === 0 && bracket === 0 && brace === 0) {
+            props.push(inner.slice(propStart, k).trim());
+            propStart = k + 1;
+          }
         }
+        props.push(inner.slice(propStart).trim());
+        let captureVal;
+        let setsPrototype = false;
+        for (const prop of props) {
+          if (prop === "") continue;
+          if (prop.startsWith("...") || prop.startsWith("[")) return "unknown";
+          const kv = /^(?:(?:get|set|async)\s+)?(?:'((?:[^'\\\r\n]|\\[\s\S])*)'|"((?:[^"\\\r\n]|\\[\s\S])*)"|([A-Za-z_$][\w$]*))\s*(?:(:)|(\()|$)/.exec(prop);
+          if (!kv) return "unknown";
+          const keyName = kv[1] !== undefined ? decodeQuotedEntryEscapes(kv[1])
+            : kv[2] !== undefined ? decodeQuotedEntryEscapes(kv[2])
+            : kv[3];
+          if (keyName === "__proto__" && kv[4] === ":") {
+            const val = prop.slice(prop.indexOf(":") + 1).trim();
+            if (val !== "null") setsPrototype = true;
+            continue;
+          }
+          if (keyName === "capture") {
+            if (kv[4] !== ":") { captureVal = "unknown"; continue; }
+            const val = prop.slice(prop.indexOf(":") + 1).trim();
+            if (val === "true") captureVal = true;
+            else if (val === "false" || val === "undefined" || val === "null" || val === "0" || val === '""' || val === "''") captureVal = false;
+            else captureVal = "unknown";
+          }
+        }
+        if (captureVal !== undefined) return captureVal;
+        if (setsPrototype) return "unknown";
         return false;
       }
       return "unknown";
     };
-    const isSafeLiteralExpr = expr => {
+    const isSafeLiteralExpr = (expr, allowBigInt = true) => {
       const trimmed = expr.trim();
       if (trimmed === "") return false;
       if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
@@ -2910,14 +2971,14 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (trimmed[k] === "(") depth++;
           else if (trimmed[k] === ")" && --depth === 0) { wrapsAll = false; break; }
         }
-        if (wrapsAll && depth === 1) return isSafeLiteralExpr(trimmed.slice(1, -1));
+        if (wrapsAll && depth === 1) return isSafeLiteralExpr(trimmed.slice(1, -1), allowBigInt);
       }
       if (/^(?:true|false|null)$/.test(trimmed)) return true;
       if (trimmed === "undefined") return isUnshadowedGlobalBinding("undefined");
       if (/^(?:[+-]\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$/.test(trimmed)) return true;
-      if (/^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(trimmed)) return true;
+      if (allowBigInt && /^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(trimmed)) return true;
       if (/^(?:'[ \n]*'|"[ \n]*"|\x60[ \n]*\x60)$/.test(trimmed)) return true;
-      if (/^void\s+/.test(trimmed)) return isSafeLiteralExpr(trimmed.slice(4));
+      if (/^void\s+/.test(trimmed)) return isSafeLiteralExpr(trimmed.slice(4), true);
       return false;
     };
     const areSafeIifeArgs = openParenIndex => {
@@ -3015,24 +3076,23 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (pExec.startsWith("...") || pExec.startsWith("[")) return true;
         const pLit = literalSource.slice(prop.start, prop.end).trim();
         const kv = /^(?:(?:get|set|async)\s+)?(?:'((?:[^'\\\r\n]|\\[\s\S])*)'|"((?:[^"\\\r\n]|\\[\s\S])*)"|([A-Za-z_$][\w$]*))\s*(?:(:)|(\()|$)/.exec(pLit);
-        if (!kv) return true;
+        if (!kv || kv[4] !== ":") return true;
         const keyName = kv[1] !== undefined ? decodeQuotedEntryEscapes(kv[1])
           : kv[2] !== undefined ? decodeQuotedEntryEscapes(kv[2])
           : kv[3];
+        const propExecSlice = executable.slice(prop.start, prop.end);
+        const valExec = propExecSlice.slice(propExecSlice.indexOf(":") + 1).trim();
         // A non-computed `__proto__:` sets the prototype, which can supply an inherited signal.
-        if (keyName === "__proto__" && kv[4] === ":") {
-          const propExecSlice = executable.slice(prop.start, prop.end);
-          if (propExecSlice.slice(propExecSlice.indexOf(":") + 1).trim() === "null") continue;
+        if (keyName === "__proto__") {
+          if (valExec === "null") continue;
           return true;
         }
         if (keyName === "signal") {
-          if (kv[4] === ":") {
-            const propExecSlice = executable.slice(prop.start, prop.end);
-            const valExec = propExecSlice.slice(propExecSlice.indexOf(":") + 1).trim();
-            if (valExec === "undefined" && isUnshadowedGlobalBinding("undefined")) continue;
-          }
+          if (valExec === "undefined" && isUnshadowedGlobalBinding("undefined")) continue;
           return true;
         }
+        // Every option initializer is evaluated before registration; reject unproven values that may throw.
+        if (!isSafeLiteralExpr(valExec)) return true;
       }
       return false;
     };
@@ -3090,6 +3150,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const removeRe = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(removeEventListener)\s*\(/g;
       for (const m of literalSource.matchAll(removeRe)) {
         if (executable[m.index] !== literalSource[m.index]) continue;
+        if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
         const [, docOwner, docName, winOwner] = m;
         const remTarget = docName ? "document" : "window";
         if (remTarget !== addTarget) continue;
@@ -3255,7 +3316,9 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           const afterRef = executable.slice(ref.index + ref[0].length);
           const isConstructed = /(?<![\w$.])new\s*$/.test(executable.slice(0, ref.index));
           const nonConstructible = isGenerator || /=>/.test(executable.slice(fn.start, fn.body));
-          const isCall = /^\s*\(/.test(afterRef) && !(isConstructed && nonConstructible);
+          const callOpenMatch = /^\s*\(/.exec(afterRef);
+          const callOpenParen = callOpenMatch ? ref.index + ref[0].length + callOpenMatch[0].length - 1 : -1;
+          const isCall = callOpenParen >= 0 && !(isConstructed && nonConstructible) && areSafeIifeArgs(callOpenParen);
           const lifecycleSite = /^\s*[,)]/.test(afterRef)
             ? findLifecycleActivationSite(executable.slice(0, ref.index), literalSource.slice(0, ref.index))
             : -1;

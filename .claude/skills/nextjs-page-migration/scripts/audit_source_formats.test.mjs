@@ -3339,3 +3339,115 @@ test("handles foreign timer receivers, timer argument safety, proto-set listener
 		assert.equal(run(good), 0, good);
 	}
 });
+
+test("validates BigInt timer delays, named-call args, proto capture options, alias timer cancels, spaced removal receivers, option initializers, and chained querySelector targets", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const run = html => audit(`${card}<script>${html}</script>`, page).status;
+
+	// 1. setTimeout rejects BigInt delays while keeping numeric 0 and BigInt callback args eligible.
+	for (const bad of [
+		`setTimeout(() => { ${body} }, 0n);`,
+		`setTimeout(() => { ${body} }, (0n));`,
+		`function draw() { ${body} } setTimeout(draw, 1n);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`setTimeout(() => { ${body} }, 0, 0n);`,
+		`setTimeout(() => { ${body} }, void 0n);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 2. Named-renderer call activation rejects unsafe argument expressions while keeping 0-arg and safe literal calls eligible.
+	for (const bad of [
+		`function draw() { ${body} } draw(boom());`,
+		`function draw() { ${body} } draw(null.value);`,
+		`const draw = () => { ${body} }; draw(missing.arg);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${body} } draw();`,
+		`function draw() { ${body} } draw(0, "ok", true);`,
+		`const draw = () => { ${body} }; draw(0n);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 3. extractCaptureOption returns "unknown" for prototype-setting options while keeping ordinary non-capture options false.
+	for (const bad of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { __proto__: { capture: true } });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { "__proto__": proto });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { once: true });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { __proto__: null });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 4. Clearing a simple immutable alias of a scheduled timer ID counts as cancellation, while unrelated cancellations do not.
+	for (const bad of [
+		`const id = setTimeout(() => { ${body} }, 0); const alias = id; clearTimeout(alias);`,
+		`const id = setTimeout(() => { ${body} }, 0); const a = id; const b = a; clearTimeout(b);`,
+		`let id = setTimeout(() => { ${body} }, 0); let alias = id; clearTimeout(alias);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); const other = setTimeout(() => {}, 0); clearTimeout(other);`,
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(unrelated);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 5. Removal calls preceded by a dot (even with whitespace) are foreign members, while bare global and window calls still match.
+	for (const good of [
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); mock . removeEventListener('load', draw);`,
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); mock . window.removeEventListener('load', draw);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+	for (const bad of [
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); removeEventListener('load', draw);`,
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+
+	// 6. Lifecycle options reject unproven initializers for non-signal keys while keeping safe literals eligible.
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: null.value });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { passive: compute() });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true, passive: false });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 7. Chained querySelector receivers are not mistaken for the script target, while escaped textContent keys are still caught.
+	for (const good of [
+		`const c = document.querySelector('#c1'); c.querySelector('script').querySelector('span').textContent = 'x'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+		`const c = document.querySelector('#c1'); c.querySelector('script')["\\144ata"] = 'ok'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+	for (const bad of [
+		`const c = document.querySelector('#c1'); c.querySelector('script')["\\164extContent"] = 'x'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+});
