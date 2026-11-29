@@ -287,8 +287,9 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
   };
   // Any write other than the scheduler assignment means a cancel call may see a different value.
   const reassigned = isReassigned(handle, handleIndex);
-  // Resolve simple immutable copies (e.g. `const alias = id;`) so clearing an alias counts as cancellation.
-  const handles = new Map([[handle, handleIndex]]);
+  // Track aliases (e.g. `const alias = id;` or reassigned `alias = id;`) with their copy position
+  // and whether another write exists, so clears that may still hold the scheduled ID stay unresolved.
+  const handles = new Map([[handle, { index: handleIndex, reassigned }]]);
   const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([A-Za-z_$][\w$]*)\s*(?=[;,\r\n}]|$)/g;
   let grew = true;
   while (grew) {
@@ -297,15 +298,22 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
       const [, lhs, rhs] = c;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
-      const rhsIndex = handles.get(rhs);
-      if (rhsIndex >= 0 && c.index <= rhsIndex) continue;
-      if (isReassigned(lhs, c.index)) continue;
-      handles.set(lhs, c.index);
+      const rhsInfo = handles.get(rhs);
+      if (rhsInfo.index >= 0 && c.index <= rhsInfo.index) continue;
+      handles.set(lhs, { index: c.index, reassigned: rhsInfo.reassigned || isReassigned(lhs, c.index) });
       grew = true;
     }
   }
+  const fns = functionBodies(executable);
+  const lps = loopExtents(executable);
+  const isTopLevelStraightLine = idx =>
+    !fns.some(fn => fn.body < idx && idx < fn.end) &&
+    !lps.some(lp => lp.start < idx && idx < lp.end);
+  const isStraightLineBefore = (clearIdx, assignIdx) =>
+    assignIdx >= 0 && clearIdx < assignIdx &&
+    isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handleAlternation = Array.from(handles.keys()).map(name => name.replace(/\$/g, "\\$")).join("|");
-  const handleRef = new RegExp(String.raw`(?<![\w$.])(?:${handleAlternation})(?![\w$])`);
+  const handleRefGlobal = new RegExp(String.raw`(?<![\w$.])(${handleAlternation})(?![\w$])`, "g");
   const re = new RegExp(String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(`, "g");
   let result = false;
   for (const m of executable.matchAll(re)) {
@@ -324,8 +332,12 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       else if (ch === "," && depth === 0) break;
     }
     const arg = executable.slice(argStart, end).trim();
-    if (!handleRef.test(arg)) continue;
-    if (!handles.has(arg) || reassigned) { result = "unresolved"; continue; }
+    const matchedHandles = Array.from(arg.matchAll(handleRefGlobal), h => h[1]);
+    if (matchedHandles.length === 0) continue;
+    const activeHandles = matchedHandles.filter(name => !isStraightLineBefore(m.index, handles.get(name).index));
+    if (activeHandles.length === 0) continue;
+    const directInfo = handles.get(arg);
+    if (!directInfo || directInfo.reassigned) { result = "unresolved"; continue; }
     return true;
   }
   return result;
@@ -487,19 +499,44 @@ function normalizeMermaidSource(raw) {
  */
 function scanJsxExpressionEnd(src, openBrace) {
   let depth = 1;
+  let canStartRegex = true;
+  let lastToken = "";
+  const controlParens = [];
+  const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
-    if (ch === "/" && src[i + 1] === "/") {
-      const nl = src.indexOf("\n", i + 2);
-      if (nl < 0) return -1;
-      i = nl;
+    const next = src[i + 1];
+    if (/\s/.test(ch)) continue;
+    if (ch === "/" && next === "/") {
+      const lineEnd = src.slice(i + 2).search(/[\n\r\u2028\u2029]/);
+      if (lineEnd < 0) return -1;
+      i = i + 2 + lineEnd;
       continue;
     }
-    if (ch === "/" && src[i + 1] === "*") {
+    if (ch === "/" && next === "*") {
       const end = src.indexOf("*/", i + 2);
       if (end < 0) return -1;
       i = end + 1;
       continue;
+    }
+    if (ch === "/" && canStartRegex) {
+      let cursor = i + 1;
+      let inClass = false;
+      while (cursor < src.length && src[cursor] !== "\n" && src[cursor] !== "\r" && src[cursor] !== "\u2028" && src[cursor] !== "\u2029") {
+        if (src[cursor] === "\\") { cursor += 2; continue; }
+        if (src[cursor] === "[") inClass = true;
+        else if (src[cursor] === "]") inClass = false;
+        else if (src[cursor] === "/" && !inClass) break;
+        cursor += 1;
+      }
+      if (src[cursor] === "/") {
+        cursor += 1;
+        while (/[A-Za-z]/.test(src[cursor] ?? "")) cursor += 1;
+        i = cursor - 1;
+        canStartRegex = false;
+        lastToken = "regex";
+        continue;
+      }
     }
     if (ch === '"' || ch === "'") {
       for (i += 1; i < src.length; i += 1) {
@@ -507,6 +544,8 @@ function scanJsxExpressionEnd(src, openBrace) {
         if (src[i] === ch) break;
       }
       if (i >= src.length) return -1;
+      canStartRegex = false;
+      lastToken = "string";
       continue;
     }
     if (ch === "`") {
@@ -521,15 +560,74 @@ function scanJsxExpressionEnd(src, openBrace) {
         if (src[i] === "`") break;
       }
       if (i >= src.length) return -1;
+      canStartRegex = false;
+      lastToken = "string";
       continue;
     }
-    if (ch === "{") depth += 1;
-    else if (ch === "}" && --depth === 0) return i;
+    wordRe.lastIndex = i;
+    const word = wordRe.exec(src)?.[0];
+    if (word) {
+      i += word.length - 1;
+      if (lastToken === ".") {
+        canStartRegex = false;
+        lastToken = "member";
+      } else {
+        canStartRegex = /^(?:return|throw|case|delete|void|typeof|instanceof|in|of|else|do|new|await|yield)$/.test(word);
+        lastToken = word;
+      }
+      continue;
+    }
+    if (/\d/.test(ch)) {
+      let cursor = i + 1;
+      while (cursor < src.length && /[\w.$]/.test(src[cursor])) cursor += 1;
+      i = cursor - 1;
+      canStartRegex = false;
+      lastToken = "number";
+      continue;
+    }
+    if ((ch === "+" || ch === "-") && next === ch) {
+      i += 1;
+      canStartRegex = false;
+      lastToken = ch + next;
+      continue;
+    }
+    if (ch === "=" && next === ">") {
+      i += 1;
+      canStartRegex = true;
+      lastToken = "=>";
+      continue;
+    }
+    if (ch === "{") {
+      depth += 1;
+      canStartRegex = true;
+      lastToken = "{";
+    } else if (ch === "}") {
+      if (--depth === 0) return i;
+      canStartRegex = false;
+      lastToken = "}";
+    } else if (ch === "(") {
+      controlParens.push(/^(?:if|while|for|with|switch|catch)$/.test(lastToken));
+      canStartRegex = true;
+      lastToken = "(";
+    } else if (ch === ")") {
+      const isControl = controlParens.pop() === true;
+      canStartRegex = isControl;
+      lastToken = isControl ? "control-end" : ")";
+    } else if (ch === "]") {
+      canStartRegex = false;
+      lastToken = "]";
+    } else if (ch === ".") {
+      canStartRegex = false;
+      lastToken = ".";
+    } else {
+      canStartRegex = true;
+      lastToken = ch;
+    }
   }
   return -1;
 }
 
-function findOpeningTagEnd(src, start) {
+function findOpeningTagEnd(src, start, isJsx = true) {
   let i = start;
   while (i < src.length) {
     const ch = src[i];
@@ -540,7 +638,7 @@ function findOpeningTagEnd(src, start) {
       i = close + 1;
       continue;
     }
-    if (ch === "{") {
+    if (isJsx && ch === "{") {
       const braceEnd = scanJsxExpressionEnd(src, i);
       if (braceEnd >= 0) {
         i = braceEnd + 1;
@@ -552,13 +650,13 @@ function findOpeningTagEnd(src, start) {
   return -1;
 }
 
-function extractTagContents(src, tag) {
+function extractTagContents(src, tag, isJsx = true) {
   const results = [];
   const openRe = new RegExp(`<${tag}\\b`, "gi");
   const closeRe = new RegExp(`<\\/${tag}>`, "gi");
   let match = openRe.exec(src);
   while (match !== null) {
-    const tagEnd = findOpeningTagEnd(src, match.index + match[0].length);
+    const tagEnd = findOpeningTagEnd(src, match.index + match[0].length, isJsx);
     if (tagEnd < 0) break;
     closeRe.lastIndex = tagEnd + 1;
     const closeMatch = closeRe.exec(src);
@@ -2746,9 +2844,11 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       (writeCanPrecedeRead(edit.index) && mayBeSelectedScript(edit[1], edit.index))
     ) ||
       matchExecutableEdits(typeEdits).some(edit => {
-        if (!editCanPrecedeTarget(edit.index, scriptQueryAt) || !mayBeCardScript(edit[1], edit.index)) return false;
-        if (usesTypedScriptQuery && !isNonTypeLiteralAttrEdit(edit)) return true;
-        return !typeEditCompletesNormally(edit);
+        if (!mayBeCardScript(edit[1], edit.index)) return false;
+        const precedesQuery = editCanPrecedeTarget(edit.index, scriptQueryAt);
+        if (precedesQuery && usesTypedScriptQuery && !isNonTypeLiteralAttrEdit(edit)) return true;
+        if (precedesQuery || writeCanPrecedeRead(edit.index)) return !typeEditCompletesNormally(edit);
+        return false;
       }) ||
       allOwnerEdits.some(edit =>
         mayBeScriptContainer(edit[1], edit.index, isSvgOnlyEdit(edit)) ||
@@ -3192,11 +3292,16 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       }
       const lastParam = paramList.slice(pStart).trim();
       if (lastParam !== "") params.push(lastParam);
-      const rawCallArgs = parseCallArgsWithSpans(callOpenParen);
-      if (!rawCallArgs) return false;
-      const suppliedArgs = rawCallArgs
-        .map(arg => executable.slice(arg.start, arg.end).trim())
-        .filter((arg, idx, arr) => !(arg === "" && idx === arr.length - 1));
+      let suppliedArgs;
+      if (Array.isArray(callOpenParen)) {
+        suppliedArgs = callOpenParen;
+      } else {
+        const rawCallArgs = parseCallArgsWithSpans(callOpenParen);
+        if (!rawCallArgs) return false;
+        suppliedArgs = rawCallArgs
+          .map(arg => executable.slice(arg.start, arg.end).trim())
+          .filter((arg, idx, arr) => !(arg === "" && idx === arr.length - 1));
+      }
       for (let i = 0; i < params.length; i++) {
         const param = params[i];
         if (param === "") continue;
@@ -3446,10 +3551,11 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       // Timer callback: setTimeout/requestAnimationFrame/queueMicrotask with unshadowed scheduler.
       const endsAtArgument = /^\s*[,)]/.test(afterFn);
       const timerSite = endsAtArgument ? findTimerActivationSite(beforeFn, fn) : -1;
-      if (timerSite >= 0 && isReachableSite(timerSite)) return true;
+      const timerSuppliedArgs = timerSite >= 0 && /^(?:(?:window|globalThis|self)\s*\.\s*)?requestAnimationFrame\b/.test(executable.slice(timerSite)) ? ["0"] : [];
+      if (timerSite >= 0 && areSafeCallParams(fn, timerSuppliedArgs) && isReachableSite(timerSite)) return true;
       // Document/window load lifecycle callback on a supported, unshadowed receiver.
       const lifecycleSite = endsAtArgument ? findLifecycleActivationSite(beforeFn, beforeFnLit) : -1;
-      if (lifecycleSite >= 0 && isReachableSite(lifecycleSite) && isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite)) {
+      if (lifecycleSite >= 0 && areSafeCallParams(fn, ["0"]) && isReachableSite(lifecycleSite) && isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite)) {
         return true;
       }
       return false;
@@ -3563,7 +3669,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const isGenerator = /^function\s*\*/.test(executable.slice(fn.start, fn.body));
       let invoked = !isGenerator && isDirectOrCallbackActivation(fn);
       const rawBeforeFn = executable.slice(0, fn.start).replace(/\basync\s*$/, "");
-      const boundDecl = !fn.name ? /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBeforeFn) : null;
+      const isCompleteFnInitializer = /^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[([`.+\-*/%<>=!&|^?:]|\b(?:in|instanceof)\b)))/.test(executable.slice(fn.end));
+      const boundDecl = !fn.name && isCompleteFnInitializer ? /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBeforeFn) : null;
       const boundName = boundDecl?.[2];
       const boundNameIndex = boundDecl ? boundDecl.index + boundDecl[1].length : -1;
       const callableName = fn.name ?? (boundName && Array.from(writeIndexes(boundName)).every(w => w === boundNameIndex) ? boundName : undefined);
@@ -3586,10 +3693,13 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             ? findLifecycleActivationSite(executable.slice(0, ref.index), literalSource.slice(0, ref.index))
             : -1;
           const timerSite = /^\s*[,)]/.test(afterRef) ? findTimerActivationSite(executable.slice(0, ref.index), fn) : -1;
-          if (!isCall && lifecycleSite < 0 && timerSite < 0) continue;
+          const isLifecycle = lifecycleSite >= 0 && areSafeCallParams(fn, ["0"]);
+          const timerSuppliedArgs = timerSite >= 0 && /^(?:(?:window|globalThis|self)\s*\.\s*)?requestAnimationFrame\b/.test(executable.slice(timerSite)) ? ["0"] : [];
+          const isTimer = timerSite >= 0 && areSafeCallParams(fn, timerSuppliedArgs);
+          if (!isCall && !isLifecycle && !isTimer) continue;
           if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, ref.index)) continue;
-          const siteIndex = isCall ? ref.index : (lifecycleSite >= 0 ? lifecycleSite : timerSite);
-          if (isReachableSite(siteIndex) && (isCall || lifecycleSite < 0 || (isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite) && !isLifecycleListenerRemoved(lifecycleSite, fn, callableName, callableNameIndex, boundDecl)))) {
+          const siteIndex = isCall ? ref.index : (isLifecycle ? lifecycleSite : timerSite);
+          if (isReachableSite(siteIndex) && (isCall || !isLifecycle || (isLifecycleOrderProven(lifecycleSite) && !hasUnprovenLifecycleSignal(lifecycleSite) && !isLifecycleListenerRemoved(lifecycleSite, fn, callableName, callableNameIndex, boundDecl)))) {
             invoked = true;
             break;
           }
@@ -4178,10 +4288,10 @@ function inventoryHtml(src) {
     null,
     true
   ).map(({ content }) => normalizeElementContent(content, false));
-  const tableRowTexts = extractTagContents(body, "tr").map(({ content }) =>
+  const tableRowTexts = extractTagContents(body, "tr", false).map(({ content }) =>
     normalizeElementContent(content, false)
   );
-  const paragraphTexts = extractTagContents(body, "p")
+  const paragraphTexts = extractTagContents(body, "p", false)
     .map(({ content }) =>
       normalizeElementContent(
         removeMaterializedCharts(content),

@@ -3492,3 +3492,60 @@ test("handles untyped throwing type edits, extra lifecycle args, callee default 
 	assert.equal(audit(htmlPara, jsxParaExprQuote).status, 0);
 	assert.equal(audit(htmlPara, jsxParaExprQuote.replace("Example paragraph content", "Different text")).status, 1);
 });
+
+test("handles reassigned timer aliases, straight-line pre-schedule clears, HTML braces, JSX regex literals, callback params, bound initializer tails, and post-selection throwing type edits", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Reassigned timer aliases remain possible timer handles at clearTimeout, while clears of independently scheduled timers stay eligible.
+	assert.equal(run(`let alias = 0; const id = setTimeout(() => { ${lifeBody} }, 0); alias = id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); let alias = id; clearTimeout(alias); alias = 0;`), 1);
+	assert.equal(run(`let alias = setTimeout(() => {}, 0); clearTimeout(alias); const id = setTimeout(() => { ${lifeBody} }, 0); alias = id;`), 0);
+
+	// 2. Straight-line clears before scheduling are ignored, clears after scheduling stay unresolved, and in-callback clears stay excluded.
+	assert.equal(run(`let id = setTimeout(() => {}, 0); clearTimeout(id); id = setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id; clearTimeout(id); id = setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id; clearTimeout(id); id = setTimeout(() => { clearTimeout(id); ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id = setTimeout(() => { ${lifeBody} }, 0); clearTimeout(id); id = 0;`), 1);
+
+	// 3. HTML attribute scanning does not treat unquoted `{` as a JSX expression while preserving quoted `>` handling.
+	const htmlUnquotedBrace = `<main><p data-x={a>First paragraph</p><p data-y=b} title="c>d">Second paragraph</p></main>`;
+	const jsxMatchingTwoParas = `export default function Page() { return <main><p>First paragraph</p><p title="c>d">Second paragraph</p></main>; }`;
+	assert.equal(audit(htmlUnquotedBrace, jsxMatchingTwoParas).status, 0);
+	assert.equal(audit(htmlUnquotedBrace, jsxMatchingTwoParas.replace("First paragraph", "Changed")).status, 1);
+
+	// 4. JSX expression scanner recognizes regex literals (including character classes) and distinguishes division.
+	const htmlSimplePara = `<main><p>Regex test paragraph</p></main>`;
+	const jsxRegexAndDiv = `export default function Page() { return <main><p data-a={/{/.test(x) ? "1" : "2"} data-b={/[}]/g.test(y)} data-c={a / b + (c > 1 ? 2 : 3)}>Regex test paragraph</p></main>; }`;
+	assert.equal(audit(htmlSimplePara, jsxRegexAndDiv).status, 0);
+	assert.equal(audit(htmlSimplePara, jsxRegexAndDiv.replace("Regex test paragraph", "Other")).status, 1);
+
+	// 5. Timer and lifecycle activations validate callback parameter initialization against supplied arguments.
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`setTimeout(({ a }) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0);`), 1);
+	assert.equal(run(`setTimeout((x = 1) => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e, x = null.value) => { ${lifeBody} });`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', ({ target }) => { ${lifeBody} });`), 1);
+	assert.equal(run(`function draw(e, x = null.value) { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e) => { ${lifeBody} });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e = null.value) => { ${lifeBody} });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e, x = 1) => { ${lifeBody} });`), 0);
+
+	// 6. Bound declaration name association requires the complete variable initializer to store the function.
+	assert.equal(run(`const draw = function () { ${lifeBody} } && (() => {}); draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} } ? (() => {}) : (() => {}); draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} }.toString; draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} }; draw();`), 0);
+	assert.equal(run(`const draw = () => { ${lifeBody} }\ndraw();`), 0);
+
+	// 7. Typed-query branch still rejects throwing type edits before the payload read while allowing normal post-selection literal edits.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.setAttribute('type', boom()); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const s = c.querySelector('script[type="text/plain"]'); const src = s.textContent; mermaid.render('x', src);`), 1);
+});
