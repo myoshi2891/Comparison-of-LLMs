@@ -266,23 +266,47 @@ function isTextContentKey(write, rawSource) {
  * @param {string} handle - The identifier holding the scheduler return value.
  * @param {string} scheduler - The scheduling function name.
  * @param {(name: string) => boolean} [isUnshadowed] - Predicate verifying a global binding is unshadowed.
- * @return {boolean} True only for a cancel call that pairs with the scheduler; microtasks are never cancellable.
+ * @param {number} [handleIndex] - Offset of the handle in the assignment that stores the scheduler result.
+ * @return {boolean | "unresolved"} True for a cancel call proven to target the timer, "unresolved" when a
+ *   cancel call may target it (reassigned handle or a non-trivial argument), false otherwise; microtasks are never cancellable.
  */
-function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true) {
+function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true, handleIndex = -1) {
   const cancel = { setTimeout: "clearTimeout|clearInterval", setInterval: "clearInterval|clearTimeout", requestAnimationFrame: "cancelAnimationFrame" }[scheduler];
   if (!cancel || handle === undefined) return false;
-  const re = new RegExp(
-    String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(\s*${handle.replace(/\$/g, "\\$")}\s*\)`,
+  const esc = handle.replace(/\$/g, "\\$");
+  const handleRef = new RegExp(String.raw`(?<![\w$.])${esc}(?![\w$])`);
+  // Any write other than the scheduler assignment means a cancel call may see a different value.
+  const writeRe = new RegExp(
+    String.raw`(?<![\w$.])((?:\+\+|--)\s*)?${esc}(?![\w$])(\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--))?`,
     "g"
   );
+  const reassigned = Array.from(executable.matchAll(writeRe)).some(w => {
+    if (w[1] === undefined && w[2] === undefined) return false;
+    const at = w.index + (w[1]?.length ?? 0);
+    return at !== handleIndex && !/\.\s*$/.test(executable.slice(0, at));
+  });
+  const re = new RegExp(String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(`, "g");
+  let result = false;
   for (const m of executable.matchAll(re)) {
     if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
     const [, owner, cancelName] = m;
     if (owner && !isUnshadowed(owner)) continue;
     if (!isUnshadowed(cancelName)) continue;
+    // First argument of the cancel call, up to a top-level comma or the closing parenthesis.
+    const argStart = m.index + m[0].length;
+    let end = argStart;
+    for (let depth = 0; end < executable.length; end++) {
+      const ch = executable[end];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (depth === 0) break; depth--; }
+      else if (ch === "," && depth === 0) break;
+    }
+    const arg = executable.slice(argStart, end).trim();
+    if (!handleRef.test(arg)) continue;
+    if (arg !== handle || reassigned) { result = "unresolved"; continue; }
     return true;
   }
-  return false;
+  return result;
 }
 
 /**
@@ -1998,8 +2022,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           const regStatement = statementBefore(open + 1 + timerCall.index, open);
           if (regStatement === null || /^\s*(?:if|else|while|for|do|switch|with)(?![\w$])/.test(regStatement) || /&&|\|\||\?|=>/.test(regStatement)) return false;
           // A timer whose handle is cancelled in the scope may never run for this iteration.
-          const handle = /([A-Za-z_$][\w$]*)\s*=\s*(?:window\s*\.\s*)?$/.exec(head.slice(0, timerCall.index))?.[1];
-          const cancelled = cancelsSchedulerHandle(executable, handle, timerCall[1], isUnshadowedScheduler);
+          const handleMatch = /([A-Za-z_$][\w$]*)\s*=\s*(?:window\s*\.\s*)?$/.exec(head.slice(0, timerCall.index));
+          const cancelled = cancelsSchedulerHandle(executable, handleMatch?.[1], timerCall[1], isUnshadowedScheduler, open + 1 + (handleMatch?.index ?? -1));
           if (!cancelled) {
             // A return/throw in the callback (at any brace depth, outside nested functions)
             // before the read or render can end the callback early.
@@ -2786,10 +2810,21 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const findTimerActivationSite = before => {
       const timerMatch = /(?<![\w$.])(?:(window|globalThis|self)\s*\.\s*)?(setTimeout|requestAnimationFrame|queueMicrotask)\s*\(\s*$/.exec(before);
       if (!timerMatch) return -1;
+      // A foreign member access such as `mock . setTimeout(` is not the global scheduler.
+      if (/\.\s*$/.test(before.slice(0, timerMatch.index))) return -1;
       if (timerMatch[1] && !isUnshadowedGlobalBinding(timerMatch[1])) return -1;
       if (!isUnshadowedGlobalBinding(timerMatch[2])) return -1;
-      const handle = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before.slice(0, timerMatch.index))?.[1];
-      const cancelled = cancelsSchedulerHandle(executable, handle, timerMatch[2], isUnshadowedGlobalBinding);
+      // Arguments after the callback are evaluated before scheduling; one that may throw leaves it unscheduled.
+      const timerArgs = parseCallArgsWithSpans(timerMatch.index + timerMatch[0].lastIndexOf("("));
+      if (!timerArgs) return -1;
+      const restSafe = timerArgs.slice(1).every((arg, idx) => {
+        const execArg = executable.slice(arg.start, arg.end).trim();
+        if (execArg === "" && idx === timerArgs.length - 2) return true;
+        return isSafeLiteralExpr(execArg);
+      });
+      if (!restSafe) return -1;
+      const handleMatch = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before.slice(0, timerMatch.index));
+      const cancelled = cancelsSchedulerHandle(executable, handleMatch?.[1], timerMatch[2], isUnshadowedGlobalBinding, handleMatch?.index ?? -1);
       return cancelled ? -1 : timerMatch.index;
     };
     // DOMContentLoaded only reaches a listener registered before dispatch: every enclosing
@@ -2800,8 +2835,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const eventName = /^(?:[\w$]+\s*\.\s*)*addEventListener\s*\(\s*(['"])(DOMContentLoaded|load)\1/.exec(literalSource.slice(siteIndex))?.[2];
       if (eventName !== "load" && eventName !== "DOMContentLoaded") return false;
       if (eventName === "DOMContentLoaded") {
+        // Inline classic scripts ignore async (src scripts are excluded); only async modules defer past dispatch.
         if (!selectedScript.classic && !selectedScript.deferredModule) return false;
-        if (selectedScript.classic && selectedScript.segments[segmentOf(siteIndex)]?.async) return false;
       }
       const enclosingFns = functions.filter(f => f.body < siteIndex && siteIndex < f.end);
       if (!selectedScript.classic && hasPriorAwait(0, enclosingFns[0]?.start ?? siteIndex)) return false;
@@ -2852,14 +2887,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const inner = obj[1].trim();
         if (inner === "") return false;
         if (/\.\.\./.test(inner)) return "unknown";
-        const capProp = /(?:^|,)\s*(?:capture|(['"])capture\1)\s*:\s*([^,}]+)/.exec(inner);
+        // Duplicate keys: the last property defines the effective value; shorthand is unprovable.
+        const capProp = Array.from(inner.matchAll(/(?:^|,)\s*(?:capture|(['"])capture\1)\s*(?::\s*([^,}]+)|(?=,|$))/g)).at(-1);
         if (capProp) {
+          if (capProp[2] === undefined) return "unknown";
           const val = capProp[2].trim();
           if (val === "true") return true;
           if (val === "false" || val === "undefined" || val === "null" || val === "0" || val === '""' || val === "''") return false;
           return "unknown";
         }
-        if (/(?:^|,)\s*capture(?:\s*,|\s*$)/.test(inner)) return "unknown";
         return false;
       }
       return "unknown";
@@ -2983,6 +3019,12 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const keyName = kv[1] !== undefined ? decodeQuotedEntryEscapes(kv[1])
           : kv[2] !== undefined ? decodeQuotedEntryEscapes(kv[2])
           : kv[3];
+        // A non-computed `__proto__:` sets the prototype, which can supply an inherited signal.
+        if (keyName === "__proto__" && kv[4] === ":") {
+          const propExecSlice = executable.slice(prop.start, prop.end);
+          if (propExecSlice.slice(propExecSlice.indexOf(":") + 1).trim() === "null") continue;
+          return true;
+        }
         if (keyName === "signal") {
           if (kv[4] === ":") {
             const propExecSlice = executable.slice(prop.start, prop.end);
@@ -3016,7 +3058,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (visitedFns.has(enclosingFn)) return false;
         visitedFns.add(enclosingFn);
         const iife = findIifeInvocation(enclosingFn);
-        if (iife) return canRunBeforeDispatch(iife.start, visitedFns);
+        if (iife) {
+          // In the registration's own synchronous IIFE, statement order decides as at top level.
+          const registrationFn = functions.filter(f => f.body < lifecycleSite && lifecycleSite < f.end).at(-1);
+          if (registrationFn === enclosingFn) {
+            const inLoop = loops.some(l => l.open < siteIndex && siteIndex < l.end);
+            return !(siteIndex < lifecycleSite && !inLoop);
+          }
+          return canRunBeforeDispatch(iife.start, visitedFns);
+        }
         const rawBefore = executable.slice(0, enclosingFn.start).replace(/\basync\s*$/, "");
         const beforeTrimmed = rawBefore.trimEnd();
         if (/(?<![\w$.])export(?:\s+default)?$/.test(beforeTrimmed)) return true;
@@ -3460,7 +3510,6 @@ function materializePlainTextCards(src) {
     let offset = 0;
     const segments = group.map(script => {
       const segment = { start: offset, end: offset + script.payload.length,
-        async: readHtmlAttribute(script.attributes, "async") !== undefined,
         documentPosition: stashed.indexOf(`<script data-audit-payload="${script.index}"></script>`) };
       offset = segment.end + "\n;\n".length;
       return segment;

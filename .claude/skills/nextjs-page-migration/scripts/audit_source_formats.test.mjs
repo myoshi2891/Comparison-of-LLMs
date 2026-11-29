@@ -3118,7 +3118,7 @@ test("handles object-key exits, IIFE arg safety, listener signal lifetime, cance
 	for (const good of [
 		`(() => { const cfg = { return: 1, throw: 2 }; ${body} })();`,
 		`(() => { const cfg = { return() { const x = 1; } }; ${body} })();`,
-		`(() => { const v = obj . return; ${body} })();`,
+		`(() => { const obj = { return: 1 }; const v = obj . return; ${body} })();`,
 	]) {
 		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
 	}
@@ -3227,7 +3227,6 @@ test("handles object-key exits, IIFE arg safety, listener signal lifetime, cance
 
 	// 8. Async classic and module scripts cannot certify DOMContentLoaded before dispatch; non-async modules, sync classic scripts, and load stay eligible.
 	for (const bad of [
-		`<script async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 		`<script type="module" async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 		`<script type="module">await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 	]) {
@@ -3237,7 +3236,106 @@ test("handles object-key exits, IIFE arg safety, listener signal lifetime, cance
 		`<script>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 		`<script type="module">document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 		`<script type="module" async>window.addEventListener('load', () => { ${lifeBody} });</script>`,
+		// async has no effect on inline classic scripts, which still run while the parser reaches them.
+		`<script async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
 	]) {
 		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+});
+
+test("handles foreign timer receivers, timer argument safety, proto-set listener options, duplicate capture keys, IIFE removal order, and reassigned timer handles", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const run = html => audit(`${card}<script>${html}</script>`, page).status;
+
+	// 1. A setTimeout reached through a foreign member access, even with spaces, is not the global scheduler.
+	for (const bad of [
+		`mock . setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } mock . setTimeout(draw, 0);`,
+		`mock . window . setTimeout(() => { ${body} }, 0);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`window . setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } self.setTimeout(draw, 0);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 2. Remaining scheduler arguments are evaluated first; unproven ones may throw before scheduling.
+	for (const bad of [
+		`setTimeout(() => { ${body} }, missing.delay);`,
+		`function draw() { ${body} } setTimeout(draw, compute());`,
+		`setTimeout(() => { ${body} }, 0, ...args);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } setTimeout(draw, 10, "x");`,
+		`setTimeout(() => { ${body} }, 0,);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 3. __proto__ options can inherit an AbortSignal; ordinary options stay eligible.
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { __proto__: opts });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { "__proto__": opts, once: true });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { __proto__: null, once: true });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 4. Duplicate capture keys resolve to the last one when matching removals.
+	for (const bad of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true, capture: false }); document.removeEventListener('DOMContentLoaded', draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw, { capture: true, capture: false });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: false, capture: true }); document.removeEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 5. Removals in the registration's own synchronous IIFE keep their statement order.
+	for (const bad of [
+		`(() => { function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`(() => { function draw() { ${lifeBody} } document.removeEventListener('DOMContentLoaded', draw); document.addEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 6. A cancellation only certifies a cancelled timer when it targets the handle's current value.
+	for (const bad of [
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+		`let id = setTimeout(() => { ${body} }, 0); id = 0; clearTimeout(id);`,
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout((id));`,
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout(id ?? 0);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(other);`,
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(0);`,
+	]) {
+		assert.equal(run(good), 0, good);
 	}
 });
