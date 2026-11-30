@@ -3577,9 +3577,10 @@ test("handles return-followed-by-block exits, timeout callback args, nullable qu
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = boom(); mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = 'text/other'; mermaid.render('x', src);`), 0);
 
-	// 5. Bare removeEventListener must refer to the unshadowed browser global; window.removeEventListener stays recognized.
+	// 5. Bare removeEventListener must refer to the unshadowed browser global; top-level classic function replaces window.removeEventListener while lexical bindings do not.
 	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); removeEventListener('load', draw);`), 0);
-	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 0);
+	assert.equal(run(`const removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
 
 	// 6. JSX expression scanner treats `of` as a keyword only inside a for...of header.
 	const htmlOfDiv = `<main><p>Of division test</p></main>`;
@@ -3600,4 +3601,58 @@ test("handles return-followed-by-block exits, timeout callback args, nullable qu
 	// 9. Async IIFE listener removal after await can run before dispatch, while removal before await follows iife.start order.
 	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', draw); })(); document.addEventListener('DOMContentLoaded', draw);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { document.removeEventListener('DOMContentLoaded', draw); await Promise.resolve(); })(); document.addEventListener('DOMContentLoaded', draw);`), 0);
+});
+
+test("handles JSX block vs object regex, prior-type-edit typed queries, comma type edits, grouped timer handles, async helper removals, receiver-replaced removeEventListener, aliased listener removals, and loop timer validation", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const runModule = (body) => audit(`${card}<script type="module">${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 607: Closing a statement block allows a following regex literal, while closing an object expression keeps slash as division.
+	const htmlBlockRegex = `<main><p>Block regex test</p></main>`;
+	const jsxBlockRegex = `export default function Page() { return <main><p data-a={(() => { if (ok) { work(); } /}/g.test(s); return 1; })()}>Block regex test</p></main>; }`;
+	assert.equal(audit(htmlBlockRegex, jsxBlockRegex).status, 0);
+	assert.equal(audit(htmlBlockRegex, jsxBlockRegex.replace("Block regex test", "Other")).status, 1);
+	const htmlObjDiv = `<main><p>Object div test</p></main>`;
+	const jsxObjDiv = `export default function Page() { return <main><p data-a={({} / b + (c > 1 ? "}" : ""))}>Object div test</p></main>; }`;
+	assert.equal(audit(htmlObjDiv, jsxObjDiv).status, 0);
+	assert.equal(audit(htmlObjDiv, jsxObjDiv.replace("Object div test", "Other")).status, 1);
+
+	// 2. Line 2795: Fresh typed query after prior type edit may return null, while captured element `s` stays valid.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; c.querySelector('script[type="text/plain"]').type = 'text/another'; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; s.type = 'text/another'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 3. Line 2818: Comma operator after type assignment does not certify the statement from its literal prefix alone.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other', boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\n, boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Line 3134: Grouped scheduler-result assignments are tracked for clearTimeout while staying eligible when uncancelled.
+	assert.equal(run(`const id = (setTimeout(() => { ${lifeBody} }, 0)); clearTimeout(id);`), 1);
+	assert.equal(run(`const id = (setTimeout(() => { ${lifeBody} }, 0));`), 0);
+	assert.equal(run(`(setTimeout(() => { ${lifeBody} }, 0));`), 0);
+
+	// 5. Line 3528: Named async helper with await before removeEventListener can remove listener before DOMContentLoaded.
+	assert.equal(run(`function draw() { ${lifeBody} } async function cleanup() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', draw); } cleanup(); document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } async function cleanup() { document.removeEventListener('DOMContentLoaded', draw); await Promise.resolve(); } cleanup(); document.addEventListener('DOMContentLoaded', draw);`), 0);
+
+	// 6. Line 3541: Qualified removeEventListener checks receiver replacement without letting lexical bare shadowing invalidate native Window method.
+	assert.equal(run(`window.removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 0);
+	assert.equal(run(`document.removeEventListener = () => {}; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`let removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+	assert.equal(runModule(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+
+	// 7. Line 3566: Simple aliases at removeEventListener resolve to underlying function identity.
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const a1 = draw; const a2 = (a1); document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', a2);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function other() {} const alias = other; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); { function draw() {} const alias = draw; document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+
+	// 8. Line 3711: Certified loop timer callbacks still validate delay conversion and callback parameters.
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout(() => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0n); }`), 1);
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout((x = null.value) => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 1);
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout(() => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 0);
 });

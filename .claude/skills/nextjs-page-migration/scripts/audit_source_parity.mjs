@@ -502,6 +502,7 @@ function scanJsxExpressionEnd(src, openBrace) {
   let canStartRegex = true;
   let lastToken = "";
   const controlParens = [];
+  const braceKinds = [];
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
@@ -599,12 +600,17 @@ function scanJsxExpressionEnd(src, openBrace) {
       continue;
     }
     if (ch === "{") {
+      const isObjectBrace =
+        lastToken === "" ||
+        /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|of|new)$/.test(lastToken) ||
+        /^[([,?=+\-*/%&|^!~<>:]$/.test(lastToken);
+      braceKinds.push(isObjectBrace ? "object" : "block");
       depth += 1;
       canStartRegex = true;
       lastToken = "{";
     } else if (ch === "}") {
       if (--depth === 0) return i;
-      canStartRegex = false;
+      canStartRegex = braceKinds.pop() === "block";
       lastToken = "}";
     } else if (ch === "(") {
       controlParens.push(/^(?:if|while|for|with|switch|catch)$/.test(lastToken) ? lastToken : "");
@@ -2200,7 +2206,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const isUnshadowedScheduler = name => {
           const esc = name.replace(/\$/g, "\\$");
           const shadowRe = new RegExp(
-            String.raw`\b(?:var|let|const|function|class)\s+${esc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^)]*\b${esc}(?![\w$])|\([^)]*\b${esc}(?![\w$])[^)]*\)\s*=>|\b${esc}\s*=>|\b(?:const|let|var)\s+[^;\n{}]*[,{[]\s*${esc}(?![\w$])|\bimport\b[^;\n]*\b${esc}(?![\w$])`
+            String.raw`\b(?:var|let|const|function|class)\s+${esc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^()]*\b${esc}(?![\w$])|\([^()]*\b${esc}(?![\w$])[^()]*\)\s*=>|\b${esc}\s*=>|\b(?:const|let|var)\s+[^;\n{}]*[,{[]\s*${esc}(?![\w$])|\bimport\b[^;\n]*\b${esc}(?![\w$])`
           );
           if (shadowRe.test(executable) || writeIndexes(name).size > 0) return false;
           const globalAssignRe = new RegExp(
@@ -2217,7 +2223,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           const regStatement = statementBefore(open + 1 + timerCall.index, open);
           if (regStatement === null || /^\s*(?:if|else|while|for|do|switch|with)(?![\w$])/.test(regStatement) || /&&|\|\||\?|=>/.test(regStatement)) return false;
           // A timer whose handle is cancelled in the scope may never run for this iteration.
-          const handleMatch = /([A-Za-z_$][\w$]*)\s*=\s*(?:window\s*\.\s*)?$/.exec(head.slice(0, timerCall.index));
+          const handleMatch = /([A-Za-z_$][\w$]*)(?:\s*\))*\s*=\s*(?:\(\s*)*(?:window\s*\.\s*)?$/.exec(head.slice(0, timerCall.index));
           const cbFn = functions.find(f => f.body === block);
           const cancelled = cancelsSchedulerHandle(
             executable,
@@ -2626,12 +2632,18 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     }
     if (!value.endsWith(".textContent")) return false;
     const element = value.slice(0, -12).trim();
-    const isSelectedScript = (reference, at = before, seen = new Set(), recordSelection = false) => {
-      if (scriptElement(reference, at, recordSelection)) return true;
+    const isSelectedScript = (reference, at = before, seen = new Set(), recordSelection = false, validateTypedQuery = false) => {
+      if (scriptElement(reference, at, recordSelection)) {
+        if (validateTypedQuery) {
+          const selected = query.exec(reference);
+          if (selected && selected[3] !== "script" && hasPriorTypeEditAt(at)) return false;
+        }
+        return true;
+      }
       if (!/^\w+$/.test(reference) || seen.has(reference)) return false;
       seen.add(reference);
       const alias = bindingAt(reference, at);
-      return isSelectedScript(alias?.value ?? "", alias?.at ?? at, seen, recordSelection);
+      return isSelectedScript(alias?.value ?? "", alias?.at ?? at, seen, recordSelection, validateTypedQuery);
     };
     // The src initializer evaluates `element` where it runs, not at the render call.
     if (!isSelectedScript(element, initialBinding.at, new Set(), true)) return false;
@@ -2791,8 +2803,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (/^void\s+/.test(trimmed)) return isSafeTypeLiteralExpr(trimmed.slice(4));
       return false;
     };
+    const allTypeEdits = matchExecutableEdits(typeEdits);
+    const hasPriorTypeEditAt = at => allTypeEdits.some(e =>
+      e.index !== at &&
+      !isNonTypeLiteralAttrEdit(e) &&
+      mayBeCardScript(e[1], e.index) &&
+      editCanPrecedeTarget(e.index, at)
+    );
     const isProvenNonNullScriptReceiver = (reference, at, seen = new Set()) => {
-      if (isSelectedScript(reference, at)) return true;
+      if (isSelectedScript(reference, at, new Set(), false, true)) return true;
       const q = query.exec(reference);
       if (q && q[3] === "script" && cardOwners.has(q[1]) && selectedScript.availableAt(at)) return true;
       if (!/^\w+$/.test(reference) || seen.has(reference)) return false;
@@ -2815,10 +2834,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           else if (ch === "{") brace++;
           else if (ch === "}") { if (brace === 0) break; brace--; }
           else if (paren === 0 && bracket === 0 && brace === 0) {
-            if (ch === ";" || ch === ",") break;
+            if (ch === ";") break;
             if (ch === "\r" || ch === "\n") {
               if (executable.slice(start, end).trim() === "") continue;
-              if (!/^\s*(?:[([`.+\-*/%<>=!&|^?:]|\b(?:in|instanceof)\b)/.test(executable.slice(end))) break;
+              if (!/^\s*(?:[([`,.+\-*/%<>=!&|^?:]|\b(?:in|instanceof)\b)/.test(executable.slice(end))) break;
             }
           }
         }
@@ -2860,7 +2879,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       mayBeScriptContainer(edit[1], edit.index) ||
       (writeCanPrecedeRead(edit.index) && mayBeSelectedScript(edit[1], edit.index))
     ) ||
-      matchExecutableEdits(typeEdits).some(edit => {
+      allTypeEdits.some(edit => {
         if (!mayBeCardScript(edit[1], edit.index)) return false;
         const precedesQuery = editCanPrecedeTarget(edit.index, scriptQueryAt);
         if (precedesQuery && usesTypedScriptQuery && !isNonTypeLiteralAttrEdit(edit)) return true;
@@ -2883,7 +2902,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
   const isUnshadowedGlobalBinding = name => {
     const esc = name.replace(/\$/g, "\\$");
     const shadowRe = new RegExp(
-      String.raw`\b(?:var|let|const|function|class)\s+${esc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^)]*\b${esc}(?![\w$])|\([^)]*\b${esc}(?![\w$])[^)]*\)\s*=>|\b${esc}\s*=>|\b(?:const|let|var)\s+[^;\n{}]*[,{[]\s*${esc}(?![\w$])|\bimport\b[^;\n]*\b${esc}(?![\w$])`
+      String.raw`\b(?:var|let|const|function|class)\s+${esc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^()]*\b${esc}(?![\w$])|\([^()]*\b${esc}(?![\w$])[^()]*\)\s*=>|\b${esc}\s*=>|\b(?:const|let|var)\s+[^;\n{}]*[,{[]\s*${esc}(?![\w$])|\bimport\b[^;\n]*\b${esc}(?![\w$])`
     );
     if (shadowRe.test(executable) || writeIndexes(name).size > 0) return false;
     const globalAssignRe = new RegExp(
@@ -3131,7 +3150,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         return isSafeLiteralExpr(execArg, allowBigInt);
       });
       if (!restSafe) return -1;
-      const handleMatch = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(before.slice(0, timerMatch.index));
+      const handleMatch = /([A-Za-z_$][\w$]*)(?:\s*\))*\s*=\s*(?:\(\s*)*$/.exec(before.slice(0, timerMatch.index));
       const callbackRange = callbackFn ? { start: callbackFn.body, end: callbackFn.end } : null;
       const cancelled = cancelsSchedulerHandle(executable, handleMatch?.[1], timerMatch[2], isUnshadowedGlobalBinding, handleMatch?.index ?? -1, callbackRange);
       return cancelled ? -1 : timerMatch.index;
@@ -3525,9 +3544,109 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (!resolvesToCallableBinding(enclosingFn, hName, hNameIndex, hBoundDecl, ref.index)) continue;
           const afterRef = executable.slice(ref.index + ref[0].length);
           if (!/^\s*\(/.test(afterRef)) return true;
-          if (canRunBeforeDispatch(ref.index, visitedFns)) return true;
+          if (hasPriorAwait(enclosingFn.body + 1, siteIndex) || canRunBeforeDispatch(ref.index, visitedFns)) return true;
         }
         return false;
+      };
+      const isUnwrittenDocumentRemoveEventListener = () => {
+        const assignRe = /(?<![\w$.])(?:(?:window|globalThis|self)\s*\.\s*)?document\s*(?:\.\s*removeEventListener(?![\w$])|\[\s*(['"])removeEventListener\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)/g;
+        for (const wm of literalSource.matchAll(assignRe)) {
+          if (executable[wm.index] === literalSource[wm.index]) return false;
+        }
+        const prefixRe = /(?:\+\+|--)\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)?document\s*(?:\.\s*removeEventListener(?![\w$])|\[\s*(['"])removeEventListener\1\s*\])/g;
+        for (const wm of literalSource.matchAll(prefixRe)) {
+          if (executable[wm.index] === literalSource[wm.index]) return false;
+        }
+        return true;
+      };
+      const isUnreplacedWindowRemoveEventListener = () => {
+        const globalAssignRe = /(?<![\w$.])(?:window|globalThis|self)\s*(?:\.\s*removeEventListener(?![\w$])|\[\s*(['"])removeEventListener\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)/g;
+        for (const wm of literalSource.matchAll(globalAssignRe)) {
+          if (executable[wm.index] === literalSource[wm.index]) return false;
+        }
+        const globalPrefixRe = /(?:\+\+|--)\s*(?:\(\s*)*(?:window|globalThis|self)\s*(?:\.\s*removeEventListener(?![\w$])|\[\s*(['"])removeEventListener\1\s*\])/g;
+        for (const wm of literalSource.matchAll(globalPrefixRe)) {
+          if (executable[wm.index] === literalSource[wm.index]) return false;
+        }
+        if (selectedScript.classic) {
+          for (const fm of executable.matchAll(/\bfunction(?:\s*\*)?\s+removeEventListener(?![\w$])/g)) {
+            if (blockPathAt(fm.index).length === 0) return false;
+          }
+          for (const vm of executable.matchAll(/\bvar\s+[^;\n{}]*\bremoveEventListener(?![\w$])/g)) {
+            if (!functions.some(f => f.body < vm.index && vm.index < f.end)) return false;
+          }
+          for (const w of writeIndexes("removeEventListener")) {
+            const beforeW = executable.slice(0, w).trimEnd();
+            if (/\b(?:const|let|var)$/.test(beforeW)) continue;
+            const wPath = blockPathAt(w);
+            const hasLexicalShadow = Array.from(executable.matchAll(/\b(?:let|const|class)\s+removeEventListener(?![\w$])/g))
+              .some(dm => isPathPrefix(blockPathAt(dm.index), wPath)) ||
+              functions.some(f => f.body < w && w < f.end && /\bremoveEventListener(?![\w$])/.test(executable.slice(f.start, f.body)));
+            if (!hasLexicalShadow) return false;
+          }
+        }
+        return true;
+      };
+      const unwrapParensWithOffset = (slice, baseOffset) => {
+        let lo = 0;
+        let hi = slice.length;
+        while (lo < hi && /\s/.test(slice[lo])) lo++;
+        while (hi > lo && /\s/.test(slice[hi - 1])) hi--;
+        while (hi - lo >= 2 && slice[lo] === "(" && slice[hi - 1] === ")") {
+          let depth = 0;
+          let wrapsAll = true;
+          for (let k = lo; k < hi - 1; k++) {
+            if (slice[k] === "(") depth++;
+            else if (slice[k] === ")" && --depth === 0) { wrapsAll = false; break; }
+          }
+          if (!wrapsAll || depth !== 1) break;
+          lo++;
+          hi--;
+          while (lo < hi && /\s/.test(slice[lo])) lo++;
+          while (hi > lo && /\s/.test(slice[hi - 1])) hi--;
+        }
+        return { text: slice.slice(lo, hi), offset: baseOffset + lo };
+      };
+      const resolvesToRegisteredCallback = (ident, refIndex, seen = new Set()) => {
+        if (!/^[A-Za-z_$][\w$]*$/.test(ident)) return false;
+        if (ident === callableName && resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, refIndex)) return true;
+        if (seen.has(ident)) return false;
+        const nextSeen = new Set(seen).add(ident);
+        const esc = ident.replace(/\$/g, "\\$");
+        const refPath = blockPathAt(refIndex);
+        let best = null;
+        const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
+        for (const dm of executable.matchAll(declRe)) {
+          const namePos = dm.index + dm[0].indexOf(ident);
+          const rawDeclPath = blockPathAt(dm.index);
+          let declPath = rawDeclPath;
+          if (dm[1] === "var") {
+            const encFn = functions.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
+            declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+          }
+          if (!isPathPrefix(declPath, refPath)) continue;
+          if (dm.index >= refIndex && dm[1] !== "var") continue;
+          if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
+            best = { dm, namePos, declPath };
+          }
+        }
+        if (!best) return false;
+        if (Array.from(writeIndexes(ident)).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) return false;
+        const rhsStart = best.dm.index + best.dm[0].length;
+        let rhsEnd = rhsStart;
+        let paren = 0, bracket = 0, brace = 0;
+        for (; rhsEnd < executable.length; rhsEnd++) {
+          const ch = executable[rhsEnd];
+          if (ch === "(") paren++;
+          else if (ch === ")") { if (paren === 0) break; paren--; }
+          else if (ch === "[") bracket++;
+          else if (ch === "]") { if (bracket === 0) break; bracket--; }
+          else if (ch === "{") brace++;
+          else if (ch === "}") { if (brace === 0) break; brace--; }
+          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === ";" || ch === "," || ch === "\r" || ch === "\n")) break;
+        }
+        const rhsUnwrapped = unwrapParensWithOffset(executable.slice(rhsStart, rhsEnd), rhsStart);
+        return resolvesToRegisteredCallback(rhsUnwrapped.text, rhsUnwrapped.offset, nextSeen);
       };
       const removeRe = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(removeEventListener)\s*\(/g;
       for (const m of literalSource.matchAll(removeRe)) {
@@ -3537,35 +3656,23 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const remTarget = docName ? "document" : "window";
         if (remTarget !== addTarget) continue;
         if (docOwner && !isUnshadowedGlobalBinding(docOwner)) continue;
-        if (winOwner && !isUnshadowedGlobalBinding(winOwner)) continue;
-        if (!docName && !winOwner && !isUnshadowedGlobalBinding(methodName)) continue;
+        if (docName) {
+          if (!docOwner && !isUnshadowedGlobalBinding(docName)) continue;
+          if (!isUnwrittenDocumentRemoveEventListener()) continue;
+        } else if (winOwner) {
+          if (!isUnshadowedGlobalBinding(winOwner)) continue;
+          if (!isUnreplacedWindowRemoveEventListener()) continue;
+        } else {
+          if (!isUnshadowedGlobalBinding(methodName)) continue;
+        }
         const remArgs = parseCallArgsWithSpans(m.index + m[0].length - 1);
         if (!remArgs || remArgs.length < 2) continue;
         const remEvMatch = /^(['"])((?:[^\\]|\\.)*)\1$/.exec(remArgs[0].text);
         if (!remEvMatch) continue;
         if (decodeQuotedEntryEscapes(remEvMatch[2]) !== addEvent) continue;
         const cbSlice = executable.slice(remArgs[1].start, remArgs[1].end);
-        let lo = 0;
-        let hi = cbSlice.length;
-        while (lo < hi && /\s/.test(cbSlice[lo])) lo++;
-        while (hi > lo && /\s/.test(cbSlice[hi - 1])) hi--;
-        while (hi - lo >= 2 && cbSlice[lo] === "(" && cbSlice[hi - 1] === ")") {
-          let depth = 0;
-          let wrapsAll = true;
-          for (let k = lo; k < hi - 1; k++) {
-            if (cbSlice[k] === "(") depth++;
-            else if (cbSlice[k] === ")" && --depth === 0) { wrapsAll = false; break; }
-          }
-          if (!wrapsAll || depth !== 1) break;
-          lo++;
-          hi--;
-          while (lo < hi && /\s/.test(cbSlice[lo])) lo++;
-          while (hi > lo && /\s/.test(cbSlice[hi - 1])) hi--;
-        }
-        const unwrappedCb = cbSlice.slice(lo, hi);
-        if (unwrappedCb !== callableName) continue;
-        const remCbIndex = remArgs[1].start + lo;
-        if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, remCbIndex)) continue;
+        const { text: unwrappedCb, offset: remCbIndex } = unwrapParensWithOffset(cbSlice, remArgs[1].start);
+        if (!resolvesToRegisteredCallback(unwrappedCb, remCbIndex)) continue;
         const remCapture = extractCaptureOption(remArgs[2]?.text);
         if (addCapture !== "unknown" && remCapture !== "unknown" && addCapture !== remCapture) continue;
         if (!canRunBeforeDispatch(m.index)) continue;
@@ -3708,7 +3815,13 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     };
     for (const fn of functions.filter(fn => fn.body < pos && pos < fn.end)) {
       if (hasPriorExit(fn.body + 1, pos)) return false;
-      if (certifiedLoopOpen !== undefined && fn.body > certifiedLoopOpen) continue;
+      if (certifiedLoopOpen !== undefined && fn.body > certifiedLoopOpen) {
+        const beforeFn = executable.slice(0, fn.start).replace(/\basync\s*$/, "");
+        const afterFn = executable.slice(fn.end);
+        const timerSite = /^\s*[,)]/.test(afterFn) ? findTimerActivationSite(beforeFn, fn) : -1;
+        if (timerSite < 0 || !areSafeCallParams(fn, getTimerSuppliedArgs(timerSite))) return false;
+        continue;
+      }
       if (seen.has(fn)) continue;
       if (active.has(fn)) return false;
       active.add(fn);
