@@ -289,6 +289,14 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
   const reassigned = isReassigned(handle, handleIndex);
   // Track aliases (e.g. `const alias = id;` or reassigned `alias = id;`) with their copy position
   // and whether another write exists, so clears that may still hold the scheduled ID stay unresolved.
+  const fns = functionBodies(executable);
+  const lps = loopExtents(executable);
+  const isTopLevelStraightLine = idx =>
+    !fns.some(fn => fn.body < idx && idx < fn.end) &&
+    !lps.some(lp => lp.start < idx && idx < lp.end);
+  const isStraightLineBefore = (clearIdx, assignIdx) =>
+    assignIdx >= 0 && clearIdx < assignIdx &&
+    isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handles = new Map([[handle, { index: handleIndex, reassigned }]]);
   const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([A-Za-z_$][\w$]*)\s*(?=[;,\r\n}]|$)/g;
   let grew = true;
@@ -299,19 +307,11 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       const [, lhs, rhs] = c;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
       const rhsInfo = handles.get(rhs);
-      if (rhsInfo.index >= 0 && c.index <= rhsInfo.index) continue;
-      handles.set(lhs, { index: c.index, reassigned: rhsInfo.reassigned || isReassigned(lhs, c.index) });
+      if (isStraightLineBefore(c.index, rhsInfo.index)) continue;
+      handles.set(lhs, { index: c.index, reassigned: rhsInfo.reassigned || isReassigned(lhs, c.index) || !isTopLevelStraightLine(c.index) });
       grew = true;
     }
   }
-  const fns = functionBodies(executable);
-  const lps = loopExtents(executable);
-  const isTopLevelStraightLine = idx =>
-    !fns.some(fn => fn.body < idx && idx < fn.end) &&
-    !lps.some(lp => lp.start < idx && idx < lp.end);
-  const isStraightLineBefore = (clearIdx, assignIdx) =>
-    assignIdx >= 0 && clearIdx < assignIdx &&
-    isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handleAlternation = Array.from(handles.keys()).map(name => name.replace(/\$/g, "\\$")).join("|");
   const handleRefGlobal = new RegExp(String.raw`(?<![\w$.])(${handleAlternation})(?![\w$])`, "g");
   const re = new RegExp(String.raw`(?<![\w$])(?:(window|globalThis|self)\s*\.\s*)?(${cancel})\s*\(`, "g");
@@ -572,7 +572,8 @@ function scanJsxExpressionEnd(src, openBrace) {
         canStartRegex = false;
         lastToken = "member";
       } else {
-        canStartRegex = /^(?:return|throw|case|delete|void|typeof|instanceof|in|of|else|do|new|await|yield)$/.test(word);
+        const isForOf = word === "of" && controlParens.at(-1) === "for";
+        canStartRegex = isForOf || /^(?:return|throw|case|delete|void|typeof|instanceof|in|else|do|new|await|yield)$/.test(word);
         lastToken = word;
       }
       continue;
@@ -606,11 +607,11 @@ function scanJsxExpressionEnd(src, openBrace) {
       canStartRegex = false;
       lastToken = "}";
     } else if (ch === "(") {
-      controlParens.push(/^(?:if|while|for|with|switch|catch)$/.test(lastToken));
+      controlParens.push(/^(?:if|while|for|with|switch|catch)$/.test(lastToken) ? lastToken : "");
       canStartRegex = true;
       lastToken = "(";
     } else if (ch === ")") {
-      const isControl = controlParens.pop() === true;
+      const isControl = (controlParens.pop() ?? "") !== "";
       canStartRegex = isControl;
       lastToken = isControl ? "control-end" : ")";
     } else if (ch === "]") {
@@ -2790,7 +2791,17 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (/^void\s+/.test(trimmed)) return isSafeTypeLiteralExpr(trimmed.slice(4));
       return false;
     };
+    const isProvenNonNullScriptReceiver = (reference, at, seen = new Set()) => {
+      if (isSelectedScript(reference, at)) return true;
+      const q = query.exec(reference);
+      if (q && q[3] === "script" && cardOwners.has(q[1]) && selectedScript.availableAt(at)) return true;
+      if (!/^\w+$/.test(reference) || seen.has(reference)) return false;
+      seen.add(reference);
+      const alias = bindingAt(reference, at);
+      return isProvenNonNullScriptReceiver(alias?.value ?? "", alias?.at ?? at, seen);
+    };
     const typeEditCompletesNormally = edit => {
+      if (!isProvenNonNullScriptReceiver(edit[1], edit.index)) return false;
       if (/\btype\s*=$/i.test(edit[0])) {
         const start = edit.index + edit[0].length;
         let end = start;
@@ -2803,7 +2814,13 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           else if (ch === "]") { if (bracket === 0) break; bracket--; }
           else if (ch === "{") brace++;
           else if (ch === "}") { if (brace === 0) break; brace--; }
-          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === ";" || ch === "\r" || ch === "\n" || ch === ",")) break;
+          else if (paren === 0 && bracket === 0 && brace === 0) {
+            if (ch === ";" || ch === ",") break;
+            if (ch === "\r" || ch === "\n") {
+              if (executable.slice(start, end).trim() === "") continue;
+              if (!/^\s*(?:[([`.+\-*/%<>=!&|^?:]|\b(?:in|instanceof)\b)/.test(executable.slice(end))) break;
+            }
+          }
         }
         return isSafeTypeLiteralExpr(executable.slice(start, end));
       }
@@ -2847,7 +2864,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (!mayBeCardScript(edit[1], edit.index)) return false;
         const precedesQuery = editCanPrecedeTarget(edit.index, scriptQueryAt);
         if (precedesQuery && usesTypedScriptQuery && !isNonTypeLiteralAttrEdit(edit)) return true;
-        if (precedesQuery || writeCanPrecedeRead(edit.index)) return !typeEditCompletesNormally(edit);
+        if (precedesQuery || writeCanPrecedeRead(edit.index) || editCanPrecedeTarget(edit.index, before)) return !typeEditCompletesNormally(edit);
         return false;
       }) ||
       allOwnerEdits.some(edit =>
@@ -3029,7 +3046,21 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       // Property accesses (including whitespace around `.`) and object/class property names
       // such as `{ return: 1 }` or `{ return() {} }` are not control-flow exit statements.
       if (/\.\s*$/.test(executable.slice(0, idx))) continue;
-      if (/^\s*(?::|\([^()]*\)\s*\{)/.test(executable.slice(idx + m[0].length))) continue;
+      if (/^\s*:/.test(executable.slice(idx + m[0].length))) continue;
+      if (/^\s*\([^()]*\)\s*\{/.test(executable.slice(idx + m[0].length))) {
+        const enclosingBrace = blockPathAt(idx).at(-1);
+        if (enclosingBrace !== undefined) {
+          const beforeBrace = executable.slice(0, enclosingBrace).trimEnd();
+          const isClassBody = /(?<![\w$.])class(?:\s+[A-Za-z_$][\w$]*)?(?:\s+extends\s+[^\s{;]+)?$/.test(beforeBrace);
+          const isObjLiteral = !beforeBrace.endsWith("=>") && (
+            /(?:[([,?=+\-*/%&|^!~<>]|(?<![\w$.])(?:return|throw|yield|await|case|default|typeof|void|delete|in|instanceof|of|new))$/.test(beforeBrace) ||
+            (beforeBrace.endsWith(":") && !/(?<![\w$.])(?:default|case\b[^:]*):$/.test(beforeBrace))
+          );
+          const beforeMember = executable.slice(enclosingBrace + 1, idx).trimEnd();
+          const isMemberPos = beforeMember === "" || /[,;}*]$/.test(beforeMember) || /(?<![\w$.])(?:async|get|set|static)$/.test(beforeMember);
+          if ((isClassBody || isObjLiteral) && isMemberPos) continue;
+        }
+      }
       return true;
     }
     return false;
@@ -3475,6 +3506,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             const inLoop = loops.some(l => l.open < siteIndex && siteIndex < l.end);
             return !(siteIndex < lifecycleSite && !inLoop);
           }
+          if (hasPriorAwait(enclosingFn.body + 1, siteIndex)) return true;
           return canRunBeforeDispatch(iife.start, visitedFns);
         }
         const rawBefore = executable.slice(0, enclosingFn.start).replace(/\basync\s*$/, "");
@@ -3501,11 +3533,12 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       for (const m of literalSource.matchAll(removeRe)) {
         if (executable[m.index] !== literalSource[m.index]) continue;
         if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
-        const [, docOwner, docName, winOwner] = m;
+        const [, docOwner, docName, winOwner, methodName] = m;
         const remTarget = docName ? "document" : "window";
         if (remTarget !== addTarget) continue;
         if (docOwner && !isUnshadowedGlobalBinding(docOwner)) continue;
         if (winOwner && !isUnshadowedGlobalBinding(winOwner)) continue;
+        if (!docName && !winOwner && !isUnshadowedGlobalBinding(methodName)) continue;
         const remArgs = parseCallArgsWithSpans(m.index + m[0].length - 1);
         if (!remArgs || remArgs.length < 2) continue;
         const remEvMatch = /^(['"])((?:[^\\]|\\.)*)\1$/.exec(remArgs[0].text);
@@ -3540,6 +3573,19 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       }
       return false;
     };
+    const getTimerSuppliedArgs = timerSite => {
+      if (timerSite < 0) return [];
+      const head = /^(?:(?:window|globalThis|self)\s*\.\s*)?(setTimeout|requestAnimationFrame|queueMicrotask)\s*\(/.exec(executable.slice(timerSite));
+      if (!head) return [];
+      if (head[1] === "requestAnimationFrame") return ["0"];
+      if (head[1] !== "setTimeout") return [];
+      const timerArgs = parseCallArgsWithSpans(timerSite + head[0].length - 1);
+      if (!timerArgs || timerArgs.length <= 2) return [];
+      return timerArgs
+        .slice(2)
+        .map(arg => executable.slice(arg.start, arg.end).trim())
+        .filter((arg, idx, arr) => !(arg === "" && idx === arr.length - 1));
+    };
     const isDirectOrCallbackActivation = (fn, iifeOnly = false) => {
       const rawBefore = executable.slice(0, fn.start);
       const beforeFn = rawBefore.replace(/\basync\s*$/, "");
@@ -3551,7 +3597,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       // Timer callback: setTimeout/requestAnimationFrame/queueMicrotask with unshadowed scheduler.
       const endsAtArgument = /^\s*[,)]/.test(afterFn);
       const timerSite = endsAtArgument ? findTimerActivationSite(beforeFn, fn) : -1;
-      const timerSuppliedArgs = timerSite >= 0 && /^(?:(?:window|globalThis|self)\s*\.\s*)?requestAnimationFrame\b/.test(executable.slice(timerSite)) ? ["0"] : [];
+      const timerSuppliedArgs = getTimerSuppliedArgs(timerSite);
       if (timerSite >= 0 && areSafeCallParams(fn, timerSuppliedArgs) && isReachableSite(timerSite)) return true;
       // Document/window load lifecycle callback on a supported, unshadowed receiver.
       const lifecycleSite = endsAtArgument ? findLifecycleActivationSite(beforeFn, beforeFnLit) : -1;
@@ -3694,7 +3740,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             : -1;
           const timerSite = /^\s*[,)]/.test(afterRef) ? findTimerActivationSite(executable.slice(0, ref.index), fn) : -1;
           const isLifecycle = lifecycleSite >= 0 && areSafeCallParams(fn, ["0"]);
-          const timerSuppliedArgs = timerSite >= 0 && /^(?:(?:window|globalThis|self)\s*\.\s*)?requestAnimationFrame\b/.test(executable.slice(timerSite)) ? ["0"] : [];
+          const timerSuppliedArgs = getTimerSuppliedArgs(timerSite);
           const isTimer = timerSite >= 0 && areSafeCallParams(fn, timerSuppliedArgs);
           if (!isCall && !isLifecycle && !isTimer) continue;
           if (!resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, ref.index)) continue;

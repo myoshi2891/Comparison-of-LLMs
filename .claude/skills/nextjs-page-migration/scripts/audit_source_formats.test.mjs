@@ -3549,3 +3549,55 @@ test("handles reassigned timer aliases, straight-line pre-schedule clears, HTML 
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const s = c.querySelector('script[type="text/plain"]'); const src = s.textContent; mermaid.render('x', src);`), 1);
 });
+
+test("handles return-followed-by-block exits, timeout callback args, nullable querySelector type edits, post-read type edits, shadowed removeEventListener, JSX `of` division, multiline type assignments, helper timer aliases, and async IIFE removals", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Exit scan requires method-definition context before ignoring `return (...) {`.
+	assert.equal(run(`function draw() { return (1)\n{} ${lifeBody} } draw();`), 1);
+	assert.equal(run(`function draw() { const o = { return() {} }; ${lifeBody} } draw();`), 0);
+	assert.equal(run(`function draw() { const o = { a: 1, return() {} }; ${lifeBody} } draw();`), 0);
+
+	// 2. Timeout callback checks pass arguments after the delay to parameter validation.
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0, 1);`), 0);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0, 1);`), 0);
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0, undefined);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0, undefined);`), 1);
+
+	// 3. Type-edit receiver validation requires a proven non-null script receiver.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); c.querySelector('script[data-missing]').type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Normal-completion checks cover type edits after payload read and before render.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = boom(); mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = 'text/other'; mermaid.render('x', src);`), 0);
+
+	// 5. Bare removeEventListener must refer to the unshadowed browser global; window.removeEventListener stays recognized.
+	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); removeEventListener('load', draw);`), 0);
+	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+
+	// 6. JSX expression scanner treats `of` as a keyword only inside a for...of header.
+	const htmlOfDiv = `<main><p>Of division test</p></main>`;
+	const jsxOfDiv = `export default function Page() { return <main><p data-a={of / b + (c > 1 ? "}" : "")}>Of division test</p></main>; }`;
+	assert.equal(audit(htmlOfDiv, jsxOfDiv).status, 0);
+	assert.equal(audit(htmlOfDiv, jsxOfDiv.replace("Of division test", "Other")).status, 1);
+	const htmlForOf = `<main><p>For-of regex test</p></main>`;
+	const jsxForOf = `export default function Page() { return <main><p data-a={(() => { for (const x of /}/g.exec(s)) {} return 1; })()}>For-of regex test</p></main>; }`;
+	assert.equal(audit(htmlForOf, jsxForOf).status, 0);
+
+	// 7. Newlines do not terminate a type assignment when the next token continues the expression.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\n+ boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\nconst x = 1; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 8. Timer-alias tracking does not drop an earlier source-positioned alias copy inside a helper.
+	assert.equal(run(`let alias; let id; function copy() { alias = id; } id = setTimeout(() => { ${lifeBody} }, 0); copy(); clearTimeout(alias);`), 1);
+
+	// 9. Async IIFE listener removal after await can run before dispatch, while removal before await follows iife.start order.
+	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', draw); })(); document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { document.removeEventListener('DOMContentLoaded', draw); await Promise.resolve(); })(); document.addEventListener('DOMContentLoaded', draw);`), 0);
+});
