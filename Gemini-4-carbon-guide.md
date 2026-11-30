@@ -365,7 +365,7 @@ flowchart TD
     SAPI -- "GenerateContent" --> CS["通常のストリーミング<br/>SDK の generate_content_stream または REST の streamGenerateContent で逐次出力し<br/>現在のモデルターンの出力partsを蓄積(新ターン開始時に空にする)"]
     CS --> CSEND{"最終チャンクの finishReason は何か"}
     CSEND -- "STOP" --> CSFC{"現在のモデルターンの蓄積partsに<br/>functionCallがあるか(過去ターンは判定しない)"}
-    CSFC -- "はい" --> CSACT["各functionCallを承認ゲートに通す 12.2節<br/>承認したものだけ実行し functionResponse を返す<br/>拒否は拒否結果を functionResponse として返す<br/>現在のモデルターンのpartsを会話履歴に保持し次の通常ストリーミングを送る"]
+    CSFC -- "はい" --> CSACT["各functionCallを承認ゲートに通す 12.2節<br/>承認したものだけ実行し functionResponse を返す<br/>拒否は拒否結果を functionResponse として返す<br/>現在のモデルターンのpartsを会話履歴に保持し次の通常ストリーミングを送る<br/>function_calling_config の mode ANY など強制モードを設定した場合は<br/>強制された呼び出しの完了後に、allowed_function_names がある場合は許可リストを維持したまま mode VALIDATED など非強制モードへ切り替え、<br/>許可リストがない場合は外すか mode AUTO へ切り替えて送る(AUTO や未設定ならそのまま再送)"]
     CSACT --> CS
     CSFC -- "いいえ" --> CSDONE["蓄積した現在ターンのpartsを会話履歴に保持して完了<br/>(表示は思考サマリーでないtextパートだけを結合)"]
     CSEND -- "MAX_TOKENS や異常終了" --> CSERR["未完了失敗として扱う(部分出力を完了扱いにしない)"]
@@ -376,46 +376,46 @@ flowchart TD
     F --> API{"どのAPIで呼び出すか"}
     API -- "GenerateContent" --> GACC["現在のモデルターンの各セグメントの出力partsを順に蓄積(新しいモデルターンの開始時に蓄積を空にする)<br/>自前ストリームは新しいcontinuation_tokenが届くたびに未確定バッファのpartsを確定蓄積へ移してから最新continuation_tokenをチェックポイント保存し<br/>チェックポイント後のpartsは次のチェックポイントまで未確定バッファへ分けて保持<br/>SDKのストリームでも自動継続を無効にし、このチェックポイント付き自前ループで継続する<br/>自前ループ(SDK・RESTとも)ではセグメントごとのusageを合算する"]
     GACC --> GDROP{"自前ストリームが<br/>finishReason 前に切断されたか"}
-    GDROP -- "はい チェックポイントあり" --> GRES["未確定バッファのpartsを破棄し<br/>最新チェックポイントまでの蓄積は保持<br/>保存済みcontinuation_tokenで元のリクエストを再送して再開"]
-    GDROP -- "はい チェックポイントなし" --> GRST["未確定バッファを破棄し<br/>continuation_tokenなしで最初から再送"]
+    GDROP -- "はい チェックポイントあり" --> GRES["未確定バッファのpartsを破棄し<br/>最新チェックポイントまでの蓄積は保持<br/>保存済みcontinuation_tokenで現在ターンのリクエスト(contents systemInstruction tools generationConfig と更新済みの toolConfig(function_calling_config を含む))を再送して再開"]
+    GDROP -- "はい チェックポイントなし" --> GRST["未確定バッファを破棄し<br/>continuation_tokenなしで現在ターンのリクエスト(更新済みの toolConfig を含む)を最初から再送"]
     GRES --> GACC
     GRST --> GACC
     GDROP -- "いいえ" --> CONT{"finishReason は何か"}
-    CONT -- "CONTINUATION" --> NEXT["未確定バッファを確定し最新continuation_tokenを更新<br/>元の contents systemInstruction tools<br/>generationConfig(maxOutputTokens と設定時の thinkingConfig を含む)を<br/>毎hopそのまま再送し 最新の continuation_token を付ける"]
+    CONT -- "CONTINUATION" --> NEXT["未確定バッファを確定し最新continuation_tokenを更新<br/>現在ターンの contents systemInstruction tools<br/>generationConfig(maxOutputTokens と設定時の thinkingConfig を含む)と<br/>現在の toolConfig(function_calling_config を含む。ツール結果送信時に更新した場合はその更新済み設定)を<br/>毎hopそのまま再送し 最新の continuation_token を付ける"]
     NEXT --> GACC
     CONT -- "STOP" --> GCOMMIT["未確定バッファのpartsを確定蓄積へ移す"]
     GCOMMIT --> GFC{"現在のモデルターンの蓄積partsに<br/>functionCallがあるか(過去ターンは判定しない)"}
     GFC -- "はい" --> GACT["各functionCallを承認ゲートに通す 12.2節<br/>承認したものだけ実行し functionResponse を返す<br/>拒否は拒否結果を functionResponse として返す"]
-    GACT --> GCALL["現在のモデルターンのpartsを会話履歴に保持して蓄積と保存済みcontinuation_tokenを空にし<br/>functionResponse を含めて次のリクエストを送る<br/>(新しいターンで最初のチェックポイント前に切断された場合はチェックポイントなしとして再送)<br/>最終回答が得られるまで繰り返す"]
+    GACT --> GCALL["現在のモデルターンのpartsを会話履歴に保持して蓄積と保存済みcontinuation_tokenを空にし<br/>functionResponse を含めて次のリクエストを送る<br/>function_calling_config の mode ANY など強制モードを設定した場合は<br/>強制された呼び出しの完了後に、allowed_function_names がある場合は許可リストを維持したまま mode VALIDATED など非強制モードへ切り替え、<br/>許可リストがない場合は外すか mode AUTO へ切り替えて送る(AUTO や未設定ならそのまま再送)<br/>この結果送信で使った更新済み toolConfig(function_calling_config を含む)を現在の設定として保持し、後続の継続hop・リカバリでもそのまま再送する(元の ANY へ戻さない)<br/>(新しいターンで最初のチェックポイント前に切断された場合はチェックポイントなしとして再送)<br/>最終回答が得られるまで繰り返す"]
     GCALL --> GACC
     GFC -- "いいえ" --> GJOIN["蓄積した全セグメントのpartsを会話履歴に保持<br/>表示する回答は思考サマリーでないtextパートだけを結合"]
     GJOIN --> G["累積トークンと課金を監視"]
     CONT -- "MAX_TOKENS" --> MTOK{"continuation_token が返されたか"}
-    MTOK -- "はい" --> RAISE["蓄積したpartsを保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>同じ continuation_token で再開<br/>STOP までは部分出力を採用しない"]
+    MTOK -- "はい" --> RAISE["蓄積したpartsを保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>現在ターンの各フィールド・更新済みの toolConfig(function_calling_config を含む)と<br/>同じ continuation_token で再開<br/>STOP までは部分出力を採用しない"]
     RAISE --> GACC
     MTOK -- "いいえ" --> GERR["未完了として扱い 部分出力を採用しない"]
     CONT -- "SAFETY など" --> GERR
     API -- "Interactions 非ストリーミング" --> ACC["終端状態のhop出力テキストとusageを蓄積<br/>(in_progress / queued の中間状態は蓄積しない)"]
     ACC --> IINT{"後続hopで応答前に<br/>ContinuationInterruptedErrorが送出されたか"}
-    IINT -- "はい" --> IREC["例外のpartial_interaction(受信済み出力とusage)を保持<br/>例外のinteraction IDとcontinuation_tokenで再開<br/>store=Falseはこれまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と<br/>元のモデル ツール system instruction(設定時) 生成設定も再送<br/>再開手順・属性名は公式SDKで確認"]
+    IINT -- "はい" --> IREC["例外のpartial_interaction(受信済み出力とusage)を保持<br/>例外のinteraction IDとcontinuation_tokenで再開<br/>store=Falseはこれまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と<br/>元のモデル ツール system instruction(設定時) 現在の生成設定(ツール結果送信時に更新した場合はその更新済み設定)も再送<br/>再開手順・属性名は公式SDKで確認"]
     IREC --> ACC
     IINT -- "いいえ" --> IST{"status は何か<br/>requires_continuation と requires_action を完了扱いにしない"}
     IST -- "in_progress queued<br/>バックグラウンド実行" --> IPOLL["interactions.get で<br/>終端状態になるまでポーリング<br/>(途中のスナップショットは蓄積しない)"]
     IPOLL --> ICOLL["終端状態になった interaction の<br/>結合済み出力と usage を1回だけ蓄積"]
     ICOLL --> IST
     IST -- "requires_action" --> IACT["ツール呼び出しを承認ゲートに通す 12.2節"]
-    IACT -- "承認" --> IRUN["クライアント側でツールを実行し<br/>毎回の結果送信リクエストでも同じtools宣言を再送する<br/>(ツールBなど別ツールへのアクセスを後続ターンで維持)<br/>store=True はこのinteractionのidと同じtools宣言で結果を送る<br/>store=False は元の入力とこれまでの全ツール呼び出し・結果の会話履歴を累積し<br/>最新のmodelのstepsとfunction_result 同じtools宣言を含めて再送する"]
-    IACT -- "拒否" --> IREJ["拒否をツール結果として送る 実行はしない<br/>送り方は承認時と同じくtools宣言を含めstoreで分ける"]
+    IACT -- "承認" --> IRUN["クライアント側でツールを実行し<br/>毎回の結果送信リクエストでも同じtools宣言とsystem_instruction(設定時)・generation_configを再送する<br/>(ツールBなど別ツールへのアクセスとシステム指示・生成設定を後続ターンで維持)<br/>store=True はこのinteractionのidと同じtools宣言・system_instruction(設定時)・generation_configで結果を送る<br/>store=False は元の入力とこれまでの全ツール呼び出し・結果の会話履歴を累積し<br/>最新のmodelのstepsとfunction_result 同じtools宣言・system_instruction(設定時)・generation_configを含めて再送する<br/>tool_choice=any など強制モードを設定した場合は、許可リスト(tool_choice.allowed_tools.tools)があれば維持したまま mode を auto に変更し、なければ外すか auto へ切り替えて送る(auto や未設定ならそのまま再送)<br/>この結果送信で使った更新済み generation_config を現在の生成設定として保存し、後続の継続hop・リカバリでも同じ更新済み設定を使い続ける(元の any へ戻さない)"]
+    IACT -- "拒否" --> IREJ["拒否をツール結果として送る 実行はしない<br/>送り方は承認時と同じくtools宣言・system_instruction(設定時)・generation_configを含めstoreで分ける<br/>tool_choice=any など強制モードを設定した場合は承認時と同様に非強制モードへ切り替え(許可リストがあれば維持)、<br/>更新済み generation_config を現在の生成設定として保存して後続の継続hop・リカバリでも使い続ける(元の any へ戻さない)"]
     IRUN --> ACC
     IREJ --> ACC
-    IST -- "requires_continuation store=True<br/>automatic_continuation=False の自前ループ" --> ISS["previous_interaction_id と continuation_token に加え<br/>元のモデル 元のtools宣言(設定時) system instruction(設定時)<br/>max_output_tokens を含む生成設定を毎hop再送して継続を送る"]
-    IST -- "requires_continuation store=False<br/>automatic_continuation=False の自前ループ" --> ISL["これまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と<br/>同じモデル ツール system instruction(設定時) 生成設定に<br/>continuation_token を付けて再送する"]
+    IST -- "requires_continuation store=True<br/>automatic_continuation=False の自前ループ" --> ISS["previous_interaction_id と continuation_token に加え<br/>元のモデル 元のtools宣言(設定時) system instruction(設定時)<br/>max_output_tokens を含む現在の生成設定(更新済みの場合はその設定)を毎hop同じ設定で再送して継続を送る"]
+    IST -- "requires_continuation store=False<br/>automatic_continuation=False の自前ループ" --> ISL["これまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と<br/>同じモデル ツール system instruction(設定時) 現在の生成設定(更新済みの場合はその設定)に<br/>continuation_token を付けて毎hop同じ設定で再送する"]
     ISS --> ACC
     ISL --> ACC
     IST -- "completed" --> JOIN["蓄積した全hopの出力を結合して採用"]
     JOIN --> G
     IST -- "incomplete" --> IINC{"continuation_token が返されたか"}
-    IINC -- "はい" --> IRES["蓄積したhopの出力を保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>store=True は previous_interaction_id と continuation_token に加え 元のモデル ツール(設定時) system instruction(設定時) 生成設定を再送して継続<br/>store=False はこれまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と 元のモデル ツール system instruction(設定時) 生成設定に continuation_token を付けて再送"]
+    IINC -- "はい" --> IRES["蓄積したhopの出力を保持し<br/>max_output_tokens を累積の上限として引き上げ<br/>store=True は previous_interaction_id と continuation_token に加え 元のモデル ツール(設定時) system instruction(設定時) 現在の生成設定(更新済みの場合はその設定)を再送して継続<br/>store=False はこれまでの会話・ツール呼び出しと結果を含む現在ターンの完全な入力と 元のモデル ツール system instruction(設定時) 現在の生成設定(更新済みの場合はその設定)に continuation_token を付けて再送"]
     IRES --> ACC
     IINC -- "いいえ" --> ERR["例外として扱い 部分出力を採用しない"]
     IST -- "failed cancelled" --> ERR
@@ -435,8 +435,8 @@ flowchart TD
     SDROP -- "いいえ 終了イベントを受信" --> SHOP["このhopの最終usageを確定し<br/>hopごとの最終値を合算する"]
     SHOP --> SST{"status は何か<br/>requires_continuation と requires_action を完了扱いにしない"}
     SST -- "requires_action" --> SACT["ツール呼び出しを承認ゲートに通す 12.2節"]
-    SACT -- "承認" --> SRUN["保存済みのcontinuation_tokenと発行元interaction idをクリアしてから<br/>クライアント側でツールを実行し<br/>毎回の結果送信リクエストでも同じtools宣言を再送する<br/>store=True はこのinteractionのidと同じtools宣言で結果を送る<br/>store=False は元の入力とこれまでの全ツール呼び出し・結果の会話履歴を累積し<br/>受信したままの最新のmodelのsteps(thought stepと署名を含む)とfunction_result 同じtools宣言を含めて再送する"]
-    SACT -- "拒否" --> SREJ["保存済みのcontinuation_tokenと発行元interaction idをクリアしてから<br/>拒否をツール結果として送る 実行はしない<br/>送り方は承認時と同じくtools宣言を含めstoreで分ける"]
+    SACT -- "承認" --> SRUN["保存済みのcontinuation_tokenと発行元interaction idをクリアしてから<br/>クライアント側でツールを実行し<br/>毎回の結果送信リクエストでも同じtools宣言とsystem_instruction(設定時)・generation_configを再送する<br/>store=True はこのinteractionのidと同じtools宣言・system_instruction(設定時)・generation_configで結果を送る<br/>store=False は元の入力とこれまでの全ツール呼び出し・結果の会話履歴を累積し<br/>受信したままの最新のmodelのsteps(thought stepと署名を含む)とfunction_result 同じtools宣言・system_instruction(設定時)・generation_configを含めて再送する<br/>tool_choice=any など強制モードを設定した場合は、許可リスト(tool_choice.allowed_tools.tools)があれば維持したまま mode を auto に変更し、なければ外すか auto へ切り替えて送る(auto や未設定ならそのまま再送)<br/>この結果送信で使った更新済み generation_config を現在の生成設定として保存し、後続の継続hop・リカバリでも同じ更新済み設定を使い続ける(元の any へ戻さない)"]
+    SACT -- "拒否" --> SREJ["保存済みのcontinuation_tokenと発行元interaction idをクリアしてから<br/>拒否をツール結果として送る 実行はしない<br/>送り方は承認時と同じくtools宣言・system_instruction(設定時)・generation_configを含めstoreで分ける<br/>tool_choice=any など強制モードを設定した場合は承認時と同様に非強制モードへ切り替え(許可リストがあれば維持)、<br/>更新済み generation_config を現在の生成設定として保存して後続の継続hop・リカバリでも使い続ける(元の any へ戻さない)"]
     SRUN --> SACC
     SREJ --> SACC
     SST -- "requires_continuation" --> SAUTO{"SDKの自動継続を無効にしたか<br/>automatic_continuation=False"}
@@ -456,7 +456,7 @@ flowchart TD
 
 GenerateContentで `MAX_TOKENS` に達した応答に `continuation_token` が付いている場合は、蓄積済みのpartsを保持したまま `max_output_tokens`(hopをまたいだ累積の上限)を引き上げ、同じトークンで再開します。`STOP` になるまで部分出力は採用せず、トークンがない場合は未完了として扱います。Interactions APIで `incomplete` になった場合も同様に、`continuation_token` が返されていれば完了済みのhopの出力を保持したまま `max_output_tokens` を引き上げて継続し、トークンがなければ未完了として例外にします。`failed` と `cancelled` は従来どおり例外です(再開の可否と引数は[公式Long Decode](https://ai.google.dev/gemini-api/docs/generate-content/long-decode)で確認してください)。
 
-`requires_action` はモデルがツール呼び出しを求めた状態で、完了ではありません。12.2節の承認ゲートを通し、承認された場合だけクライアント側でツールを実行します。後続ターンでも他のツール(ツールBなど)を引き続き呼び出せるよう、結果を送るすべてのリクエストで元の同じ `tools` 宣言を再送します。`store=True` では結果をこのinteractionの `id` と同じ `tools` 宣言とともに送り、`store=False` ではサーバーがツール呼び出しの履歴を復元できないため、元の入力・同じ `tools` 宣言・返されたmodelのsteps・`function_result` を次のリクエストにまとめて送ります。`requires_continuation` に対して `continuation_token` で手動の継続を送るのは、SDKの自動継続を `automatic_continuation=False` で無効にした自前ループに限ります。`incomplete` は終了状態なので、自動継続の設定にかかわらず、上の手順で `max_output_tokens` を引き上げて再開します。`store=False` の自前ループでは、サーバーに前のhopが残らないため、hopごとに元の入力・モデル・ツール・system instruction(設定時)・生成設定を毎回再送し、`continuation_token` を付けます(`store=True` は従来どおり `previous_interaction_id` を付けます)。自動継続が有効なままでは、SDKのストリームが次のhopを続けるため、自前で別のhopを開始しないでください。再接続の引数名・イベント形式・対応SDKバージョンは[公式Interactions Long Decode](https://ai.google.dev/gemini-api/docs/long-decode#client-side-continuation)とストリーミングの公式ドキュメントで確認してください。
+`requires_action` はモデルがツール呼び出しを求めた状態で、完了ではありません。12.2節の承認ゲートを通し、承認された場合だけクライアント側でツールを実行します。後続ターンでも他のツール(ツールBなど)を引き続き呼び出せるよう、結果を送るすべてのリクエストで元の同じ `tools` 宣言を再送します。ただし、`tool_choice="any"` や `function_calling_config` の `mode: ANY` のように関数呼び出しを強制するモードを設定していた場合、それを有効なまま結果(拒否結果を含む)を送ると、最終回答の代わりに再び関数呼び出しが強制されます。強制された呼び出しが完了したら、Interactions API で許可リスト(`tool_choice.allowed_tools.tools`)を設定している場合は `tool_choice.allowed_tools.tools` を維持したまま `mode` を `auto` に変更してください(`tool_choice` を削除したりトップレベルの `auto` へ切り替えたりすると許可リストの制限まで外れます)。GenerateContent API で `function_calling_config` に `allowed_function_names` を設定している場合は、設定を削除したり `AUTO` に切り替えたりせず、許可リストを維持したまま `mode: VALIDATED` などの非強制モードへ切り替えてください。許可リストを設定していない場合は、結果を送るリクエストで強制モードを外すか、`auto` / `AUTO` などの非強制モードへ切り替えてください。ツール結果送信リクエストで `generation_config`（`tool_choice` 等）や `toolConfig`（`function_calling_config` 等）を更新した場合は、その更新済み設定を現在の設定として保存し、後続の継続hopやリカバリでも同じ更新済み設定を再送してください（元の `any` / `ANY` に戻さないこと）。`auto` の場合や強制モードを設定していない場合は、従来どおり同じ設定をそのまま再送します。`store=True` では結果をこのinteractionの `id` と同じ `tools` 宣言とともに送り、`store=False` ではサーバーがツール呼び出しの履歴を復元できないため、元の入力・同じ `tools` 宣言・返されたmodelのsteps・`function_result` を次のリクエストにまとめて送ります。`requires_continuation` に対して `continuation_token` で手動の継続を送るのは、SDKの自動継続を `automatic_continuation=False` で無効にした自前ループに限ります。`incomplete` は終了状態なので、自動継続の設定にかかわらず、上の手順で `max_output_tokens` を引き上げて再開します。`store=False` の自前ループでは、サーバーに前のhopが残らないため、hopごとに元の入力・モデル・ツール・system instruction(設定時)・生成設定を毎回再送し、`continuation_token` を付けます(`store=True` は従来どおり `previous_interaction_id` を付けます)。自動継続が有効なままでは、SDKのストリームが次のhopを続けるため、自前で別のhopを開始しないでください。再接続の引数名・イベント形式・対応SDKバージョンは[公式Interactions Long Decode](https://ai.google.dev/gemini-api/docs/long-decode#client-side-continuation)とストリーミングの公式ドキュメントで確認してください。
 
 ---
 
@@ -474,7 +474,7 @@ GenerateContentで `MAX_TOKENS` に達した応答に `continuation_token` が�
 | `frequency_penalty` / `presence_penalty` / `candidate_count` | 既存設定に残る場合あり | 両penaltyと `candidate_count > 1` は非対応 | penaltyを削除し、`candidate_count` は省略または1へ調整してから移行 [S7] |
 | 明示的コンテキストキャッシュ | 対応するモデルあり | **Agent Platformでは非対応** | `cached_content` 参照を削除し、4,096トークン以上の共有・静的コンテンツをプロンプト先頭へ置いて暗黙的キャッシュを利用 [S7] |
 | `thought_signature` と会話履歴 | モデルごとの要件に従う | 過去のfunctionCall・最終textを含む署名付きPartを保持。並列呼び出しの署名は最初のfunctionCallだけ | 応答のContentとPartをそのまま再送し、署名を兄弟呼び出しへコピーしない。必要な署名の欠落・重複はHTTP 400の原因 [S7] |
-| 履歴の編集・prefill | 構成による | 署名は会話prefixに結び付く。prefilled modelターンは非対応 | prefillを削除してmodelターン末尾のまま送信しない。履歴圧縮では `ThinkingConfig` の `prefix_mismatch_behavior="DROP"` または対応する履歴リセットを使う [S7] |
+| 履歴の編集・prefill | 構成による | 署名は会話prefixに結び付く。prefilled modelターンは非対応 | prefillを削除してmodelターン末尾のまま送信しない。履歴圧縮や編集で会話prefixが変わる場合は、`prefix_mismatch_behavior="DROP"` を指定する（Python `google-genai` での対応可否はインストール済みSDKの型定義で確認）か、新しい会話・セッションを開始する（新しい会話は以前の履歴を引き継がないため、古い署名はコピーせず、前のタスク文脈を新しいuserターンに要約として引き継ぐ） [S7] |
 | トークン課金 | 一部のみ課金 | **全トークン課金**（思考、内部ツール指示を含む） | 予算とアラートを再設計 [S7] |
 | 長い出力 | 上限内 | long decode が必要な場合あり | `v1beta1` を使い、`max_output_tokens` をセグメント上限より大きく設定 [S6] |
 
@@ -639,8 +639,9 @@ def estimate_cost(usage, rates):
     """
     if usage is None:
         raise ValueError("usage_metadata is None; cannot estimate token cost")
+    prompt_total = getattr(usage, "prompt_token_count", 0) or 0
     cached = getattr(usage, "cached_content_token_count", 0) or 0
-    prompt = (getattr(usage, "prompt_token_count", 0) or 0) - cached
+    prompt = max(prompt_total - cached, 0)
     tool_prompt = getattr(usage, "tool_use_prompt_token_count", 0) or 0
     thoughts = getattr(usage, "thoughts_token_count", 0) or 0
     candidates = getattr(usage, "candidates_token_count", 0) or 0

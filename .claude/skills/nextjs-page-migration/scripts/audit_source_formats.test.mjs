@@ -1732,8 +1732,9 @@ test("does not treat continue guards on members or function-written flags as uni
   assert.equal(result.status, 1, body);
   assert.deepEqual(result.data.unresolvedMermaidSources, ['CLASSDEFS:card-0', 'CLASSDEFS:card-1'], body);
  }
- // 最上位で一度だけ書き込まれる共有フラグ（Fable原本の mermaidReady）は認定を維持する。
- assert.equal(audit(`${source}<script>var ready = false; try { ready = true; } catch (e) {} ${loop} if (!ready) continue; ${render} }</script>`, page).status, 0);
+ // 最上位の直線経路で一度だけ書き込まれる共有フラグは認定を維持し、try ブロック内の代入は保証扱いにしない。
+ assert.equal(audit(`${source}<script>var ready = false; ready = true; ${loop} if (!ready) continue; ${render} }</script>`, page).status, 0);
+ assert.equal(audit(`${source}<script>var ready = false; try { ready = true; } catch (e) {} ${loop} if (!ready) continue; ${render} }</script>`, page).status, 1);
 });
 
 test("builds executable view from raw source so regex masking does not hide later assignments", () => {
@@ -2413,11 +2414,12 @@ test("enforces strict module keyword matching, cross-scope classList.add, pre-qu
 	assert.equal(audit(paddedClassicMime, page).status, 1);
 
 	// 2. Cross-scope classList.add() invalidates DOM-backed reads while preserving literal sources.
-	const classListAddDom = `${card}<script>document.querySelector('#other').classList.add('diagram-card');</script><script type="module">const card = document.querySelector('#c1'); const src = card.querySelector('script').textContent; mermaid.render('x', src);</script>`;
+	const decoy = `<div id="other"><script type="text/plain">flowchart LR\nX --> Y</script></div>`;
+	const classListAddDom = `${decoy}${card}<script>document.querySelector('#other').classList.add('diagram-card');</script><script type="module">const card = document.querySelector('.diagram-card'); const src = card.querySelector('script').textContent; mermaid.render('x', src);</script>`;
 	const addRes = audit(classListAddDom, page);
 	assert.equal(addRes.status, 1);
 	assert.deepEqual(addRes.data.unresolvedMermaidSources, ["CLASSDEFS:c1"]);
-	const classListAddLit = `${card}<script>document.querySelector('#other').classList.add('diagram-card');</script><script type="module">mermaid.render('x', ${JSON.stringify(chart)});</script>`;
+	const classListAddLit = `${decoy}${card}<script>document.querySelector('#other').classList.add('diagram-card');</script><script type="module">mermaid.render('x', ${JSON.stringify(chart)});</script>`;
 	assert.equal(audit(classListAddLit, page).status, 0);
 
 	// 3. Same-scope pre-query DOM reorders invalidate indexed traversal, while post-query reorders remain certified.
@@ -2823,4 +2825,834 @@ test("checks suffix-free activation, wrapper aliases, HTML non-void slashes, awa
 	assert.equal(audit(proseLiHtml, proseLiPage).status, 0);
 	const missingProseLiPage = `const D = ${JSON.stringify(chart)}; <ul><li><MermaidDiagram chart={D} /></li><li>next</li></ul>`;
 	assert.equal(audit(proseLiHtml, missingProseLiPage).status, 1);
+});
+
+test("checks anonymous activation, materialized paragraphs, escaped property keys, and typed-query type edits", () => {
+	const chart = "flowchart LR\nA --> B";
+	const suffix = "\nclassDef ok fill:#fff";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const suffixedPage = `const D = ${JSON.stringify(chart + suffix)}; <MermaidDiagram chart={D} />`;
+
+	// 1. Uninvoked anonymous functions stay unresolved (both suffix-free and suffixed), while IIFEs and timers pass.
+	const uninvokedAnon = `${card}<script>const draw = () => { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); };</script>`;
+	assert.equal(audit(uninvokedAnon, page).status, 1);
+	const uninvokedAnonSuffixed = `${card}<script>const CLASSDEFS = ${JSON.stringify(suffix)}; const draw = () => { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src + CLASSDEFS); };</script>`;
+	assert.equal(audit(uninvokedAnonSuffixed, suffixedPage).status, 1);
+	const clickAnon = `${card}<script>document.addEventListener('click', () => { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); });</script>`;
+	assert.equal(audit(clickAnon, page).status, 1);
+	const iifeAnon = `${card}<script>(() => { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); })();</script>`;
+	assert.equal(audit(iifeAnon, page).status, 0);
+	const iifeSuffixed = `${card}<script>(function () { const CLASSDEFS = ${JSON.stringify(suffix)}; const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src + CLASSDEFS); })();</script>`;
+	assert.equal(audit(iifeSuffixed, suffixedPage).status, 0);
+	const timerAnon = `${card}<script>setTimeout(() => { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); }, 0);</script>`;
+	assert.equal(audit(timerAnon, page).status, 0);
+
+	// 2. Materialized Mermaid inside <p> is excluded from paragraph text scan while kept in Mermaid inventory.
+	const prosePHtml = `<p id="c1" class="diagram-card">diagram paragraph<script type="text/plain">${chart}</script></p><script>var c = document.querySelector('#c1'); var src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`;
+	const prosePPage = `const D = ${JSON.stringify(chart)}; <p>diagram paragraph</p><MermaidDiagram chart={D} />`;
+	assert.equal(audit(prosePHtml, prosePPage).status, 0);
+	const missingChartPPage = `<p>diagram paragraph</p>`;
+	assert.equal(audit(prosePHtml, missingChartPPage).status, 1);
+
+	// 3. Escaped quoted property keys are decoded in local and foreign-scope payload-write checks.
+	const localEscapedWrite = `${card}<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["text\\u0043ontent"] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(localEscapedWrite, page).status, 1);
+	const localUnrelatedKey = `${card}<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["data\\u0043ustom"] = 'ok'; const src = s.textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(localUnrelatedKey, page).status, 0);
+	const localPostReadEscapedWrite = `${card}<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s["text\\u0043ontent"] = 'x'; mermaid.render('x', src);</script>`;
+	assert.equal(audit(localPostReadEscapedWrite, page).status, 0);
+	const foreignEscapedWrite = `${card}<script type="module">document.querySelector('#c1 script')["\\x74ext"] = 'flowchart LR\\nX --> Y';</script><script type="module">const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(foreignEscapedWrite, page).status, 1);
+
+	// 4. Type edits reject pre-query typed selections, but allow post-query type edits and untyped querySelector('script').
+	const preTypedEdit = `${card}<script>const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const src = c.querySelector('script[type="text/plain"]').textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(preTypedEdit, page).status, 1);
+	const postTypedEdit = `${card}<script>const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(postTypedEdit, page).status, 0);
+	const untypedTypeEdit = `${card}<script>const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`;
+	assert.equal(audit(untypedTypeEdit, page).status, 0);
+
+	// 5. Loop-guard assignments inside a `try` block are not guaranteed (an earlier throw may skip them); straight-line assignments stay eligible.
+	const tryGuard = `${card}<script>var ready = false; try { mayThrow(); ready = true; } catch (e) {} var cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { if (ready) { var c = cards[i]; var src = c.querySelector('script').textContent; mermaid.render('x', src); } }</script>`;
+	assert.equal(audit(tryGuard, page).status, 1);
+	const straightLineGuard = `${card}<script>var ready = false; ready = true; var cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { if (ready) { var c = cards[i]; var src = c.querySelector('script').textContent; mermaid.render('x', src); } }</script>`;
+	assert.equal(audit(straightLineGuard, page).status, 0);
+});
+
+test("recognizes invoked bound renderer whose name appears inside its declaration keyword", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const cardEl = document.querySelector('#c1'); const src = cardEl.querySelector('script').textContent; mermaid.render('x', src);";
+	const drawControl = `${card}<script>const draw = () => { ${body} }; draw();</script>`;
+	const cRenderer = `${card}<script>const c = () => { ${body} }; c();</script>`;
+	const uninvokedCRenderer = `${card}<script>const c = () => { ${body} };</script>`;
+	const drawResult = audit(drawControl, page);
+	const cResult = audit(cRenderer, page);
+	assert.equal(drawResult.status, 0);
+	assert.equal(cResult.status, drawResult.status);
+	assert.equal(audit(uninvokedCRenderer, page).status, 1);
+});
+
+test("recognizes qualified global timer schedulers and scheduled function references while rejecting shadowed, custom, cancelled, or unscheduled refs", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+
+	// 1. Explicitly qualified global schedulers activate anonymous callbacks when owner & scheduler are unshadowed.
+	for (const call of [
+		`window.setTimeout(() => { ${body} }, 0);`,
+		`globalThis.requestAnimationFrame(() => { ${body} });`,
+		`self.queueMicrotask(() => { ${body} });`,
+	]) {
+		assert.equal(audit(`${card}<script>${call}</script>`, page).status, 0, call);
+	}
+	for (const bad of [
+		`const window = { setTimeout: () => {} }; window.setTimeout(() => { ${body} }, 0);`,
+		`window.setTimeout = () => {}; window.setTimeout(() => { ${body} }, 0);`,
+		`custom.setTimeout(() => { ${body} }, 0);`,
+		`foo.window.setTimeout(() => { ${body} }, 0);`,
+		`const t = window.setTimeout(() => { ${body} }, 0); clearTimeout(t);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 2. Function references passed to supported timer schedulers activate the renderer, while shadowed, cancelled, or unscheduled references stay unresolved.
+	for (const good of [
+		`function draw() { ${body} } setTimeout(draw, 0);`,
+		`const draw = () => { ${body} }; window.requestAnimationFrame(draw);`,
+		`const draw = () => { ${body} }; globalThis.queueMicrotask(draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`function draw() { ${body} } const ref = draw;`,
+		`function draw() { ${body} } custom.setTimeout(draw, 0);`,
+		`const setTimeout = () => {}; function draw() { ${body} } setTimeout(draw, 0);`,
+		`const window = { setTimeout: () => {} }; function draw() { ${body} } window.setTimeout(draw, 0);`,
+		`function draw() { ${body} } const t = window.setTimeout(draw, 0); clearTimeout(t);`,
+		`function draw() { ${body} } setTimeout(draw ? noop : other, 0);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+});
+
+test("validates grouped IIFEs, lifecycle receivers, callable bindings, and enclosing-function exits", () => {
+	const chart = "flowchart LR\nA --> B";
+	const suffix = "\nclassDef note fill:#eef";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const suffixedPage = `const D = ${JSON.stringify(chart + suffix)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const suffixedBody = `const CLASSDEFS = ${JSON.stringify(suffix)}; const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src + CLASSDEFS);`;
+
+	// 1. Grouped IIFE requires expression-grouping parens, not call-argument parens like discard(...)().
+	for (const good of [
+		`const discard = function () { return function () {}; }; (() => { ${body} })();`,
+		`const discard = function () { return function () {}; }; ((() => { ${body} }))();`,
+		`const discard = function () { return function () {}; }; (function () { ${body} }());`,
+		`const discard = function () { return function () {}; }; discard((() => { ${body} })());`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`const discard = function () { return function () {}; }; discard(() => { ${body} })();`,
+		`const discard = function () { return function () {}; }; discard((() => { ${body} }))();`,
+		`obj.discard(() => { ${body} })();`,
+		`getFn()(() => { ${body} })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	// 2. Lifecycle listeners require a supported, unshadowed receiver (both inline and referenced callbacks).
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`window.document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`window.addEventListener('load', () => { ${lifeBody} });`,
+		`globalThis.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`addEventListener('load', () => { ${lifeBody} });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`,
+		`const draw = () => { ${lifeBody} }; window.addEventListener('load', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`customObj.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`document.addEventListener('load', () => { ${lifeBody} });`,
+		`const document = { addEventListener() {} }; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`document.addEventListener = () => {}; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`const window = { addEventListener() {} }; window.addEventListener('load', () => { ${lifeBody} });`,
+		`const addEventListener = () => {}; addEventListener('load', () => { ${lifeBody} });`,
+		`function draw() { ${lifeBody} } customObj.addEventListener('DOMContentLoaded', draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('load', draw);`,
+		`const document = { addEventListener() {} }; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 3. Callable-reference activation verifies the call/scheduler reference resolves to the renderer's binding.
+	for (const good of [
+		`function draw() { ${body} } function other(draw) { draw(); } draw();`,
+		`const draw = () => { ${body} }; (() => { setTimeout(draw, 0); })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`function draw() { ${body} } ((draw) => { draw(); })(() => {});`,
+		`const draw = () => { ${body} }; ((draw) => { draw(); })(() => {});`,
+		`function draw() { ${body} } ((draw) => { setTimeout(draw, 0); })(() => {});`,
+		`function draw() { ${body} } (() => { const draw = () => {}; draw(); })();`,
+		`function draw() { ${body} } (() => { const { draw } = { draw: () => {} }; draw(); })();`,
+		`function draw() { ${body} } (() => { function draw() {} draw(); })();`,
+		`function draw() { ${body} } function draw() {} draw();`,
+		`const noop = function draw() { ${body} }; draw();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 4. Enclosing-function prior exits reject both suffix-free and CLASSDEFS renders,
+	//    while exits inside nested function declarations remain allowed.
+	for (const [html, expectedPage] of [
+		[`${card}<script>(() => { function helper() { return 1; } ${body} })();</script>`, page],
+		[`${card}<script>(() => { function helper() { return 1; } ${suffixedBody} })();</script>`, suffixedPage],
+	]) {
+		assert.equal(audit(html, expectedPage).status, 0, html);
+	}
+	for (const [html, expectedPage] of [
+		[`${card}<script>(() => { return; ${body} })();</script>`, page],
+		[`${card}<script>(() => { if (skip) { return; } ${body} })();</script>`, page],
+		[`${card}<script>(() => { throw new Error('stop'); ${body} })();</script>`, page],
+		[`${card}<script>(() => { return; ${suffixedBody} })();</script>`, suffixedPage],
+		[`${card}<script>(() => { if (skip) { return; } ${suffixedBody} })();</script>`, suffixedPage],
+	]) {
+		assert.equal(audit(html, expectedPage).status, 1, html);
+	}
+});
+
+test("rejects compound scheduler writes, legacy octal textContent keys, awaiting lifecycle registrations, and removed listeners while preserving valid controls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Compound assignments replacing a qualified scheduler reject the call in both module and classic scripts.
+	for (const bad of [
+		`<script type="module">window.setTimeout &&= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script type="module">window.setTimeout ||= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script type="module">window["setTimeout"] ??= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script>window.setTimeout &&= () => {}; function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script type="module">function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+		`<script>function draw() { ${body} } window.setTimeout(draw, 0);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 2. Legacy octal escapes in classic-script string keys are decoded in local and foreign write scans.
+	for (const bad of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["\\164extContent"] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["text\\103ontent"] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>document.querySelector('#c1 script')["\\164ext"] = 'flowchart LR\\nX --> Y';</script><script type="module">const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s["\\144ata"] = 'ok'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s["\\164extContent"] = 'x'; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 3. Lifecycle registrations that can suspend on await before registration are excluded, while synchronous IIFEs stay eligible.
+	for (const bad of [
+		`<script>(async () => { await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(async () => { await ready; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); })();</script>`,
+		`<script type="module">await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>(() => { document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(() => { async function helper() { await ready; } document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); })();</script>`,
+		`<script>(async () => { document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }); await done; })();</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 4. Matching removeEventListener before dispatch invalidates the listener, while unrelated removals preserve it.
+	for (const bad of [
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw, true); window.removeEventListener('load', draw, { capture: true });</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw); globalThis.removeEventListener('load', draw);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); window.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } function other() {} document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', other);</script>`,
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((draw) => { document.removeEventListener('DOMContentLoaded', draw); })(() => {});</script>`,
+		`<script>function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw, true);</script>`,
+		`<script>function draw() { document.removeEventListener('DOMContentLoaded', draw); ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);</script>`,
+		`<script>function draw() { ${lifeBody} } document.removeEventListener('DOMContentLoaded', draw); document.addEventListener('DOMContentLoaded', draw);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+});
+
+test("handles object-key exits, IIFE arg safety, listener signal lifetime, cancel bindings, U+2028/2029 keys, helper removals, spaced member receivers, and async scripts", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Object/property names like `return:` are not control-flow exits, while real `return;` remains rejected.
+	for (const good of [
+		`(() => { const cfg = { return: 1, throw: 2 }; ${body} })();`,
+		`(() => { const cfg = { return() { const x = 1; } }; ${body} })();`,
+		`(() => { const obj = { return: 1 }; const v = obj . return; ${body} })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`(() => { const cfg = { return: 1 }; return; ${body} })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 2. IIFE activation accounts for argument evaluation: zero-arg and safe literals pass; throwing/unproven args fail.
+	for (const good of [
+		`(() => { ${body} })();`,
+		`((a, b, x, d, e) => { ${body} })(1, "ok", true, null, \`plain\`);`,
+		`(function (x) { ${body} })(undefined);`,
+		`!function (x) { ${body} }(42);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`((x) => { ${body} })(mayThrow());`,
+		`((x) => { ${body} })(a.b);`,
+		`((x) => { ${body} })(unknownVar);`,
+		`!function (x) { ${body} }(mayThrow());`,
+		`((x) => { ${body} })(\`\${mayThrow()}\`);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 3. Inline and named lifecycle listeners reject unproven AbortSignal options while keeping signal-free registrations eligible.
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: false, signal: undefined });`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { signal: ac.signal });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, opts);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { signal: ac.signal });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { ...opts });`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 4. Timer cancellation verifies binding and receiver; mock.clearTimeout(id) and shadowed clearTimeout do not cancel.
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); mock.clearTimeout(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); mock . clearTimeout(id);`,
+		`const clearTimeout = () => {}; const id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); window.clearInterval(id);`,
+		`const id = setTimeout(() => { ${body} }, 0); globalThis.clearTimeout(id);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 5. Computed-key textContent checks use offset-aligned lexer output without losing keys after U+2028/U+2029 comments.
+	for (const bad of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2028'textContent'] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2029\`textContent\`] = 'flowchart LR\\nX --> Y'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>document.querySelector('#c1 script')[// c\u2028'text'] = 'flowchart LR\\nX --> Y';</script><script type="module">const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); s[// c\u2028'dataset'] = 'ok'; const src = s.textContent; mermaid.render('x', src);</script>`,
+		`<script>const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s[// c\u2028'textContent'] = 'x'; mermaid.render('x', src);</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+
+	// 6. Removal scan ignores helpers that cannot run before dispatch while blocking removals invoked after registration.
+	for (const good of [
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`,
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } cleanup(); document.addEventListener('DOMContentLoaded', draw);`,
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} cleanup(); } document.addEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+	for (const bad of [
+		`function cleanup() { document.removeEventListener('DOMContentLoaded', draw); } function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); cleanup();`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); (() => { document.removeEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+
+	// 7. Lifecycle matcher rejects member accesses with whitespace around `.` while preserving bare and supported global calls.
+	for (const bad of [
+		`customObj . addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`customObj . document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`function draw() { ${lifeBody} } customObj . addEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(audit(`${card}<script>${bad}</script>`, page).status, 1, bad);
+	}
+	for (const good of [
+		`window . addEventListener('load', () => { ${lifeBody} });`,
+		`window . document . addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+		`addEventListener('DOMContentLoaded', () => { ${lifeBody} });`,
+	]) {
+		assert.equal(audit(`${card}<script>${good}</script>`, page).status, 0, good);
+	}
+
+	// 8. Async classic and module scripts cannot certify DOMContentLoaded before dispatch; non-async modules, sync classic scripts, and load stay eligible.
+	for (const bad of [
+		`<script type="module" async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module">await ready; document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${bad}`, page).status, 1, bad);
+	}
+	for (const good of [
+		`<script>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module">document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+		`<script type="module" async>window.addEventListener('load', () => { ${lifeBody} });</script>`,
+		// async has no effect on inline classic scripts, which still run while the parser reaches them.
+		`<script async>document.addEventListener('DOMContentLoaded', () => { ${lifeBody} });</script>`,
+	]) {
+		assert.equal(audit(`${card}${good}`, page).status, 0, good);
+	}
+});
+
+test("handles foreign timer receivers, timer argument safety, proto-set listener options, duplicate capture keys, IIFE removal order, and reassigned timer handles", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const run = html => audit(`${card}<script>${html}</script>`, page).status;
+
+	// 1. A setTimeout reached through a foreign member access, even with spaces, is not the global scheduler.
+	for (const bad of [
+		`mock . setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } mock . setTimeout(draw, 0);`,
+		`mock . window . setTimeout(() => { ${body} }, 0);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`window . setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } self.setTimeout(draw, 0);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 2. Remaining scheduler arguments are evaluated first; unproven ones may throw before scheduling.
+	for (const bad of [
+		`setTimeout(() => { ${body} }, missing.delay);`,
+		`function draw() { ${body} } setTimeout(draw, compute());`,
+		`setTimeout(() => { ${body} }, 0, ...args);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`function draw() { ${body} } setTimeout(draw, 10, "x");`,
+		`setTimeout(() => { ${body} }, 0,);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 3. __proto__ options can inherit an AbortSignal; ordinary options stay eligible.
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { __proto__: opts });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { "__proto__": opts, once: true });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { __proto__: null, once: true });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 4. Duplicate capture keys resolve to the last one when matching removals.
+	for (const bad of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true, capture: false }); document.removeEventListener('DOMContentLoaded', draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw, { capture: true, capture: false });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: false, capture: true }); document.removeEventListener('DOMContentLoaded', draw);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 5. Removals in the registration's own synchronous IIFE keep their statement order.
+	for (const bad of [
+		`(() => { function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`(() => { function draw() { ${lifeBody} } document.removeEventListener('DOMContentLoaded', draw); document.addEventListener('DOMContentLoaded', draw); })();`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 6. A cancellation only certifies a cancelled timer when it targets the handle's current value.
+	for (const bad of [
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout(id);`,
+		`let id = setTimeout(() => { ${body} }, 0); id = 0; clearTimeout(id);`,
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout((id));`,
+		`let id = setTimeout(() => { ${body} }, 0); clearTimeout(id ?? 0);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(other);`,
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(0);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+});
+
+test("validates BigInt timer delays, named-call args, proto capture options, alias timer cancels, spaced removal receivers, option initializers, and chained querySelector targets", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const body = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const run = html => audit(`${card}<script>${html}</script>`, page).status;
+
+	// 1. setTimeout rejects BigInt delays while keeping numeric 0 and BigInt callback args eligible.
+	for (const bad of [
+		`setTimeout(() => { ${body} }, 0n);`,
+		`setTimeout(() => { ${body} }, (0n));`,
+		`function draw() { ${body} } setTimeout(draw, 1n);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`setTimeout(() => { ${body} }, 0);`,
+		`setTimeout(() => { ${body} }, 0, 0n);`,
+		`setTimeout(() => { ${body} }, void 0n);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 2. Named-renderer call activation rejects unsafe argument expressions while keeping 0-arg and safe literal calls eligible.
+	for (const bad of [
+		`function draw() { ${body} } draw(boom());`,
+		`function draw() { ${body} } draw(null.value);`,
+		`const draw = () => { ${body} }; draw(missing.arg);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${body} } draw();`,
+		`function draw() { ${body} } draw(0, "ok", true);`,
+		`const draw = () => { ${body} }; draw(0n);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 3. extractCaptureOption returns "unknown" for prototype-setting options while keeping ordinary non-capture options false.
+	for (const bad of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { __proto__: { capture: true } });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { "__proto__": proto });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { once: true });`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw, { capture: true }); document.removeEventListener('DOMContentLoaded', draw, { __proto__: null });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 4. Clearing a simple immutable alias of a scheduled timer ID counts as cancellation, while unrelated cancellations do not.
+	for (const bad of [
+		`const id = setTimeout(() => { ${body} }, 0); const alias = id; clearTimeout(alias);`,
+		`const id = setTimeout(() => { ${body} }, 0); const a = id; const b = a; clearTimeout(b);`,
+		`let id = setTimeout(() => { ${body} }, 0); let alias = id; clearTimeout(alias);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`const id = setTimeout(() => { ${body} }, 0); const other = setTimeout(() => {}, 0); clearTimeout(other);`,
+		`const id = setTimeout(() => { ${body} }, 0); clearTimeout(unrelated);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 5. Removal calls preceded by a dot (even with whitespace) are foreign members, while bare global and window calls still match.
+	for (const good of [
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); mock . removeEventListener('load', draw);`,
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); mock . window.removeEventListener('load', draw);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+	for (const bad of [
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); removeEventListener('load', draw);`,
+		`function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+
+	// 6. Lifecycle options reject unproven initializers for non-signal keys while keeping safe literals eligible.
+	for (const bad of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: null.value });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { passive: compute() });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once });`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+	for (const good of [
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`,
+		`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true, passive: false });`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+
+	// 7. Chained querySelector receivers are not mistaken for the script target, while escaped textContent keys are still caught.
+	for (const good of [
+		`const c = document.querySelector('#c1'); try { c.querySelector('script').querySelector('span').textContent = 'x'; } catch {} const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+		`const c = document.querySelector('#c1'); c.querySelector('script')["\\144ata"] = 'ok'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+	]) {
+		assert.equal(run(good), 0, good);
+	}
+	for (const bad of [
+		`const c = document.querySelector('#c1'); c.querySelector('script')["\\164extContent"] = 'x'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`,
+	]) {
+		assert.equal(run(bad), 1, bad);
+	}
+});
+
+test("handles untyped throwing type edits, extra lifecycle args, callee default params, in-callback timer clears, parenthesized listener removal, and JSX expression quotes", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Untyped script query skips literal type edits but rejects potentially throwing type edits.
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = null.value; const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').setAttribute('type', null.value); const src = c.querySelector('script').textContent; mermaid.render('x', src);`), 1);
+
+	// 2. Extra addEventListener arguments after the lifecycle option are validated.
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, { once: true }, null.value);`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', () => { ${lifeBody} }, true, compute());`), 1);
+
+	// 3. Named-call certification rejects unproven callee default initializers unless skipped by a defined safe argument.
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw();`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(undefined);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(void 0);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } draw(1);`), 0);
+	assert.equal(run(`function draw(x = 1) { ${lifeBody} } draw();`), 0);
+
+	// 4. Clearing a timer handle inside its own scheduled callback does not cancel entry; clearing outside still does.
+	assert.equal(run(`const id = setTimeout(() => { clearTimeout(id); ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`function draw() { clearTimeout(id); ${lifeBody} } const id = setTimeout(draw, 0);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); clearTimeout(id);`), 1);
+
+	// 5. Listener-removal unwraps parentheses around a single identifier while preserving binding checks.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', (draw));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', (( draw )));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((draw) => { document.removeEventListener('DOMContentLoaded', (draw)); })(() => {});`), 0);
+
+	// 6. extractTagContents ignores quotes inside JSX attribute expressions while preserving quoted attribute > handling.
+	const htmlPara = `<main><p title="a>b">Example paragraph content</p></main>`;
+	const jsxParaExprQuote = `export default function Page() { return <main><p title="a>b" data-note={\`it's\`} data-flag={x > 0 ? "ok" : "no"}>Example paragraph content</p></main>; }`;
+	assert.equal(audit(htmlPara, jsxParaExprQuote).status, 0);
+	assert.equal(audit(htmlPara, jsxParaExprQuote.replace("Example paragraph content", "Different text")).status, 1);
+});
+
+test("handles reassigned timer aliases, straight-line pre-schedule clears, HTML braces, JSX regex literals, callback params, bound initializer tails, and post-selection throwing type edits", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Reassigned timer aliases remain possible timer handles at clearTimeout, while clears of independently scheduled timers stay eligible.
+	assert.equal(run(`let alias = 0; const id = setTimeout(() => { ${lifeBody} }, 0); alias = id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); let alias = id; clearTimeout(alias); alias = 0;`), 1);
+	assert.equal(run(`let alias = setTimeout(() => {}, 0); clearTimeout(alias); const id = setTimeout(() => { ${lifeBody} }, 0); alias = id;`), 0);
+
+	// 2. Straight-line clears before scheduling are ignored, clears after scheduling stay unresolved, and in-callback clears stay excluded.
+	assert.equal(run(`let id = setTimeout(() => {}, 0); clearTimeout(id); id = setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id; clearTimeout(id); id = setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id; clearTimeout(id); id = setTimeout(() => { clearTimeout(id); ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`let id = setTimeout(() => { ${lifeBody} }, 0); clearTimeout(id); id = 0;`), 1);
+
+	// 3. HTML attribute scanning does not treat unquoted `{` as a JSX expression while preserving quoted `>` handling.
+	const htmlUnquotedBrace = `<main><p data-x={a>First paragraph</p><p data-y=b} title="c>d">Second paragraph</p></main>`;
+	const jsxMatchingTwoParas = `export default function Page() { return <main><p>First paragraph</p><p title="c>d">Second paragraph</p></main>; }`;
+	assert.equal(audit(htmlUnquotedBrace, jsxMatchingTwoParas).status, 0);
+	assert.equal(audit(htmlUnquotedBrace, jsxMatchingTwoParas.replace("First paragraph", "Changed")).status, 1);
+
+	// 4. JSX expression scanner recognizes regex literals (including character classes) and distinguishes division.
+	const htmlSimplePara = `<main><p>Regex test paragraph</p></main>`;
+	const jsxRegexAndDiv = `export default function Page() { return <main><p data-a={/{/.test(x) ? "1" : "2"} data-b={/[}]/g.test(y)} data-c={a / b + (c > 1 ? 2 : 3)}>Regex test paragraph</p></main>; }`;
+	assert.equal(audit(htmlSimplePara, jsxRegexAndDiv).status, 0);
+	assert.equal(audit(htmlSimplePara, jsxRegexAndDiv.replace("Regex test paragraph", "Other")).status, 1);
+
+	// 5. Timer and lifecycle activations validate callback parameter initialization against supplied arguments.
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`setTimeout(({ a }) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0);`), 1);
+	assert.equal(run(`setTimeout((x = 1) => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`setTimeout(() => { ${lifeBody} }, 0);`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e, x = null.value) => { ${lifeBody} });`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', ({ target }) => { ${lifeBody} });`), 1);
+	assert.equal(run(`function draw(e, x = null.value) { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e) => { ${lifeBody} });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e = null.value) => { ${lifeBody} });`), 0);
+	assert.equal(run(`document.addEventListener('DOMContentLoaded', (e, x = 1) => { ${lifeBody} });`), 0);
+
+	// 6. Bound declaration name association requires the complete variable initializer to store the function.
+	assert.equal(run(`const draw = function () { ${lifeBody} } && (() => {}); draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} } ? (() => {}) : (() => {}); draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} }.toString; draw();`), 1);
+	assert.equal(run(`const draw = function () { ${lifeBody} }; draw();`), 0);
+	assert.equal(run(`const draw = () => { ${lifeBody} }\ndraw();`), 0);
+
+	// 7. Typed-query branch still rejects throwing type edits before the payload read while allowing normal post-selection literal edits.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.setAttribute('type', boom()); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); c.querySelector('script').type = 'text/other'; const s = c.querySelector('script[type="text/plain"]'); const src = s.textContent; mermaid.render('x', src);`), 1);
+});
+
+test("handles return-followed-by-block exits, timeout callback args, nullable querySelector type edits, post-read type edits, shadowed removeEventListener, JSX `of` division, multiline type assignments, helper timer aliases, and async IIFE removals", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Exit scan requires method-definition context before ignoring `return (...) {`.
+	assert.equal(run(`function draw() { return (1)\n{} ${lifeBody} } draw();`), 1);
+	assert.equal(run(`function draw() { const o = { return() {} }; ${lifeBody} } draw();`), 0);
+	assert.equal(run(`function draw() { const o = { a: 1, return() {} }; ${lifeBody} } draw();`), 0);
+
+	// 2. Timeout callback checks pass arguments after the delay to parameter validation.
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0, 1);`), 0);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0, 1);`), 0);
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0);`), 1);
+	assert.equal(run(`setTimeout((x = null.value) => { ${lifeBody} }, 0, undefined);`), 1);
+	assert.equal(run(`function draw(x = null.value) { ${lifeBody} } setTimeout(draw, 0, undefined);`), 1);
+
+	// 3. Type-edit receiver validation requires a proven non-null script receiver.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); c.querySelector('script[data-missing]').type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Normal-completion checks cover type edits after payload read and before render.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = boom(); mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; s.type = 'text/other'; mermaid.render('x', src);`), 0);
+
+	// 5. Bare removeEventListener must refer to the unshadowed browser global; top-level classic function replaces window.removeEventListener while lexical bindings do not.
+	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); removeEventListener('load', draw);`), 0);
+	assert.equal(run(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 0);
+	assert.equal(run(`const removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+
+	// 6. JSX expression scanner treats `of` as a keyword only inside a for...of header.
+	const htmlOfDiv = `<main><p>Of division test</p></main>`;
+	const jsxOfDiv = `export default function Page() { return <main><p data-a={of / b + (c > 1 ? "}" : "")}>Of division test</p></main>; }`;
+	assert.equal(audit(htmlOfDiv, jsxOfDiv).status, 0);
+	assert.equal(audit(htmlOfDiv, jsxOfDiv.replace("Of division test", "Other")).status, 1);
+	const htmlForOf = `<main><p>For-of regex test</p></main>`;
+	const jsxForOf = `export default function Page() { return <main><p data-a={(() => { for (const x of /}/g.exec(s)) {} return 1; })()}>For-of regex test</p></main>; }`;
+	assert.equal(audit(htmlForOf, jsxForOf).status, 0);
+
+	// 7. Newlines do not terminate a type assignment when the next token continues the expression.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\n+ boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\nconst x = 1; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 8. Timer-alias tracking does not drop an earlier source-positioned alias copy inside a helper.
+	assert.equal(run(`let alias; let id; function copy() { alias = id; } id = setTimeout(() => { ${lifeBody} }, 0); copy(); clearTimeout(alias);`), 1);
+
+	// 9. Async IIFE listener removal after await can run before dispatch, while removal before await follows iife.start order.
+	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', draw); })(); document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} }; (async () => { document.removeEventListener('DOMContentLoaded', draw); await Promise.resolve(); })(); document.addEventListener('DOMContentLoaded', draw);`), 0);
+});
+
+test("handles JSX block vs object regex, prior-type-edit typed queries, comma type edits, grouped timer handles, async helper removals, receiver-replaced removeEventListener, aliased listener removals, and loop timer validation", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const runModule = (body) => audit(`${card}<script type="module">${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 607: Closing a statement block allows a following regex literal, while closing an object expression keeps slash as division.
+	const htmlBlockRegex = `<main><p>Block regex test</p></main>`;
+	const jsxBlockRegex = `export default function Page() { return <main><p data-a={(() => { if (ok) { work(); } /}/g.test(s); return 1; })()}>Block regex test</p></main>; }`;
+	assert.equal(audit(htmlBlockRegex, jsxBlockRegex).status, 0);
+	assert.equal(audit(htmlBlockRegex, jsxBlockRegex.replace("Block regex test", "Other")).status, 1);
+	const htmlObjDiv = `<main><p>Object div test</p></main>`;
+	const jsxObjDiv = `export default function Page() { return <main><p data-a={({} / b + (c > 1 ? "}" : ""))}>Object div test</p></main>; }`;
+	assert.equal(audit(htmlObjDiv, jsxObjDiv).status, 0);
+	assert.equal(audit(htmlObjDiv, jsxObjDiv.replace("Object div test", "Other")).status, 1);
+
+	// 2. Line 2795: Fresh typed query after prior type edit may return null, while captured element `s` stays valid.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; c.querySelector('script[type="text/plain"]').type = 'text/another'; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); s.type = 'text/other'; s.type = 'text/another'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 3. Line 2818: Comma operator after type assignment does not certify the statement from its literal prefix alone.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other', boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'\n, boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Line 3134: Grouped scheduler-result assignments are tracked for clearTimeout while staying eligible when uncancelled.
+	assert.equal(run(`const id = (setTimeout(() => { ${lifeBody} }, 0)); clearTimeout(id);`), 1);
+	assert.equal(run(`const id = (setTimeout(() => { ${lifeBody} }, 0));`), 0);
+	assert.equal(run(`(setTimeout(() => { ${lifeBody} }, 0));`), 0);
+
+	// 5. Line 3528: Named async helper with await before removeEventListener can remove listener before DOMContentLoaded.
+	assert.equal(run(`function draw() { ${lifeBody} } async function cleanup() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', draw); } cleanup(); document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } async function cleanup() { document.removeEventListener('DOMContentLoaded', draw); await Promise.resolve(); } cleanup(); document.addEventListener('DOMContentLoaded', draw);`), 0);
+
+	// 6. Line 3541: Qualified removeEventListener checks receiver replacement without letting lexical bare shadowing invalidate native Window method.
+	assert.equal(run(`window.removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 0);
+	assert.equal(run(`document.removeEventListener = () => {}; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`let removeEventListener = () => {}; function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+	assert.equal(runModule(`function removeEventListener() {} function draw() { ${lifeBody} } window.addEventListener('load', draw); window.removeEventListener('load', draw);`), 1);
+
+	// 7. Line 3566: Simple aliases at removeEventListener resolve to underlying function identity.
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const a1 = draw; const a2 = (a1); document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', a2);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function other() {} const alias = other; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); { function draw() {} const alias = draw; document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+
+	// 8. Line 3711: Certified loop timer callbacks still validate delay conversion and callback parameters.
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout(() => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0n); }`), 1);
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout((x = null.value) => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 1);
+	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout(() => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 0);
 });
