@@ -298,13 +298,14 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     assignIdx >= 0 && clearIdx < assignIdx &&
     isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handles = new Map([[handle, { index: handleIndex, reassigned }]]);
-  const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*([A-Za-z_$][\w$]*)\s*(?=[;,\r\n}]|$)/g;
+  const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*((?:\(\s*)*)([A-Za-z_$][\w$]*)((?:\s*\))*)\s*(?=[;,\r\n}]|$)/g;
   let grew = true;
   while (grew) {
     grew = false;
     for (const c of executable.matchAll(copyRe)) {
       if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
-      const [, lhs, rhs] = c;
+      const [, lhs, openParens, rhs, closeParens] = c;
+      if ((openParens.match(/\(/g)?.length ?? 0) !== (closeParens.match(/\)/g)?.length ?? 0)) continue;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
       const rhsInfo = handles.get(rhs);
       if (isStraightLineBefore(c.index, rhsInfo.index)) continue;
@@ -501,8 +502,15 @@ function scanJsxExpressionEnd(src, openBrace) {
   let depth = 1;
   let canStartRegex = true;
   let lastToken = "";
+  let asyncExprStart = false;
+  let fnExprPhase = 0;
   const controlParens = [];
   const braceKinds = [];
+  const isExprStart = tok =>
+    tok === "" ||
+    tok === "=>" ||
+    /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|of|new)$/.test(tok) ||
+    /^[([,?=+\-*/%&|^!~<>:]$/.test(tok);
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
@@ -536,6 +544,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         i = cursor - 1;
         canStartRegex = false;
         lastToken = "regex";
+        fnExprPhase = 0;
         continue;
       }
     }
@@ -547,6 +556,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       if (i >= src.length) return -1;
       canStartRegex = false;
       lastToken = "string";
+      fnExprPhase = 0;
       continue;
     }
     if (ch === "`") {
@@ -563,6 +573,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       if (i >= src.length) return -1;
       canStartRegex = false;
       lastToken = "string";
+      fnExprPhase = 0;
       continue;
     }
     wordRe.lastIndex = i;
@@ -572,7 +583,18 @@ function scanJsxExpressionEnd(src, openBrace) {
       if (lastToken === ".") {
         canStartRegex = false;
         lastToken = "member";
+        fnExprPhase = 0;
       } else {
+        if (word === "async") {
+          asyncExprStart = isExprStart(lastToken);
+          fnExprPhase = 0;
+        } else if (word === "function") {
+          fnExprPhase = (lastToken === "async" ? asyncExprStart : isExprStart(lastToken)) ? 1 : 0;
+        } else if (fnExprPhase === 1) {
+          fnExprPhase = 2;
+        } else {
+          fnExprPhase = 0;
+        }
         const isForOf = word === "of" && controlParens.at(-1) === "for";
         canStartRegex = isForOf || /^(?:return|throw|case|delete|void|typeof|instanceof|in|else|do|new|await|yield)$/.test(word);
         lastToken = word;
@@ -585,18 +607,21 @@ function scanJsxExpressionEnd(src, openBrace) {
       i = cursor - 1;
       canStartRegex = false;
       lastToken = "number";
+      fnExprPhase = 0;
       continue;
     }
     if ((ch === "+" || ch === "-") && next === ch) {
       i += 1;
       canStartRegex = false;
       lastToken = ch + next;
+      fnExprPhase = 0;
       continue;
     }
     if (ch === "=" && next === ">") {
       i += 1;
       canStartRegex = true;
       lastToken = "=>";
+      fnExprPhase = 0;
       continue;
     }
     if (ch === "{") {
@@ -604,29 +629,46 @@ function scanJsxExpressionEnd(src, openBrace) {
         lastToken === "" ||
         /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|of|new)$/.test(lastToken) ||
         /^[([,?=+\-*/%&|^!~<>:]$/.test(lastToken);
-      braceKinds.push(isObjectBrace ? "object" : "block");
+      braceKinds.push(isObjectBrace ? "object" : lastToken === "fn-expr-end" ? "fn-expr" : "block");
       depth += 1;
       canStartRegex = true;
       lastToken = "{";
+      fnExprPhase = 0;
     } else if (ch === "}") {
       if (--depth === 0) return i;
       canStartRegex = braceKinds.pop() === "block";
       lastToken = "}";
+      fnExprPhase = 0;
     } else if (ch === "(") {
-      controlParens.push(/^(?:if|while|for|with|switch|catch)$/.test(lastToken) ? lastToken : "");
+      controlParens.push(
+        fnExprPhase > 0 ? "fn-expr"
+          : /^(?:if|while|for|with|switch|catch)$/.test(lastToken) ? lastToken
+          : ""
+      );
+      fnExprPhase = 0;
       canStartRegex = true;
       lastToken = "(";
     } else if (ch === ")") {
-      const isControl = (controlParens.pop() ?? "") !== "";
-      canStartRegex = isControl;
-      lastToken = isControl ? "control-end" : ")";
+      const parenKind = controlParens.pop() ?? "";
+      if (parenKind === "fn-expr") {
+        canStartRegex = false;
+        lastToken = "fn-expr-end";
+      } else {
+        const isControl = parenKind !== "";
+        canStartRegex = isControl;
+        lastToken = isControl ? "control-end" : ")";
+      }
+      fnExprPhase = 0;
     } else if (ch === "]") {
       canStartRegex = false;
       lastToken = "]";
+      fnExprPhase = 0;
     } else if (ch === ".") {
       canStartRegex = false;
       lastToken = ".";
+      fnExprPhase = 0;
     } else {
+      if (!(ch === "*" && fnExprPhase === 1)) fnExprPhase = 0;
       canStartRegex = true;
       lastToken = ch;
     }
@@ -2282,6 +2324,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     };
     // Bindings whose subtree a script query searches; edits to them can change the selection.
     const cardOwners = new Set();
+    const provenCardOwners = [];
     // An assigned value that is exactly one string literal; concatenations never match.
     const soleStringRe = /^\s*(['"])((?:(?!\1)[^\\\r\n]|\\.)*)\1\s*(?:;|$|[\r\n](?!\s*[-+*\/%.,?:&|^=<>([`]))/;
     let certifiedLoopOpen;
@@ -2498,6 +2541,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (direct) {
         if (!isUnshadowedDocument() || !selectedScript.cardAvailableAt(ownerBinding.at) || !selectedScript.unique(direct[2]) || !selectorValidAt(direct[2], ownerBinding.at) || !notDetachedAt(ownerBinding.at)) return false;
         captureAt = ownerBinding.at;
+        provenCardOwners.push({ at: ownerBinding.at });
         if (recordSelection) {
           usesTypedScriptQuery = selected[3] !== "script";
           scriptQueryAt = at;
@@ -2580,6 +2624,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if ([ownerBinding.at, at, initialBinding.at, before].every(position => runsEveryIteration(position, open, close, indexed[2], selected, ownerBinding.at))) {
           certifiedLoopOpen = open;
           captureAt = collectionBinding.at;
+          provenCardOwners.push({ at: ownerBinding.at, loopOpen: open, loopClose: close });
           if (recordSelection) {
             usesTypedScriptQuery = selected[3] !== "script";
             scriptQueryAt = at;
@@ -2810,10 +2855,18 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       mayBeCardScript(e[1], e.index) &&
       editCanPrecedeTarget(e.index, at)
     );
+    const resolvesToProvenCardOwner = (name, at, checkAt = at, seen = new Set()) => {
+      if (!/^\w+$/.test(name) || seen.has(name)) return false;
+      const bound = bindingAt(name, at);
+      if (!bound) return false;
+      if (provenCardOwners.some(owner => owner.at === bound.at && (owner.loopOpen === undefined || (checkAt > owner.loopOpen && checkAt < owner.loopClose)))) return true;
+      seen.add(name);
+      return resolvesToProvenCardOwner(bound.value, bound.at, checkAt, seen);
+    };
     const isProvenNonNullScriptReceiver = (reference, at, seen = new Set()) => {
       if (isSelectedScript(reference, at, new Set(), false, true)) return true;
       const q = query.exec(reference);
-      if (q && q[3] === "script" && cardOwners.has(q[1]) && selectedScript.availableAt(at)) return true;
+      if (q && q[3] === "script" && resolvesToProvenCardOwner(q[1], at) && selectedScript.availableAt(at)) return true;
       if (!/^\w+$/.test(reference) || seen.has(reference)) return false;
       seen.add(reference);
       const alias = bindingAt(reference, at);
@@ -2873,6 +2926,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (args.length < minArgs) return false;
       const nameLit = literalSource.slice(args[0].start, args[0].end).trim();
       if (!/^(['"])([A-Za-z_:][\w:.-]*)\1$/.test(nameLit)) return false;
+      if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.+\-*/%<>=!&|^?:,]|\b(?:in|instanceof)\b)))/.test(executable.slice(end + 1))) return false;
       return args.every(arg => isSafeTypeLiteralExpr(executable.slice(arg.start, arg.end)));
     };
     if (matchExecutableEdits(scriptEdits).some(edit =>
@@ -3617,7 +3671,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         let best = null;
         const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
         for (const dm of executable.matchAll(declRe)) {
-          const namePos = dm.index + dm[0].indexOf(ident);
+          const namePos = dm.index + dm[0].indexOf(ident, dm[1].length);
           const rawDeclPath = blockPathAt(dm.index);
           let declPath = rawDeclPath;
           if (dm[1] === "var") {
