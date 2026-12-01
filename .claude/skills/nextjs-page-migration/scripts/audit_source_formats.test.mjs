@@ -3700,3 +3700,31 @@ test("handles parenthesized timer aliases, JSX function-expression division, pro
 	assert.equal(run(`function draw() { ${lifeBody} } var r = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', r);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function other() {} const c = other; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
 });
+
+test("handles grouped standalone setAttribute calls and re-shadowed proven card owner alias chains", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const multiScriptCard = `<div id="c1" class="diagram-card"><script type="text/html">noop</script><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, htmlCard = card) => audit(`${htmlCard}<script>${body}</script>`, page).status;
+
+	// 1. Line 2929: Balanced grouping around standalone attribute calls is allowed while outer chains and non-grouping parens stay rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); ((s.setAttribute('type', 'text/other'))); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.removeAttribute('type')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (c.querySelector('script').setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); { const x = 1; } (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); ((s.setAttribute('type', 'text/other'))).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')) || boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); throw (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const x = 1\n(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = {}\n(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 2. Line 2859: Proven card owner alias resolution tracks binding offsets rather than identifier names.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const a = c; { const c = a; c.querySelector('script').type = 'text/other'; } } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const a = document.querySelector('#missing'); { const c = a; c.querySelector('script').type = 'text/other'; } } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const c = document.querySelector('#missing'); c.querySelector('script').type = 'text/other'; } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
+});

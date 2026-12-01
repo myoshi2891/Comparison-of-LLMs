@@ -2856,11 +2856,11 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       editCanPrecedeTarget(e.index, at)
     );
     const resolvesToProvenCardOwner = (name, at, checkAt = at, seen = new Set()) => {
-      if (!/^\w+$/.test(name) || seen.has(name)) return false;
+      if (!/^\w+$/.test(name)) return false;
       const bound = bindingAt(name, at);
-      if (!bound) return false;
+      if (!bound || seen.has(bound.at)) return false;
       if (provenCardOwners.some(owner => owner.at === bound.at && (owner.loopOpen === undefined || (checkAt > owner.loopOpen && checkAt < owner.loopClose)))) return true;
-      seen.add(name);
+      seen.add(bound.at);
       return resolvesToProvenCardOwner(bound.value, bound.at, checkAt, seen);
     };
     const isProvenNonNullScriptReceiver = (reference, at, seen = new Set()) => {
@@ -2926,7 +2926,39 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (args.length < minArgs) return false;
       const nameLit = literalSource.slice(args[0].start, args[0].end).trim();
       if (!/^(['"])([A-Za-z_:][\w:.-]*)\1$/.test(nameLit)) return false;
-      if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.+\-*/%<>=!&|^?:,]|\b(?:in|instanceof)\b)))/.test(executable.slice(end + 1))) return false;
+      let groupStart = edit.index;
+      let groupEnd = end;
+      while (true) {
+        let prev = groupStart - 1;
+        while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+        let next = groupEnd + 1;
+        while (next < executable.length && /\s/.test(executable[next])) next++;
+        if (prev < 0 || next >= executable.length || executable[prev] !== "(" || executable[next] !== ")") break;
+        groupStart = prev;
+        groupEnd = next;
+      }
+      if (groupStart < edit.index) {
+        const beforeGroup = executable.slice(0, groupStart).trimEnd();
+        const startsStatement = beforeGroup === "" || /[;{]$/.test(beforeGroup) || /(?<![\w$.])(?:else|do)$/.test(beforeGroup) ||
+          (beforeGroup.endsWith(")") && (() => {
+            const condOpen = openerOf(beforeGroup.length - 1);
+            return condOpen >= 0 && /(?<![\w$.])(?:if|for|while)$/.test(executable.slice(0, condOpen).trimEnd());
+          })()) ||
+          (beforeGroup.endsWith("}") && (() => {
+            const openBrace = openerOf(beforeGroup.length - 1);
+            if (openBrace < 0) return false;
+            const beforeBrace = executable.slice(0, openBrace).trimEnd();
+            if (beforeBrace === "" || /[;{}]$/.test(beforeBrace) || /(?<![\w$.])(?:else|do|try|finally)$/.test(beforeBrace)) return true;
+            if (!beforeBrace.endsWith(")")) return false;
+            const headOpen = openerOf(beforeBrace.length - 1);
+            if (headOpen < 0) return false;
+            const beforeHead = executable.slice(0, headOpen).trimEnd();
+            return /(?<![\w$.])(?:if|for|while|switch|catch)$/.test(beforeHead) ||
+              /(?:^|[;{}])\s*(?:async\s+)?function\s*\*?\s*[\w$]+$/.test(beforeHead);
+          })());
+        if (!startsStatement) return false;
+      }
+      if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.+\-*/%<>=!&|^?:,]|\b(?:in|instanceof)\b)))/.test(executable.slice(groupEnd + 1))) return false;
       return args.every(arg => isSafeTypeLiteralExpr(executable.slice(arg.start, arg.end)));
     };
     if (matchExecutableEdits(scriptEdits).some(edit =>
