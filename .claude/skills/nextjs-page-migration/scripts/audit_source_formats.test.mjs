@@ -3728,3 +3728,37 @@ test("handles grouped standalone setAttribute calls and re-shadowed proven card 
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const a = document.querySelector('#missing'); { const c = a; c.querySelector('script').type = 'text/other'; } } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const c = document.querySelector('#missing'); c.querySelector('script').type = 'text/other'; } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
 });
+
+test("handles newline-continued timer aliases, ASI after return before function declarations, and prefix ++/-- after setAttribute", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 301: Reject timer-handle aliases whose initializer continues after a newline while keeping complete parenthesized aliases.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n  + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  || 0; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id)); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\nclearTimeout(alias);`), 1);
+
+	// 2. Line 592: Treat `return` + newline + `function` as a declaration (allowing regex after `}`), while keeping same-line `return function () {}` as an expression.
+	const htmlReturnAsi = `<main><p>Return ASI function test</p></main>`;
+	const jsxReturnAsiDecl = `export default function Page() { return <main><p data-a={(() => { return\nfunction f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxReturnAsiAsyncDecl = `export default function Page() { return <main><p data-a={(() => { return\nasync function f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiAsyncDecl).status, 0);
+	const jsxReturnSameLineExpr = `export default function Page() { return <main><p data-a={(() => { return function () { return 1; } / b + (c > 1 ? "}" : ""); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
+
+	// 3. Line 2961: Allow newline followed by prefix ++/-- after setAttribute while rejecting + value, - value, and other continuations.
+	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n++count; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n--count; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n+ value; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n- value; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+});

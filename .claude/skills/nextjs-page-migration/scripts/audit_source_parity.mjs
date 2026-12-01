@@ -298,7 +298,7 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     assignIdx >= 0 && clearIdx < assignIdx &&
     isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handles = new Map([[handle, { index: handleIndex, reassigned }]]);
-  const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*((?:\(\s*)*)([A-Za-z_$][\w$]*)((?:\s*\))*)\s*(?=[;,\r\n}]|$)/g;
+  const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*((?:\(\s*)*)([A-Za-z_$][\w$]*)((?:\s*\))*)/g;
   let grew = true;
   while (grew) {
     grew = false;
@@ -306,6 +306,7 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
       const [, lhs, openParens, rhs, closeParens] = c;
       if ((openParens.match(/\(/g)?.length ?? 0) !== (closeParens.match(/\)/g)?.length ?? 0)) continue;
+      if (!/^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(executable.slice(c.index + c[0].length))) continue;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
       const rhsInfo = handles.get(rhs);
       if (isStraightLineBefore(c.index, rhsInfo.index)) continue;
@@ -504,6 +505,7 @@ function scanJsxExpressionEnd(src, openBrace) {
   let lastToken = "";
   let asyncExprStart = false;
   let fnExprPhase = 0;
+  let sawLineTerminator = false;
   const controlParens = [];
   const braceKinds = [];
   const isExprStart = tok =>
@@ -515,19 +517,26 @@ function scanJsxExpressionEnd(src, openBrace) {
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
-    if (/\s/.test(ch)) continue;
+    if (/\s/.test(ch)) {
+      if (/[\n\r\u2028\u2029]/.test(ch)) sawLineTerminator = true;
+      continue;
+    }
     if (ch === "/" && next === "/") {
       const lineEnd = src.slice(i + 2).search(/[\n\r\u2028\u2029]/);
       if (lineEnd < 0) return -1;
       i = i + 2 + lineEnd;
+      sawLineTerminator = true;
       continue;
     }
     if (ch === "/" && next === "*") {
       const end = src.indexOf("*/", i + 2);
       if (end < 0) return -1;
+      if (/[\n\r\u2028\u2029]/.test(src.slice(i + 2, end))) sawLineTerminator = true;
       i = end + 1;
       continue;
     }
+    const hadLineTerminator = sawLineTerminator;
+    sawLineTerminator = false;
     if (ch === "/" && canStartRegex) {
       let cursor = i + 1;
       let inClass = false;
@@ -586,10 +595,10 @@ function scanJsxExpressionEnd(src, openBrace) {
         fnExprPhase = 0;
       } else {
         if (word === "async") {
-          asyncExprStart = isExprStart(lastToken);
+          asyncExprStart = !(lastToken === "return" && hadLineTerminator) && isExprStart(lastToken);
           fnExprPhase = 0;
         } else if (word === "function") {
-          fnExprPhase = (lastToken === "async" ? asyncExprStart : isExprStart(lastToken)) ? 1 : 0;
+          fnExprPhase = (lastToken === "async" ? !hadLineTerminator && asyncExprStart : !(lastToken === "return" && hadLineTerminator) && isExprStart(lastToken)) ? 1 : 0;
         } else if (fnExprPhase === 1) {
           fnExprPhase = 2;
         } else {
@@ -2958,7 +2967,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           })());
         if (!startsStatement) return false;
       }
-      if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.+\-*/%<>=!&|^?:,]|\b(?:in|instanceof)\b)))/.test(executable.slice(groupEnd + 1))) return false;
+      if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(executable.slice(groupEnd + 1))) return false;
       return args.every(arg => isSafeTypeLiteralExpr(executable.slice(arg.start, arg.end)));
     };
     if (matchExecutableEdits(scriptEdits).some(edit =>
