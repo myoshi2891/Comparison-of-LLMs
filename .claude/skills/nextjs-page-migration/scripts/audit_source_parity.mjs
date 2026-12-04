@@ -2899,7 +2899,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             if (ch === ";") break;
             if (ch === "\r" || ch === "\n") {
               if (executable.slice(start, end).trim() === "") continue;
-              if (!/^\s*(?:[([`,.+\-*/%<>=!&|^?:]|\b(?:in|instanceof)\b)/.test(executable.slice(end))) break;
+              if (!/^\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(end))) break;
             }
           }
         }

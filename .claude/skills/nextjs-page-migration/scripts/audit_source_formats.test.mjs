@@ -3755,10 +3755,14 @@ test("handles newline-continued timer aliases, ASI after return before function 
 	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr).status, 0);
 	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
 
-	// 3. Line 2961: Allow newline followed by prefix ++/-- after setAttribute while rejecting + value, - value, and other continuations.
+	// 3. Line 2902 & 2970: Allow newline followed by prefix ++/-- after type = and setAttribute while rejecting + value, - value, and other continuations.
 	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n++count; const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n--count; const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n+ value; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n- value; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`let n = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n++n; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`let n = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n--n; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n+ v; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n- v; const src = s.textContent; mermaid.render('x', src);`), 1);
 });
