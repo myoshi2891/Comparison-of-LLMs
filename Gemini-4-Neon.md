@@ -312,13 +312,22 @@ flowchart TD
 ```bash
 for level in low medium high xhigh; do
   start=$(date +%s)
-  usage=$(curl -s "https://generativelanguage.googleapis.com/v1beta/interactions" \
+  resp=$(curl -sS -w '\n%{http_code}' "https://generativelanguage.googleapis.com/v1beta/interactions" \
     -H "x-goog-api-key: $GEMINI_API_KEY" \
     -H "Content-Type: application/json" \
     -d "{\"model\":\"gemini-4-neon\",
          \"input\":\"Find the race condition in this retry loop: ...\",
-         \"generation_config\":{\"thinking_level\":\"$level\",\"max_output_tokens\":65536}}" \
-    | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
+         \"generation_config\":{\"thinking_level\":\"$level\",\"max_output_tokens\":65536}}") || {
+    echo "$level request failed" >&2
+    break
+  }
+  status_code=${resp##*$'\n'}
+  body=${resp%$'\n'*}
+  if (( status_code < 200 || status_code >= 300 )); then
+    echo "$level HTTP $status_code: $body" >&2
+    break
+  fi
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
 ```
@@ -432,9 +441,10 @@ flowchart TD
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
     B -->|"いいえ"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
     D --> E["interactions を get して<br/>状態をポーリング"]
-    E --> F{"status は completed か"}
-    F -->|"いいえ"| E
-    F -->|"はい"| G["model_output の<br/>全ステップを連結"]
+    E --> F{"status は何か"}
+    F -->|"completed"| G["model_output の<br/>全ステップを連結"]
+    F -->|"incomplete / failed"| I["ポーリングを終了し<br/>上限不足やエラーを処理"]
+    F -->|"その他"| E
     C --> H["HTTP タイムアウトは<br/>15 分以上にする"]
     G --> H
 ```
@@ -505,7 +515,7 @@ flowchart TD
 
 ### 6-3. 暗黙キャッシュを確実に効かせる
 
-**[公式][第三者]** キャッシュされた入力は $0.15(95%割引)です。Neon は**暗黙キャッシュのみ**で、明示的キャッシュは使えません。AIHubMix によれば、共有プレフィックスが4,096トークン以上のときに自動で効きます(3.8 Flash は6,144トークンが必要でした)。
+**[公式][第三者]** キャッシュされた入力は $0.15(95%割引)です。Neon は**暗黙キャッシュのみ**で、明示的キャッシュは使えません。AIHubMix によれば、共有プレフィックスが4,096トークン以上で暗黙キャッシュの対象になりますが(3.8 Flash は6,144トークンが目安でした)、ヒット自体は保証されないため、実際にキャッシュが使われたかはレスポンスの `usage.total_cached_tokens` で確認することを推奨します。
 
 プロンプトは次の順序で組み立てます。
 
