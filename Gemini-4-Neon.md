@@ -50,7 +50,7 @@
 | 4 | `max_output_tokens` は**思考トークンを含む**。古い低い上限(8,192 など)は撤廃する | [Step 4](#step-4既存コードを移行する) |
 | 5 | `temperature` / `top_p` / `top_k` は無視されるので削除し、出力制御は `thinking_level` と構造化出力で行う | [Step 4](#step-4既存コードを移行する) |
 | 6 | 長い共通プレフィックスを**プロンプトの先頭**に置き、暗黙キャッシュ(95%割引)を効かせる | [Step 6](#step-6コストを最適化する) |
-| 7 | HTTPタイムアウトは15分以上。65,536トークンを超える出力は `background` で実行する | [Step 5](#step-5長い出力とタイムアウトを扱う) |
+| 7 | HTTPタイムアウトは15分以上。65,536トークンを超える出力は `background` またはフォアグラウンド継続(Interactions API)で実行する | [Step 5](#step-5長い出力とタイムアウトを扱う) |
 | 8 | ツール呼び出しの履歴は**加工せずそのまま返す**(`thought_signature` を壊さない) | [Step 7](#step-7ツール呼び出しとエージェント実装) |
 | 9 | 計画・レビューは Neon、実行は Hydrogen に分担する(Orchestrator) | [Step 8](#step-8antigravity-で運用するorchestrator-と-swarm) |
 | 10 | `/swarm` は「独立した切り口に分割でき、正誤を判定するチェックがある」ときだけ使う | [Step 8](#step-8antigravity-で運用するorchestrator-と-swarm) |
@@ -87,7 +87,7 @@ flowchart LR
 |---|---|---|
 | モデル ID | `gemini-4-neon`(Gemini API と Vertex AI で共通) | [第三者] |
 | コンテキスト窓 | 1,048,576 トークン(入力・思考・出力で共有) | [公式] [第三者] |
-| 同期リクエストの出力上限 | 65,536 トークン(ストリーミング有無によらない) | [第三者] |
+| 同期リクエストの出力上限 | 1ホップあたり 65,536 トークン(ストリーミング有無によらない。Interactions API ではフォアグラウンド継続も可能) | [第三者] |
 | 長い出力(long decode) | 1,048,576 から入力トークンを引いた分まで | [第三者] |
 | 思考レベル | `low` / `medium` / `high`(既定)/ `xhigh` | [公式] |
 | 価格(100万トークンあたり) | 入力 $3.00、出力 $15.00(思考トークンを含む) | [公式] |
@@ -125,7 +125,7 @@ flowchart LR
 
 ### 1-3. モデル選定フロー
 
-**[公式] [第三者]** Gemini API の「モデル選択」ドキュメントは、新規プロジェクトは Hydrogen で始め、Hydrogen で足りない複雑な作業に Neon を使うよう案内していると、PyTorchKR が紹介しています。
+**[第三者]** Gemini API の「モデル選択」ドキュメントは、新規プロジェクトは Hydrogen で始め、Hydrogen で足りない複雑な作業に Neon を使うよう案内していると、PyTorchKR が紹介しています。
 
 ```mermaid
 flowchart TD
@@ -430,7 +430,7 @@ print(response.text)
 
 ### 5-1. 出力上限の考え方
 
-**[第三者]** 同期リクエストの出力は65,536トークンまでです。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。
+**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、**Interactions API のフォアグラウンド継続(継続トークン)**でも取得できます(サーバー側へのバックグラウンド保存を使えない要件でも利用可能)。
 
 **[第三者]** 上限に達すると、Interactions API のステータスは `incomplete` になり、回答が途中で切れるか空になります。**それでも消費した思考トークンは課金されます。**
 
@@ -438,15 +438,18 @@ print(response.text)
 
 ```mermaid
 flowchart TD
-    A["必要な出力量を見積もる"] --> B{"思考込みで 65,536 トークン<br/>以内に収まるか"}
+    A["必要な出力量を見積もる"] --> B{"思考込みで 65,536 トークン<br/>以内(1ホップ)に収まるか"}
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
-    B -->|"いいえ"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
+    B -->|"いいえ"| S{"バックグラウンド保存<br/>(background)を使えるか"}
+    S -->|"はい"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
+    S -->|"いいえ"| FG["Interactions API の<br/>フォアグラウンド継続を使用<br/>(対応 SDK で継続トークンを自動処理)"]
     D --> E["interactions を get して<br/>状態をポーリング"]
     E --> F{"status は何か"}
     F -->|"completed"| G["model_output の<br/>全ステップを連結"]
     F -->|"incomplete / failed / cancelled"| I["ポーリングを終了し<br/>上限不足・エラー・中断を処理"]
     F -->|"in_progress / queued など未完了"| E
     C --> H["HTTP タイムアウトは<br/>15 分以上にする"]
+    FG --> H
     G --> H
 ```
 
@@ -733,7 +736,7 @@ flowchart TD
 
 ### 9-2. 知識労働(スプレッドシート、PDF、チャート、音声・動画)
 
-**[公式]** Neon は、スプレッドシート、PDF、チャート、音声、動画を1つの100万トークンの窓で統合し、構造化された成果物に変換できるとされています。Vals Index で2位(70.9%)、Legal Research Bench と Tax Agent Bench で1位です。
+**[公式]** Neon は、スプレッドシート、PDF、チャート、音声、動画を1つの100万トークンの窓で統合し、構造化された成果物に変換できるとされています。Google の発表記事では、第三者ベンチマークである Vals Index で2位(70.9%、Vals AI 測定)、Legal Research Bench と Tax Agent Bench で1位という結果を引用しています。
 
 | ベストプラクティス | 内容 |
 |---|---|
@@ -744,7 +747,7 @@ flowchart TD
 
 ### 9-3. 科学・数学・技術研究
 
-**[公式]** Neon は、Terminal-Bench Science(70.5%)、RiemannBench(84.0%)、HLE-Diamond(71.3%)で最高水準とされています。これらは `xhigh` で測られた値が基本です(測定条件は [Step 11](#step-11ベンチマークを正しく読み自社評価を回す))。深い多段階推論が必要なら `xhigh` を試し、`high` との差を自社問題で測ります。
+**[公式(第三者評価を引用)]** Google の発表記事は、第三者ベンチマークである Terminal-Bench Science(70.5%)、RiemannBench(84.0%)、HLE-Diamond(71.3%)の結果を引用し、Neon が最高水準であると紹介しています(Google 自身の測定ではなく第三者評価の引用値)。これらは `xhigh` で測られた値が基本です(測定条件は [Step 11](#step-11ベンチマークを正しく読み自社評価を回す))。深い多段階推論が必要なら `xhigh` を試し、`high` との差を自社問題で測ります。
 
 ### 9-4. デザイン・コード駆動の画像生成
 
@@ -816,22 +819,22 @@ flowchart TD
 
 ### 11-1. Google が公表した主な数値
 
-**[公式]** 発表記事より(Google が公表または引用した値)です。
+**[公式(第三者評価の引用を含む)]** Google の発表記事に掲載された主な数値です。多くは Google 自身の測定ではなく、第三者機関・ベンチマークの測定結果を Google が引用した値です。
 
-| 分野 | ベンチマーク | Neon |
-|---|---|---|
-| 総合 | AA Intelligence Index(xhigh) | 61 / 全体3位 |
-| 総合 | Vals Index | 70.9% / 2位 |
-| エージェント | AA Coding Agent Index | 58.6 / 1位 |
-| エージェント | Zapier AutomationBench | 56.3% / 1位 |
-| エージェント | Vending-Bench 2 | $16,843 / 1位 |
-| エージェント | Agent Arena Index | 1336 / 2位 |
-| コーディング | Terminal-Bench 4.1 | 65.2% |
-| コーディング | FrontierCode 2.0(high) | 46.2% |
-| コーディング | SWE-sweep(mini-SWE / Antigravity) | 12.8% / 39.0% |
-| 知識労働 | Legal Research Bench / Tax Agent Bench | いずれも1位 |
-| 知識労働 | Chartography | 73.5% |
-| 科学 | Terminal-Bench Science / RiemannBench / HLE-Diamond | 70.5% / 84.0% / 71.3% |
+| 分野 | ベンチマーク | Neon | 測定元・引用区分 |
+|---|---|---|---|
+| 総合 | AA Intelligence Index(xhigh) | 61 / 全体3位 | Artificial Analysis(AA)測定を Google が引用 |
+| 総合 | Vals Index | 70.9% / 2位 | Vals AI 測定を Google が引用 |
+| エージェント | AA Coding Agent Index | 58.6 / 1位 | Artificial Analysis(AA)測定を Google が引用 |
+| エージェント | Zapier AutomationBench | 56.3% / 1位 | Zapier 評価を Google が引用 |
+| エージェント | Vending-Bench 2 | $16,843 / 1位 | 第三者ベンチマーク結果を Google が引用 |
+| エージェント | Agent Arena Index | 1336 / 2位 | 第三者リーダーボード結果を Google が引用 |
+| コーディング | Terminal-Bench 4.1 | 65.2% | Artificial Analysis(AA)測定を Google が引用 |
+| コーディング | FrontierCode 2.0(high) | 46.2% | Google 公表(評価方法論参照) |
+| コーディング | SWE-sweep(mini-SWE / Antigravity) | 12.8% / 39.0% | Google 公表(評価方法論参照) |
+| 知識労働 | Legal Research Bench / Tax Agent Bench | いずれも1位 | 第三者ベンチマーク結果を Google が引用 |
+| 知識労働 | Chartography | 73.5% | Google 公表(評価方法論参照) |
+| 科学 | Terminal-Bench Science / RiemannBench / HLE-Diamond | 70.5% / 84.0% / 71.3% | 第三者ベンチマーク結果を Google が引用 |
 
 ### 11-2. 測定条件の注意(誤読を避ける)
 
@@ -884,7 +887,7 @@ flowchart TD
 
 - [ ] 低い `max_output_tokens`(8,192 など)を撤廃した(または 65,536)
 - [ ] `status` が `completed` でないケース(`incomplete`)を検知している
-- [ ] 65,536トークン超の出力は `background` で実行している
+- [ ] 65,536トークン超の出力は `background` 実行、またはバックグラウンド保存不可の環境では Interactions API のフォアグラウンド継続で実行している
 - [ ] HTTP クライアントとツールのタイムアウトが15分以上
 - [ ] SDK が継続トークンに対応した版数である(Python 2.34.0、JavaScript 2.32.0 以降)
 
