@@ -306,11 +306,14 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
       const [, lhs, openParens, rhs, closeParens] = c;
       if ((openParens.match(/\(/g)?.length ?? 0) !== (closeParens.match(/\)/g)?.length ?? 0)) continue;
-      if (!/^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(executable.slice(c.index + c[0].length))) continue;
+      const afterCopy = executable.slice(c.index + c[0].length);
+      const isDirectCopyEnd = /^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(afterCopy);
+      const isFallbackAlias = /^\s*(?:\|\||\?\?)(?!=)/.test(afterCopy);
+      if (!isDirectCopyEnd && !isFallbackAlias) continue;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
       const rhsInfo = handles.get(rhs);
       if (isStraightLineBefore(c.index, rhsInfo.index)) continue;
-      handles.set(lhs, { index: c.index, reassigned: rhsInfo.reassigned || isReassigned(lhs, c.index) || !isTopLevelStraightLine(c.index) });
+      handles.set(lhs, { index: c.index, reassigned: isFallbackAlias || rhsInfo.reassigned || isReassigned(lhs, c.index) || !isTopLevelStraightLine(c.index) });
       grew = true;
     }
   }
@@ -511,7 +514,7 @@ function scanJsxExpressionEnd(src, openBrace) {
   const isExprStart = tok =>
     tok === "" ||
     tok === "=>" ||
-    /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|of|new)$/.test(tok) ||
+    /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|for-of|new)$/.test(tok) ||
     /^[([,?=+\-*/%&|^!~<>:]$/.test(tok);
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
   for (let i = openBrace + 1; i < src.length; i += 1) {
@@ -594,11 +597,12 @@ function scanJsxExpressionEnd(src, openBrace) {
         lastToken = "member";
         fnExprPhase = 0;
       } else {
+        const isAsiBreak = (lastToken === "return" || lastToken === "yield") && hadLineTerminator;
         if (word === "async") {
-          asyncExprStart = !(lastToken === "return" && hadLineTerminator) && isExprStart(lastToken);
+          asyncExprStart = !isAsiBreak && isExprStart(lastToken);
           fnExprPhase = 0;
         } else if (word === "function") {
-          fnExprPhase = (lastToken === "async" ? !hadLineTerminator && asyncExprStart : !(lastToken === "return" && hadLineTerminator) && isExprStart(lastToken)) ? 1 : 0;
+          fnExprPhase = (lastToken === "async" ? !hadLineTerminator && asyncExprStart : !isAsiBreak && isExprStart(lastToken)) ? 1 : 0;
         } else if (fnExprPhase === 1) {
           fnExprPhase = 2;
         } else {
@@ -606,7 +610,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         }
         const isForOf = word === "of" && controlParens.at(-1) === "for";
         canStartRegex = isForOf || /^(?:return|throw|case|delete|void|typeof|instanceof|in|else|do|new|await|yield)$/.test(word);
-        lastToken = word;
+        lastToken = isForOf ? "for-of" : word;
       }
       continue;
     }
@@ -636,7 +640,7 @@ function scanJsxExpressionEnd(src, openBrace) {
     if (ch === "{") {
       const isObjectBrace =
         lastToken === "" ||
-        /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|of|new)$/.test(lastToken) ||
+        /^(?:return|throw|yield|await|typeof|void|delete|in|instanceof|for-of|new)$/.test(lastToken) ||
         /^[([,?=+\-*/%&|^!~<>:]$/.test(lastToken);
       braceKinds.push(isObjectBrace ? "object" : lastToken === "fn-expr-end" ? "fn-expr" : "block");
       depth += 1;
@@ -3738,7 +3742,12 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           else if (ch === "]") { if (bracket === 0) break; bracket--; }
           else if (ch === "{") brace++;
           else if (ch === "}") { if (brace === 0) break; brace--; }
-          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === ";" || ch === "," || ch === "\r" || ch === "\n")) break;
+          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === ";" || ch === ",")) break;
+          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === "\r" || ch === "\n")) {
+            if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
+            if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
+            break;
+          }
         }
         const rhsUnwrapped = unwrapParensWithOffset(executable.slice(rhsStart, rhsEnd), rhsStart);
         return resolvesToRegisteredCallback(rhsUnwrapped.text, rhsUnwrapped.offset, nextSeen);

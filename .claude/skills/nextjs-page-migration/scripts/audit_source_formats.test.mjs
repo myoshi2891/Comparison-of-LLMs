@@ -3736,15 +3736,17 @@ test("handles newline-continued timer aliases, ASI after return before function 
 	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
 	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
 
-	// 1. Line 301: Reject timer-handle aliases whose initializer continues after a newline while keeping complete parenthesized aliases.
+	// 1. Line 301: Reject timer-handle aliases whose initializer continues into a different value after a newline while keeping complete aliases and fallback aliases (|| / ??).
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n  + 1; clearTimeout(alias);`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  + 1; clearTimeout(alias);`), 0);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  || 0; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  || 0; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  ?? 0; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other)\n  || 0; clearTimeout(alias);`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id); clearTimeout(alias);`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id)); clearTimeout(alias);`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\nclearTimeout(alias);`), 1);
 
-	// 2. Line 592: Treat `return` + newline + `function` as a declaration (allowing regex after `}`), while keeping same-line `return function () {}` as an expression.
+	// 2. Line 514 & 601: Treat contextual `of` (outside for-of) and `return`/`yield` + newline before `function` as declarations, while preserving operand and same-line function expressions.
 	const htmlReturnAsi = `<main><p>Return ASI function test</p></main>`;
 	const jsxReturnAsiDecl = `export default function Page() { return <main><p data-a={(() => { return\nfunction f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
 	assert.equal(audit(htmlReturnAsi, jsxReturnAsiDecl).status, 0);
@@ -3754,6 +3756,27 @@ test("handles newline-continued timer aliases, ASI after return before function 
 	const jsxReturnSameLineExpr = `export default function Page() { return <main><p data-a={(() => { return function () { return 1; } / b + (c > 1 ? "}" : ""); })()}>Return ASI function test</p></main>; }`;
 	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr).status, 0);
 	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
+	const jsxYieldAsiDecl = `export default function Page() { return <main><p data-a={(function* () { yield\nfunction f() {}\n/}/g.test(s); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxYieldAsiAsyncDecl = `export default function Page() { return <main><p data-a={(function* () { yield\nasync function f() {}\n/}/g.test(s); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiAsyncDecl).status, 0);
+	const jsxYieldSameLineExpr = `export default function Page() { return <main><p data-a={(function* () { yield function () { return 1; } / b + (c > 1 ? "}" : ""); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldSameLineExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxYieldSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
+	const jsxIdentOfDecl = `export default function Page() { return <main><p data-a={(() => { const of = 1\nfunction f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxIdentOfDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxIdentOfDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxForOfFnExpr = `export default function Page() { return <main><p data-a={(() => { for (const x of function () { return 1; } / b + (c > 1 ? "}" : "")) {} })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxForOfFnExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxForOfFnExpr.replace("Return ASI function test", "Other")).status, 1);
+
+	// 4. Line 3741: Keep newline-continued alias initializers intact so conditional/chained expressions are not truncated to bare callback aliases, while preserving statement boundaries.
+	assert.equal(run(`function draw() { ${lifeBody} } function other() {} function fallback() {} const c = draw\n  ? other\n  : fallback; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw\n  .bind(null); document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw\ndocument.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c =\n  draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
 
 	// 3. Line 2902 & 2970: Allow newline followed by prefix ++/-- after type = and setAttribute while rejecting + value, - value, and other continuations.
 	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n++count; const src = s.textContent; mermaid.render('x', src);`), 0);
