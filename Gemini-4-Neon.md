@@ -378,7 +378,8 @@ flowchart TD
 | 症状・原因 | 対処 |
 |---|---|
 | `thinking_budget` を送る、または `thinking_level="MINIMAL"` を送る | `thinking_budget` を削除し、`MINIMAL` は `LOW` に置き換える |
-| `frequency_penalty`、`presence_penalty`、`candidate_count` が1より大きい | 削除する(候補数は1固定) |
+| `frequency_penalty` や `presence_penalty` を送る | 非対応のため削除する |
+| `candidate_count` が1より大きい | 削除するか `1` にする(候補数は1固定) |
 | ツール呼び出しの `thought_signature` が欠落・重複・順序違い | 履歴を加工せずに返す([Step 7](#step-7ツール呼び出しとエージェント実装)) |
 | `temperature` や `top_p` が範囲外 | 範囲内の値は無視されるが、範囲外は検証エラーになる。**削除する** |
 | `max_output_tokens` が 1,048,576 を超える | 入力と出力は1つの窓を共有するため、上限内に収める |
@@ -443,8 +444,8 @@ flowchart TD
     D --> E["interactions を get して<br/>状態をポーリング"]
     E --> F{"status は何か"}
     F -->|"completed"| G["model_output の<br/>全ステップを連結"]
-    F -->|"incomplete / failed"| I["ポーリングを終了し<br/>上限不足やエラーを処理"]
-    F -->|"その他"| E
+    F -->|"incomplete / failed / cancelled"| I["ポーリングを終了し<br/>上限不足・エラー・中断を処理"]
+    F -->|"in_progress / queued など未完了"| E
     C --> H["HTTP タイムアウトは<br/>15 分以上にする"]
     G --> H
 ```
@@ -594,7 +595,9 @@ flowchart TD
     G --> H
     H --> I{"空のターン、または<br/>MALFORMED_FUNCTION_CALL か"}
     I -->|"はい"| J["リトライする<br/>履歴の署名欠落を点検"]
-    I -->|"いいえ"| K["ループを続行"]
+    I -->|"いいえ"| K{"さらに functionCall があるか"}
+    K -->|"はい"| L["ツール実行ループを続行"]
+    K -->|"いいえ(本文あり)"| M["モデル本文を最終回答として返す"]
 ```
 
 ### 7-4. 実装時の必須ルール
