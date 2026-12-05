@@ -3816,3 +3816,49 @@ test("handles grouped fallback timer aliases and labeled grouped standalone setA
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const v = cond ? x : (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
 });
+
+test("handles unary bang timer boundaries, switch clause colons, and removal alias scoping", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 302: Standalone unary ! ends a timer-alias initializer while != and !== remain continuations.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!flag && noop(); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!= null; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!== null; clearTimeout(alias);`), 0);
+
+	// 2. Line 637: Switch clause colons keep following function declarations in statement context while ternary/object colons preserve function expressions.
+	const htmlSwitch = "<main><p>Switch colon function test</p></main>";
+	const jsxSwitchCase = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: function f() {} /}/g.test(s); break; default: async function g() {} /}/g.test(s); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxSwitchCase).status, 0);
+	assert.equal(audit(htmlSwitch, jsxSwitchCase.replace("Switch colon function test", "Other")).status, 1);
+	const jsxSwitchTernaryCase = `export default function Page() { return <main><p data-a={(() => { switch (x) { case a ? b : c: function f() {} /}/g.test(s); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxSwitchTernaryCase).status, 0);
+	assert.equal(audit(htmlSwitch, jsxSwitchTernaryCase.replace("Switch colon function test", "Other")).status, 1);
+	const jsxTernaryFnExpr = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: const v = cond ? 1 : function () { return 1; } / b + (c > 1 ? "}" : ""); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxTernaryFnExpr).status, 0);
+	assert.equal(audit(htmlSwitch, jsxTernaryFnExpr.replace("Switch colon function test", "Other")).status, 1);
+	const jsxObjectFnExpr = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: const o = { k: function () { return 1; } / b + (c > 1 ? "}" : "") }; } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxObjectFnExpr).status, 0);
+	assert.equal(audit(htmlSwitch, jsxObjectFnExpr.replace("Switch colon function test", "Other")).status, 1);
+
+	// 3. Line 3015-3016: case/default labels allow grouped standalone setAttribute calls while object/ternary colons remain rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { default: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case cond ? a : b: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const v = cond ? a : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = { default: (s.setAttribute('type', 'text/other')) }; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const o = { k: (s.setAttribute('type', 'text/other')) }; } const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 4. Line 3772 (shadowing): Ignore outer alias when a callback parameter shadows it, while preserving unshadowed outer alias removal detection.
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', function (alias) { document.removeEventListener('DOMContentLoaded', alias); });`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', (alias) => { document.removeEventListener('DOMContentLoaded', alias); });`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); { let alias; document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', () => { document.removeEventListener('DOMContentLoaded', alias); });`), 1);
+
+	// 5. Line 3772 (var ordering): Require a var alias initializer to precede the removal reference.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias); var alias = draw;`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } var alias = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 1);
+});
