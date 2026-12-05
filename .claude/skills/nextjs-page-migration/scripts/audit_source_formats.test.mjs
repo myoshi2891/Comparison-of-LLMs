@@ -3656,3 +3656,209 @@ test("handles JSX block vs object regex, prior-type-edit typed queries, comma ty
 	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout((x = null.value) => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 1);
 	assert.equal(run(`const cards = document.querySelectorAll('.diagram-card'); for (var i = 0; i < cards.length; i++) { const card = cards[i]; setTimeout(() => { const src = card.querySelector('script').textContent; mermaid.render('x', src); }, 0); }`), 0);
 });
+
+test("handles parenthesized timer aliases, JSX function-expression division, proven card binding for type edits, chained setAttribute calls, and prefix-substring callback aliases", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const multiScriptCard = `<div id="c1" class="diagram-card"><script type="text/html">noop</script><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, htmlCard = card) => audit(`${htmlCard}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 301: Parenthesized timer-handle copies are tracked for clearTimeout without invalidating independent timers.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id)); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other); clearTimeout(alias);`), 0);
+
+	// 2. Line 607: Closing a function-expression body parses a following slash as division while preserving regex after `if` blocks.
+	const htmlFnDiv = `<main><p>Fn expr div test</p></main>`;
+	const jsxFnDiv = `export default function Page() { return <main><p data-a={function () { return 1; } / b + (c > 1 ? "}" : "")}>Fn expr div test</p></main>; }`;
+	assert.equal(audit(htmlFnDiv, jsxFnDiv).status, 0);
+	assert.equal(audit(htmlFnDiv, jsxFnDiv.replace("Fn expr div test", "Other")).status, 1);
+	const jsxAsyncFnDiv = `export default function Page() { return <main><p data-a={async function foo() { return 1; } / b + (c > 1 ? "}" : "")}>Fn expr div test</p></main>; }`;
+	assert.equal(audit(htmlFnDiv, jsxAsyncFnDiv).status, 0);
+	const htmlIfRegex = `<main><p>If block regex test</p></main>`;
+	const jsxIfRegex = `export default function Page() { return <main><p data-a={(() => { if (ok) { work(); } /}/g.test(s); return 1; })()}>If block regex test</p></main>; }`;
+	assert.equal(audit(htmlIfRegex, jsxIfRegex).status, 0);
+	assert.equal(audit(htmlIfRegex, jsxIfRegex.replace("If block regex test", "Other")).status, 1);
+
+	// 3. Line 2816: Untyped script type-edit fallback verifies the receiver resolves to the proven card binding.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const c = document.querySelector('#missing'); c.querySelector('script').type = 'text/other'; } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); c.querySelector('script').type = 'text/other'; const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 0);
+
+	// 4. Line 2876: Chained expressions after setAttribute are rejected while standalone calls remain eligible.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other').boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other') || boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other'), boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\nconst x = 1; const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 5. Line 3620: Alias declaration offset skips the declaration keyword prefix while preserving callback identity checks.
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } let l = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', l);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } var r = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', r);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function other() {} const c = other; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
+});
+
+test("handles grouped standalone setAttribute calls and re-shadowed proven card owner alias chains", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const multiScriptCard = `<div id="c1" class="diagram-card"><script type="text/html">noop</script><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, htmlCard = card) => audit(`${htmlCard}<script>${body}</script>`, page).status;
+
+	// 1. Line 2929: Balanced grouping around standalone attribute calls is allowed while outer chains and non-grouping parens stay rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); ((s.setAttribute('type', 'text/other'))); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.removeAttribute('type')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (c.querySelector('script').setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); { const x = 1; } (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); ((s.setAttribute('type', 'text/other'))).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')) || boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); throw (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const x = 1\n(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = {}\n(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 2. Line 2859: Proven card owner alias resolution tracks binding offsets rather than identifier names.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const a = c; { const c = a; c.querySelector('script').type = 'text/other'; } } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const a = document.querySelector('#missing'); { const c = a; c.querySelector('script').type = 'text/other'; } } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const c = document.querySelector('#missing'); c.querySelector('script').type = 'text/other'; } const src = s.textContent; mermaid.render('x', src);`, multiScriptCard), 1);
+});
+
+test("handles newline-continued timer aliases, ASI after return before function declarations, and prefix ++/-- after setAttribute", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 301: Reject timer-handle aliases whose initializer continues into a different value after a newline while keeping complete aliases and fallback aliases (|| / ??).
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n  + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  || 0; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id)\n  ?? 0; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other)\n  || 0; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id)); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\nclearTimeout(alias);`), 1);
+
+	// 2. Line 514 & 601: Treat contextual `of` (outside for-of) and `return`/`yield` + newline before `function` as declarations, while preserving operand and same-line function expressions.
+	const htmlReturnAsi = `<main><p>Return ASI function test</p></main>`;
+	const jsxReturnAsiDecl = `export default function Page() { return <main><p data-a={(() => { return\nfunction f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxReturnAsiAsyncDecl = `export default function Page() { return <main><p data-a={(() => { return\nasync function f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnAsiAsyncDecl).status, 0);
+	const jsxReturnSameLineExpr = `export default function Page() { return <main><p data-a={(() => { return function () { return 1; } / b + (c > 1 ? "}" : ""); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxReturnSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
+	const jsxYieldAsiDecl = `export default function Page() { return <main><p data-a={(function* () { yield\nfunction f() {}\n/}/g.test(s); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxYieldAsiAsyncDecl = `export default function Page() { return <main><p data-a={(function* () { yield\nasync function f() {}\n/}/g.test(s); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldAsiAsyncDecl).status, 0);
+	const jsxYieldSameLineExpr = `export default function Page() { return <main><p data-a={(function* () { yield function () { return 1; } / b + (c > 1 ? "}" : ""); })}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxYieldSameLineExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxYieldSameLineExpr.replace("Return ASI function test", "Other")).status, 1);
+	const jsxIdentOfDecl = `export default function Page() { return <main><p data-a={(() => { const of = 1\nfunction f() {}\n/}/g.test(s); })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxIdentOfDecl).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxIdentOfDecl.replace("Return ASI function test", "Other")).status, 1);
+	const jsxForOfFnExpr = `export default function Page() { return <main><p data-a={(() => { for (const x of function () { return 1; } / b + (c > 1 ? "}" : "")) {} })()}>Return ASI function test</p></main>; }`;
+	assert.equal(audit(htmlReturnAsi, jsxForOfFnExpr).status, 0);
+	assert.equal(audit(htmlReturnAsi, jsxForOfFnExpr.replace("Return ASI function test", "Other")).status, 1);
+
+	// 4. Line 3741: Keep newline-continued alias initializers intact so conditional/chained expressions are not truncated to bare callback aliases, while preserving statement boundaries.
+	assert.equal(run(`function draw() { ${lifeBody} } function other() {} function fallback() {} const c = draw\n  ? other\n  : fallback; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw\n  .bind(null); document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw\ndocument.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c =\n  draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+
+	// 3. Line 2902 & 2970: Allow newline followed by prefix ++/-- after type = and setAttribute while rejecting + value, - value, and other continuations.
+	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n++count; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`let count = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n--count; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n+ value; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const value = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n- value; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.setAttribute('type', 'text/other')\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`let n = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n++n; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`let n = 0; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n--n; const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n+ v; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n- v; const src = s.textContent; mermaid.render('x', src);`), 1);
+});
+
+test("handles grouped fallback timer aliases and labeled grouped standalone setAttribute calls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 308: Grouped fallback aliases preserve timer handles while independent timers and transformed values stay unrelated.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id || 0); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id ?? 0)); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) || 1; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0, 1); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other ?? other); clearTimeout(alias);`), 0);
+
+	// 2. Line 2955: Labels before grouped standalone setAttribute calls are valid statement starts while object literals, ternaries, call arguments, and outer chains stay rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); label: (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); outer: inner: (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); { label: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); label: (s.setAttribute('type', 'text/other')).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom({ label: (s.setAttribute('type', 'text/other')) }); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = { label: (s.setAttribute('type', 'text/other')) }; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const v = cond ? x : (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+});
+
+test("handles unary bang timer boundaries, switch clause colons, and removal alias scoping", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 302: Standalone unary ! ends a timer-alias initializer while != and !== remain continuations.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!flag && noop(); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!= null; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n!== null; clearTimeout(alias);`), 0);
+
+	// 2. Line 637: Switch clause colons keep following function declarations in statement context while ternary/object colons preserve function expressions.
+	const htmlSwitch = "<main><p>Switch colon function test</p></main>";
+	const jsxSwitchCase = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: function f() {} /}/g.test(s); break; default: async function g() {} /}/g.test(s); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxSwitchCase).status, 0);
+	assert.equal(audit(htmlSwitch, jsxSwitchCase.replace("Switch colon function test", "Other")).status, 1);
+	const jsxSwitchTernaryCase = `export default function Page() { return <main><p data-a={(() => { switch (x) { case a ? b : c: function f() {} /}/g.test(s); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxSwitchTernaryCase).status, 0);
+	assert.equal(audit(htmlSwitch, jsxSwitchTernaryCase.replace("Switch colon function test", "Other")).status, 1);
+	const jsxTernaryFnExpr = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: const v = cond ? 1 : function () { return 1; } / b + (c > 1 ? "}" : ""); } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxTernaryFnExpr).status, 0);
+	assert.equal(audit(htmlSwitch, jsxTernaryFnExpr.replace("Switch colon function test", "Other")).status, 1);
+	const jsxObjectFnExpr = `export default function Page() { return <main><p data-a={(() => { switch (x) { case 1: const o = { k: function () { return 1; } / b + (c > 1 ? "}" : "") }; } })()}>Switch colon function test</p></main>; }`;
+	assert.equal(audit(htmlSwitch, jsxObjectFnExpr).status, 0);
+	assert.equal(audit(htmlSwitch, jsxObjectFnExpr.replace("Switch colon function test", "Other")).status, 1);
+
+	// 3. Line 3015-3016: case/default labels allow grouped standalone setAttribute calls while object/ternary colons remain rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { default: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case cond ? a : b: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const v = cond ? a : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = { default: (s.setAttribute('type', 'text/other')) }; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const o = { k: (s.setAttribute('type', 'text/other')) }; } const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 4. Line 3772 (shadowing): Ignore outer alias when a callback parameter shadows it, while preserving unshadowed outer alias removal detection.
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', function (alias) { document.removeEventListener('DOMContentLoaded', alias); });`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', (alias) => { document.removeEventListener('DOMContentLoaded', alias); });`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); { let alias; document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('click', () => { document.removeEventListener('DOMContentLoaded', alias); });`), 1);
+
+	// 5. Line 3772 (var ordering): Require a var alias initializer to precede the removal reference.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias); var alias = draw;`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } var alias = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 1);
+});
