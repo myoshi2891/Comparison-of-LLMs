@@ -299,16 +299,48 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     isTopLevelStraightLine(clearIdx) && isTopLevelStraightLine(assignIdx);
   const handles = new Map([[handle, { index: handleIndex, reassigned }]]);
   const copyRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*((?:\(\s*)*)([A-Za-z_$][\w$]*)((?:\s*\))*)/g;
+  const directCopyEndRe = /^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/;
+  const fallbackOpRe = /^\s*(?:\|\||\?\?)(?!=)/;
   let grew = true;
   while (grew) {
     grew = false;
     for (const c of executable.matchAll(copyRe)) {
       if (/\.\s*$/.test(executable.slice(0, c.index))) continue;
       const [, lhs, openParens, rhs, closeParens] = c;
-      if ((openParens.match(/\(/g)?.length ?? 0) !== (closeParens.match(/\)/g)?.length ?? 0)) continue;
+      const openCount = openParens.match(/\(/g)?.length ?? 0;
+      const closeCount = closeParens.match(/\)/g)?.length ?? 0;
+      if (openCount < closeCount) continue;
       const afterCopy = executable.slice(c.index + c[0].length);
-      const isDirectCopyEnd = /^[ \t]*(?:[;,}]|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(afterCopy);
-      const isFallbackAlias = /^\s*(?:\|\||\?\?)(?!=)/.test(afterCopy);
+      let isDirectCopyEnd = false;
+      let isFallbackAlias = false;
+      if (openCount === closeCount) {
+        isDirectCopyEnd = directCopyEndRe.test(afterCopy);
+        isFallbackAlias = fallbackOpRe.test(afterCopy);
+      } else if (fallbackOpRe.test(afterCopy)) {
+        let groupDepth = openCount - closeCount;
+        let innerDepth = 0;
+        let end = -1;
+        let invalid = false;
+        for (let i = 0; i < afterCopy.length; i++) {
+          const ch = afterCopy[i];
+          if (ch === "(" || ch === "[" || ch === "{") innerDepth++;
+          else if (ch === ")" || ch === "]" || ch === "}") {
+            if (innerDepth > 0) innerDepth--;
+            else if (ch === ")" && groupDepth > 0) {
+              groupDepth--;
+              if (groupDepth === 0) { end = i + 1; break; }
+              if (!/^\s*(?:\)|(?:\|\||\?\?)(?!=))/.test(afterCopy.slice(i + 1))) { invalid = true; break; }
+            } else { invalid = true; break; }
+          } else if (innerDepth === 0 && (ch === "," || ch === ";")) {
+            invalid = true;
+            break;
+          }
+        }
+        if (!invalid && end >= 0) {
+          const tail = afterCopy.slice(end);
+          isFallbackAlias = directCopyEndRe.test(tail) || fallbackOpRe.test(tail);
+        }
+      }
       if (!isDirectCopyEnd && !isFallbackAlias) continue;
       if (handles.has(lhs) || !handles.has(rhs)) continue;
       const rhsInfo = handles.get(rhs);
@@ -2951,25 +2983,46 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         groupEnd = next;
       }
       if (groupStart < edit.index) {
-        const beforeGroup = executable.slice(0, groupStart).trimEnd();
-        const startsStatement = beforeGroup === "" || /[;{]$/.test(beforeGroup) || /(?<![\w$.])(?:else|do)$/.test(beforeGroup) ||
-          (beforeGroup.endsWith(")") && (() => {
-            const condOpen = openerOf(beforeGroup.length - 1);
+        const isStatementBlockBrace = openBrace => {
+          if (openBrace < 0) return false;
+          const beforeBrace = executable.slice(0, openBrace).trimEnd();
+          if (beforeBrace === "" || /[;{}]$/.test(beforeBrace) || /(?<![\w$.])(?:else|do|try|finally)$/.test(beforeBrace)) return true;
+          if (beforeBrace.endsWith(":")) return isStatementStart(openBrace, true);
+          if (!beforeBrace.endsWith(")")) return false;
+          const headOpen = openerOf(beforeBrace.length - 1);
+          if (headOpen < 0) return false;
+          const beforeHead = executable.slice(0, headOpen).trimEnd();
+          return /(?<![\w$.])(?:if|for|while|switch|catch)$/.test(beforeHead) ||
+            /(?:^|[;{}])\s*(?:async\s+)?function\s*\*?\s*[\w$]+$/.test(beforeHead);
+        };
+        const isOpenBlockBrace = openBrace => {
+          if (isStatementBlockBrace(openBrace)) return true;
+          if (openBrace < 0) return false;
+          const beforeBrace = executable.slice(0, openBrace).trimEnd();
+          if (beforeBrace.endsWith("=>")) return true;
+          if (!beforeBrace.endsWith(")")) return false;
+          const headOpen = openerOf(beforeBrace.length - 1);
+          if (headOpen < 0) return false;
+          const beforeHead = executable.slice(0, headOpen).trimEnd();
+          return /(?<![\w$.])function\s*\*?(?:\s+[\w$]+)?$/.test(beforeHead);
+        };
+        const isStatementStart = (pos, requireBlockBrace = false) => {
+          const prefix = executable.slice(0, pos).trimEnd();
+          if (prefix === "" || prefix.endsWith(";")) return true;
+          if (prefix.endsWith("{")) return !requireBlockBrace || isOpenBlockBrace(prefix.length - 1);
+          if (/(?<![\w$.])(?:else|do)$/.test(prefix)) return true;
+          if (prefix.endsWith(":")) {
+            const labelMatch = /(?<![\w$.])[A-Za-z_$][\w$]*\s*:$/.exec(prefix);
+            return labelMatch !== null && isStatementStart(labelMatch.index, true);
+          }
+          if (prefix.endsWith(")")) {
+            const condOpen = openerOf(prefix.length - 1);
             return condOpen >= 0 && /(?<![\w$.])(?:if|for|while)$/.test(executable.slice(0, condOpen).trimEnd());
-          })()) ||
-          (beforeGroup.endsWith("}") && (() => {
-            const openBrace = openerOf(beforeGroup.length - 1);
-            if (openBrace < 0) return false;
-            const beforeBrace = executable.slice(0, openBrace).trimEnd();
-            if (beforeBrace === "" || /[;{}]$/.test(beforeBrace) || /(?<![\w$.])(?:else|do|try|finally)$/.test(beforeBrace)) return true;
-            if (!beforeBrace.endsWith(")")) return false;
-            const headOpen = openerOf(beforeBrace.length - 1);
-            if (headOpen < 0) return false;
-            const beforeHead = executable.slice(0, headOpen).trimEnd();
-            return /(?<![\w$.])(?:if|for|while|switch|catch)$/.test(beforeHead) ||
-              /(?:^|[;{}])\s*(?:async\s+)?function\s*\*?\s*[\w$]+$/.test(beforeHead);
-          })());
-        if (!startsStatement) return false;
+          }
+          if (prefix.endsWith("}")) return isStatementBlockBrace(openerOf(prefix.length - 1));
+          return false;
+        };
+        if (!isStatementStart(groupStart)) return false;
       }
       if (!/^[ \t]*(?:;|\}|$|[\r\n](?!\s*(?:[()[\]`.*\/%<>=!&|^?:,]|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)))/.test(executable.slice(groupEnd + 1))) return false;
       return args.every(arg => isSafeTypeLiteralExpr(executable.slice(arg.start, arg.end)));

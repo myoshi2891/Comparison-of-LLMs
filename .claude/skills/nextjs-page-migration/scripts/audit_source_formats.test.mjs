@@ -3789,3 +3789,30 @@ test("handles newline-continued timer aliases, ASI after return before function 
 	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n+ v; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const v = 1; const c = document.querySelector('#c1'); const s = c.querySelector('script'); s.type = 'x'\n- v; const src = s.textContent; mermaid.render('x', src);`), 1);
 });
+
+test("handles grouped fallback timer aliases and labeled grouped standalone setAttribute calls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 308: Grouped fallback aliases preserve timer handles while independent timers and transformed values stay unrelated.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id || 0); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id ?? 0)); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) || 1; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) + 1; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0, 1); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other ?? other); clearTimeout(alias);`), 0);
+
+	// 2. Line 2955: Labels before grouped standalone setAttribute calls are valid statement starts while object literals, ternaries, call arguments, and outer chains stay rejected.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); label: (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); outer: inner: (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); { label: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); label: (s.setAttribute('type', 'text/other')).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom({ label: (s.setAttribute('type', 'text/other')) }); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = { label: (s.setAttribute('type', 'text/other')) }; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const v = cond ? x : (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); boom(s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+});
