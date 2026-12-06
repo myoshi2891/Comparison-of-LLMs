@@ -3862,3 +3862,56 @@ test("handles unary bang timer boundaries, switch clause colons, and removal ali
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias); var alias = draw;`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } var alias = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias);`), 1);
 });
+
+test("handles arrow ASI, grouped ternary timers, unary bang calls, member case, separate card bindings, deferred removal aliases, nested switch colons, and lexically scoped timer aliases", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const cardWithPrefixScript = `<div id="c1" class="diagram-card"><script>/* helper */</script><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const runPrefix = (body) => audit(`${cardWithPrefixScript}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Expression-bodied arrow scan stops at ASI boundary while keeping continued expressions (e.g. .bind(null)) in scope.
+	assert.equal(run(`function draw() { ${litBody} } const f = draw => draw\ndraw();`), 0);
+	assert.equal(run(`function draw() { ${litBody} } const f = draw => draw\n  .bind(null);`), 1);
+	assert.equal(run(`function draw() { ${litBody} } document.addEventListener('DOMContentLoaded', draw); const f = draw => draw\ndocument.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${litBody} } document.addEventListener('DOMContentLoaded', draw); const f = draw => noop\n  .bind(null, document.removeEventListener('DOMContentLoaded', draw));`), 0);
+
+	// 2. Grouped conditional initializer does not record a timer fallback alias, while grouped fallback copies remain eligible.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id ?? 0 ? other : other); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0); clearTimeout(alias);`), 1);
+
+	// 3. Statement-boundary check accepts newline followed by unary ! while rejecting !=, !==, and .boom().
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!flag && noop(); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!= null; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!== null; const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 4. Member name `case` after a whitespace-separated dot does not start a switch clause, while `case 0:` remains eligible.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 0: cond ? obj . case : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 0: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 5. Separate binding to the unique card proves a non-null script query edit, while a #missing shadow stays rejected.
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); { const c = document.querySelector('#missing'); c.querySelector('script').setAttribute('data-x', '1'); } const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 6. Deferred removal referencing a later-initialized alias blocks certification, while top-level removal before initializer does not.
+	assert.equal(run(`function draw() { ${lifeBody} } function cancel() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); cancel();`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', alias); var alias = draw;`), 0);
+
+	// 7. Switch-clause colons do not consume outer conditionals, while conditionals inside a case expression still close properly.
+	const htmlNestedSwitch = "<main><p>Switch inside ternary test</p></main>";
+	const jsxOuterTernarySwitch = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case 0: function f() {} /}/g.test(s); } })() : fallback}>Switch inside ternary test</p></main>; }`;
+	assert.equal(audit(htmlNestedSwitch, jsxOuterTernarySwitch).status, 0);
+	assert.equal(audit(htmlNestedSwitch, jsxOuterTernarySwitch.replace("Switch inside ternary test", "Other")).status, 1);
+	const jsxOuterTernaryCaseTernary = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case a ? b : c: function f() {} /}/g.test(s); } })() : fallback}>Switch inside ternary test</p></main>; }`;
+	assert.equal(audit(htmlNestedSwitch, jsxOuterTernaryCaseTernary).status, 0);
+	assert.equal(audit(htmlNestedSwitch, jsxOuterTernaryCaseTernary.replace("Switch inside ternary test", "Other")).status, 1);
+
+	// 8. Lexically scoped timer aliases: shadowing clears only its own alias while unshadowed aliases still block certification.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; { const alias = other; clearTimeout(alias); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; { clearTimeout(alias); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; clearTimeout(alias);`), 1);
+});
