@@ -3903,15 +3903,77 @@ test("handles arrow ASI, grouped ternary timers, unary bang calls, member case, 
 
 	// 7. Switch-clause colons do not consume outer conditionals, while conditionals inside a case expression still close properly.
 	const htmlNestedSwitch = "<main><p>Switch inside ternary test</p></main>";
-	const jsxOuterTernarySwitch = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case 0: function f() {} /}/g.test(s); } })() : fallback}>Switch inside ternary test</p></main>; }`;
+	const jsxOuterTernarySwitch = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case 0: function f() {} /}/g.test(s); } })() : n > 0 ? 1 : 0}>Switch inside ternary test</p></main>; }`;
 	assert.equal(audit(htmlNestedSwitch, jsxOuterTernarySwitch).status, 0);
 	assert.equal(audit(htmlNestedSwitch, jsxOuterTernarySwitch.replace("Switch inside ternary test", "Other")).status, 1);
-	const jsxOuterTernaryCaseTernary = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case a ? b : c: function f() {} /}/g.test(s); } })() : fallback}>Switch inside ternary test</p></main>; }`;
+	const jsxOuterTernaryCaseTernary = `export default function Page() { return <main><p data-a={cond ? (() => { switch (x) { case a ? b : c: function f() {} /}/g.test(s); } })() : n > 0 ? 1 : 0}>Switch inside ternary test</p></main>; }`;
 	assert.equal(audit(htmlNestedSwitch, jsxOuterTernaryCaseTernary).status, 0);
 	assert.equal(audit(htmlNestedSwitch, jsxOuterTernaryCaseTernary.replace("Switch inside ternary test", "Other")).status, 1);
 
 	// 8. Lexically scoped timer aliases: shadowing clears only its own alias while unshadowed aliases still block certification.
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; { const alias = other; clearTimeout(alias); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = id; { const alias = other; clearTimeout(alias); }`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; { clearTimeout(alias); }`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id; clearTimeout(alias);`), 1);
+});
+
+test("handles function async division, loop-header binding scopes, throwing control headers, multiline declarator commas, multiline fallback ternaries, load-ordered removals, and per-path visitedFns", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Named function expression `function async() {}` and `async function async() {}` treat following `/` as division.
+	const htmlFnAsync = "<main><p>Function named async test</p></main>";
+	const jsxFnAsync = `export default function Page() { return <main><p data-a={(() => { const f = () => function async() {} / 2; const g = () => "/"; return f() > 0 ? g() : ""; })()}>Function named async test</p></main>; }`;
+	assert.equal(audit(htmlFnAsync, jsxFnAsync).status, 0);
+	assert.equal(audit(htmlFnAsync, jsxFnAsync.replace("Function named async test", "Other")).status, 1);
+	const jsxAsyncFnAsync = `export default function Page() { return <main><p data-a={(() => { const f = () => async function async() {} / 2; const g = () => "/"; return f() > 0 ? g() : ""; })()}>Function named async test</p></main>; }`;
+	assert.equal(audit(htmlFnAsync, jsxAsyncFnAsync).status, 0);
+	assert.equal(audit(htmlFnAsync, jsxAsyncFnAsync.replace("Function named async test", "Other")).status, 1);
+	const jsxAsyncFnAnon = `export default function Page() { return <main><p data-a={(() => { const f = () => async function() {} / 2; const g = () => "/"; return f() > 0 ? g() : ""; })()}>Function named async test</p></main>; }`;
+	assert.equal(audit(htmlFnAsync, jsxAsyncFnAnon).status, 0);
+
+	// 2. Loop-shadow detection in cancelsSchedulerHandle only matches declared bindings, not init/condition references.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let i = 0; i < id; i++) { clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let i = id; i > 0; i--) { clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (const x of [id]) { clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) { clearTimeout(id); }`), 0);
+
+	// 3. Loop-header let/const scope stays inside loop head/body; clears after the loop resolve to the outer binding.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { for (let id = 0; id < 1; id++) { clearTimeout(id); } clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { for (let id = 0; id < 1; id++) clearTimeout(id); clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { for (let id = 0; id < 1; id++) { clearTimeout(id); } }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { for (let id = 0; id < 1; id++) clearTimeout(id); }`), 0);
+
+	// 4. Loop-shadowing in isBindingVisibleAt treats only loop-declared names as bindings, not condition references.
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); for (let i = 0; alias && i < 1; i++) { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); for (const x of [alias]) { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); for (let alias = () => {}; false; ) { document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+
+	// 5. Grouped edits under control headers require normal header evaluation (reject throwing headers, allow safe ones).
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); if (boom()) (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); while (boom()) (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); for (boom(); false; ) (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); if (true) (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 6. Multiline declarator commas retain timer aliases while comma expressions that change the copied value stay rejected.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id\n  , other = 1; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id\n  , other); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id ?? 0\n  , other); clearTimeout(alias);`), 0);
+
+	// 7. Fallback-alias newline scan continues when preceding operator (e.g. ||) still needs a right operand.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = id ||\n  0 ? other : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id ||\n  0; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id ||\n  0\nconst y = cond ? 1 : 2; clearTimeout(alias);`), 1);
+
+	// 8. Window load listener does not count as pre-DOMContentLoaded removal, while direct detach() after init & registration does.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); detach();`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { window.removeEventListener('load', alias); } const alias = draw; window.addEventListener('load', draw); document.addEventListener('DOMContentLoaded', detach);`), 1);
+
+	// 9. Per-path visitedFns in canSiteRunAfter / canRunBeforeDispatch does not skip later sibling calls after an earlier pre-await call.
+	assert.equal(run(`function draw() { ${lifeBody} } function cancel() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { cancel(); await Promise.resolve(); cancel(); } boot(); const alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function a() { b(); document.removeEventListener('DOMContentLoaded', alias); } function b() { a(); } const alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
 });
