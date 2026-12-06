@@ -310,14 +310,19 @@ flowchart TD
 **[第三者]** Apidog が示した方法をもとにした例です。**同じプロンプトを4レベルで実行し、思考トークンと時間を比べます。**実際の業務プロンプトを10〜20件で回してください。1件では何も分かりません。
 
 ```bash
+prompt='Find the race condition in this retry loop: ...'
+
 for level in low medium high xhigh; do
   start=$(date +%s)
+  payload=$(jq -n --arg input "$prompt" --arg level "$level" '{
+    model: "gemini-4-neon",
+    input: $input,
+    generation_config: {thinking_level: $level, max_output_tokens: 65536}
+  }')
   resp=$(curl -sS -w '\n%{http_code}' "https://generativelanguage.googleapis.com/v1beta/interactions" \
     -H "x-goog-api-key: $GEMINI_API_KEY" \
     -H "Content-Type: application/json" \
-    -d "{\"model\":\"gemini-4-neon\",
-         \"input\":\"Find the race condition in this retry loop: ...\",
-         \"generation_config\":{\"thinking_level\":\"$level\",\"max_output_tokens\":65536}}") || {
+    -d "$payload") || {
     echo "$level request failed" >&2
     break
   }
@@ -430,7 +435,7 @@ print(response.text)
 
 ### 5-1. 出力上限の考え方
 
-**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、**Interactions API のフォアグラウンド継続(継続トークン)**でも取得できます(サーバー側へのバックグラウンド保存を使えない要件でも利用可能)。
+**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、サーバー側への保存を使えない要件では**Interactions API のステートレスなフォアグラウンド継続**(`store=false`・`automatic_continuation=False` と 65,536 超の `max_output_tokens` を指定し、`previous_interaction_id` は渡さず元の入力と各 `continuation_token` を手動で再送)でも取得できます。
 
 **[第三者]** 上限に達すると、Interactions API のステータスは `incomplete` になり、回答が途中で切れるか空になります。**それでも消費した思考トークンは課金されます。**
 
@@ -442,7 +447,7 @@ flowchart TD
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
     B -->|"いいえ"| S{"バックグラウンド保存<br/>(background)を使えるか"}
     S -->|"はい"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
-    S -->|"いいえ"| FG["Interactions API の<br/>フォアグラウンド継続を使用<br/>(対応 SDK で継続トークンを自動処理)"]
+    S -->|"いいえ"| FG["ステートレスなフォアグラウンド継続<br/>store=false・automatic_continuation=False と<br/>max_output_tokens を 65,536 超で明示(例 131,072)<br/>previous_interaction_id は渡さず<br/>元の入力と各 continuation_token を手動で再送"]
     D --> E["interactions を get して<br/>状態をポーリング"]
     E --> F{"status は何か"}
     F -->|"completed"| G["model_output の<br/>全ステップを連結"]
@@ -479,8 +484,10 @@ while interaction.status in ("in_progress", "queued"):
     time.sleep(5)
     interaction = client.interactions.get(id=interaction.id)
 
+if interaction.status == "failed":
+    raise RuntimeError(f"failed: {interaction.errors}")  # クォータ枯渇など失敗詳細の判別
 if interaction.status != "completed":
-    raise RuntimeError(f"incomplete: {interaction.status}")  # 上限不足の検知
+    raise RuntimeError(f"incomplete: {interaction.status}")  # 上限不足・中断などの検知
 
 text = "".join(
     c.text
@@ -559,6 +566,10 @@ plan = client.interactions.create(
     input="Design a 3-step plan to migrate our REST order service to gRPC in Go.",
     store=True,
 )
+if plan.status == "incomplete":
+    raise RuntimeError("plan incomplete: 出力上限を上げるか分割して再計画する")
+if plan.status != "completed":
+    raise RuntimeError(f"plan not completed: {plan.status}")
 
 step = client.interactions.create(
     model="gemini-4-hydrogen",
