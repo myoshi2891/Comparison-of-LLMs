@@ -3803,7 +3803,7 @@ test("handles grouped fallback timer aliases and labeled grouped standalone setA
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = ((id ?? 0)); clearTimeout(alias);`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) || 1; clearTimeout(alias);`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0) + 1; clearTimeout(alias);`), 0);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0, 1); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id ?? 0, other); clearTimeout(alias);`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (other ?? other); clearTimeout(alias);`), 0);
 
 	// 2. Line 2955: Labels before grouped standalone setAttribute calls are valid statement starts while object literals, ternaries, call arguments, and outer chains stay rejected.
@@ -3884,7 +3884,7 @@ test("handles arrow ASI, grouped ternary timers, unary bang calls, member case, 
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0); clearTimeout(alias);`), 1);
 
 	// 3. Statement-boundary check accepts newline followed by unary ! while rejecting !=, !==, and .boom().
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!flag && noop(); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!false; const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!= null; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n!== null; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
@@ -4052,4 +4052,58 @@ test("handles synthetic dispatchEvent member calls, for-of delimiter level, para
 	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.innerHTML = '<div id="c1"></div>'; const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`document.body.insertBefore(other, ref); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.insertAdjacentText('afterbegin', 'ok'); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 0);
+});
+
+test("handles legacy octal switch cases, grouped do-while tails, escaped dispatchEvent keys, outer grouped timer ternaries, and falsy && comma boundaries", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Legacy octal case literals do not match decimal 10 early, while decimal 10 and explicit 0o10 preserve early matches.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (10) { case 010: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (010) { case 10: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (10) { case 10: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (8) { case 0o10: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 2. Grouped do-while bodies validate the trailing while condition and whole-statement completion while preserving while (false).
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other')); while (false); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other'))\nwhile (false); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other')); while (boom()); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other')); while (true); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other')); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do lbl: (s.setAttribute('type', 'text/other')); while (boom()); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do do (s.setAttribute('type', 'text/other')); while (false); while (boom()); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); do (s.setAttribute('type', 'text/other')); while (false).boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 3. Escaped computed dispatchEvent keys disable the post-dispatch load exemption while quoted/non-property text remains ignored.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['dispatch\\u0045vent'](new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window["dispatch\\x45vent"](new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window[\`dispatch\\u0045vent\`](new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window?.['dispatch\\u0045vent'](new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const msg = "window['dispatch\\\\u0045vent']";`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const names = ['dispatch\\u0045vent'];`), 0);
+
+	// 4. Outer conditional over grouped fallback initializer traces outer arms from the full initializer.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = ((id ?? 0) ? other : other); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = ((id ?? 0 ? id : id) ? other : other); clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id ?? 0 ? id : id) ? other : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = ((id ?? 0) ? id : other); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id ?? 0 ? other : other) ? id : id; clearTimeout(alias);`), 1);
+
+	// 5. Falsy && reachability stops before enclosing comma/||/?:/newline boundaries while still skipping its own RHS operand.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && noop(), document.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && noop(),document.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && noop() || document.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && noop()\ndocument.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && document.removeEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); false && (noop(), document.removeEventListener('DOMContentLoaded', draw));`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); noop(), false && document.removeEventListener('DOMContentLoaded', draw);`), 0);
+
+	// 6. Shared expression-arrow scan keeps timer-handle and binding-visibility scoping consistent across ASI boundaries.
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => clearTimeout(id);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => id\nclearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => noop\n  .bind(null, clearTimeout(id));`), 0);
 });
