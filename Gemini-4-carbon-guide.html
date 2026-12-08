@@ -288,11 +288,14 @@
       @media (max-width: 900px) {
         .sidebar {
           transform: translateX(-100%);
-          transition: transform 0.25s;
+          visibility: hidden;
+          transition: transform 0.25s, visibility 0s linear 0.25s;
           width: min(320px, 86vw);
         }
         body.nav-open .sidebar {
           transform: none;
+          visibility: visible;
+          transition: transform 0.25s, visibility 0s;
         }
         body.nav-open .overlay {
           display: block;
@@ -1228,7 +1231,18 @@ while interaction.status in (&quot;in_progress&quot;, &quot;queued&quot;):
     time.sleep(5)
     interaction = client.interactions.get(id=interaction.id)
 
-# ホップごとに model_output ステップが増えるため、すべて連結する
+if interaction.status == &quot;incomplete&quot;:
+    raise RuntimeError(
+        f&quot;Interaction incomplete (id={interaction.id}): &quot;
+        &quot;continuation_token がある場合は上限を引き上げて明示的に再開してください&quot;
+    )
+if interaction.status != &quot;completed&quot;:
+    raise RuntimeError(
+        f&quot;Interaction failed or stopped (status={interaction.status}, &quot;
+        f&quot;errors={getattr(interaction, &apos;errors&apos;, None)})&quot;
+    )
+
+# completed を確認したうえで、ホップごとの model_output ステップをすべて連結する
 text = &quot;&quot;.join(
     content.text
     for step in interaction.steps
@@ -1753,16 +1767,18 @@ def estimate_cost(usage, rates):
     &quot;&quot;&quot;GenerateContent の usage_metadata からコストを概算する。
 
     前提: prompt_token_count にはキャッシュ分が含まれ、
+    tool_use_prompt_token_count も入力単価で課金対象に加算する。
     思考トークンは出力と同単価で課金される（公式料金表の「出力（思考トークンを含む）」）。
     Interactions API の interaction.usage はフィールド名が異なるため、
     実際の構造を確認して読み替えること。
     &quot;&quot;&quot;
     cached = getattr(usage, &quot;cached_content_token_count&quot;, 0) or 0
     prompt = (getattr(usage, &quot;prompt_token_count&quot;, 0) or 0) - cached
+    tool_prompt = getattr(usage, &quot;tool_use_prompt_token_count&quot;, 0) or 0
     thoughts = getattr(usage, &quot;thoughts_token_count&quot;, 0) or 0
     candidates = getattr(usage, &quot;candidates_token_count&quot;, 0) or 0
     output = candidates + thoughts
-    return (prompt * rates[&quot;in&quot;] + cached * rates[&quot;cached&quot;] + output * rates[&quot;out&quot;]) / 1_000_000
+    return ((prompt + tool_prompt) * rates[&quot;in&quot;] + cached * rates[&quot;cached&quot;] + output * rates[&quot;out&quot;]) / 1_000_000
 </code></pre>
           <h3 id="sec-11-11-3-レイテンシの扱い">11.3 レイテンシの扱い</h3>
           <ul>
@@ -2727,9 +2743,11 @@ def estimate_cost(usage, rates):
     L -- "はい" --> LO["low を評価する"]
     L -- "いいえ" --> K["medium を維持"]
     R -- "いいえ 推論不足の兆候" --> Hh["high に上げて再評価"]
-    Hh --> R2{"コストと遅延は許容内か"}
+    Hh --> HQ{"high の結果は品質要件を満たすか"}
+    HQ -- "はい" --> R2{"コストと遅延は許容内か"}
+    HQ -- "いいえ" --> D["タスク分割 または Neon xhigh など別モデルを検討"]
     R2 -- "はい" --> K2["high を採用 長い出力なら long decode 併用"]
-    R2 -- "いいえ" --> D["タスク分割 または Neon xhigh を検討"]`,
+    R2 -- "いいえ" --> D`,
         d4: `flowchart TD
     A["1回の応答で必要な出力量"] --> B{"65,536 トークンを超えるか<br/>または思考で上限に達しがちか"}
     B -- "いいえ" --> C["通常の同期呼び出し<br/>max_output_tokens は 32,768 以上"]
@@ -2766,12 +2784,16 @@ def estimate_cost(usage, rates):
         d7: `flowchart TD
     IN["外部コンテンツ<br/>Web PDF メール 顧客文書"] --> TR["信頼境界<br/>データとして扱い 指示として扱わない"]
     TR --> LP["ツール権限を最小化"]
-    LP --> RUN["Carbon がタスクを実行"]
-    RUN --> RISK{"不可逆な操作か<br/>金銭 データ削除 外部送信"}
-    RISK -- "はい" --> HU["人間の承認を必須にする"]
-    RISK -- "いいえ" --> LOG["全ツール呼び出しをログ記録"]
-    HU --> LOG
-    LOG --> AUD["定期的に監査"]`,
+    LP --> RUN["Carbon がタスクを進め<br/>ツール呼び出しを要求"]
+    RUN --> RISK{"保護対象の操作か<br/>金銭 データ削除 外部送信 本番デプロイ 不可逆操作"}
+    RISK -- "はい" --> HU["実行前に人間の承認を必須にする"]
+    RISK -- "いいえ" --> EXEC["ツール呼び出しを実行"]
+    HU -- "承認済み" --> EXEC
+    HU -- "拒否" --> RUN
+    EXEC --> LOG["ツール呼び出しと結果をログ記録"]
+    LOG --> NEXT{"タスク完了か"}
+    NEXT -- "いいえ" --> RUN
+    NEXT -- "はい" --> AUD["定期的に監査"]`,
         d8: `flowchart TD
     A["実タスク 20〜50件を収集"] --> B["正解基準と失敗ケースを定義"]
     B --> C["現行モデル Carbon Neon を同条件で実行<br/>thinking_level は3段階とも評価"]
@@ -2826,6 +2848,11 @@ def estimate_cost(usage, rates):
             rankSpacing: 50,
           },
         });
+        if (document.fonts && document.fonts.ready) {
+          try {
+            await document.fonts.ready;
+          } catch (e) {}
+        }
         const canvases = document.querySelectorAll('.diagram-canvas');
         for (const c of canvases) {
           const id = c.dataset.diagramId;

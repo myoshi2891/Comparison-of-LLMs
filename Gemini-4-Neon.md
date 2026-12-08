@@ -161,6 +161,7 @@ flowchart TD
 
 1. **[第三者]** Neon は無料ティアでは使えません。Google AI Studio で API キーを作り、**請求が有効なプロジェクト**に紐づけます。
 2. `GEMINI_API_KEY` を環境変数に設定します。
+3. [3-6](#3-6-自社データで4レベルを測るスクリプト) の REST 計測スクリプトを実行する場合は、事前に `jq` をインストールしておきます(`brew install jq` / `apt-get install -y jq` など)。
 
 ```bash
 export GEMINI_API_KEY="YOUR_API_KEY"
@@ -307,9 +308,11 @@ flowchart TD
 
 ### 3-6. 自社データで4レベルを測るスクリプト
 
-**[第三者]** Apidog が示した方法をもとにした例です。**同じプロンプトを4レベルで実行し、思考トークンと時間を比べます。**実際の業務プロンプトを10〜20件で回してください。1件では何も分かりません。
+**[第三者]** Apidog が示した方法をもとにした例です。**同じプロンプトを4レベルで実行し、思考トークンと時間を比べます。**実際の業務プロンプトを10〜20件で回してください。1件では何も分かりません。前提として `curl` と `jq` が必要です。
 
 ```bash
+command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
+
 prompt='Find the race condition in this retry loop: ...'
 
 for level in low medium high xhigh; do
@@ -435,7 +438,7 @@ print(response.text)
 
 ### 5-1. 出力上限の考え方
 
-**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、サーバー側への保存を使えない要件では**Interactions API のステートレスなフォアグラウンド継続**(`store=false`・`automatic_continuation=False` と 65,536 超の `max_output_tokens` を指定し、`previous_interaction_id` は渡さず元の入力と各 `continuation_token` を手動で再送)でも取得できます。
+**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、サーバー側への保存を使えない要件では**Interactions API のステートレスなフォアグラウンド継続**でも取得できます。この手順では空のアキュムレータ(配列など)から始め、`store=false`・`automatic_continuation=False` と 65,536 超の `max_output_tokens` を指定してリクエストし、各ホップの応答後にそのホップの `output_text` を順番に追記します。`status` が `requires_continuation` かつ `continuation_token` が存在する間は、`previous_interaction_id` を渡さずに元の入力と最新の `continuation_token` を手動で再送して繰り返し、最後に収集した断片を結合して完全な応答を作ります(最終ホップの `output_text` に前のホップまでの出力が含まれる前提にはしません)。
 
 **[第三者]** 上限に達すると、Interactions API のステータスは `incomplete` になり、回答が途中で切れるか空になります。**それでも消費した思考トークンは課金されます。**
 
@@ -447,7 +450,7 @@ flowchart TD
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
     B -->|"いいえ"| S{"バックグラウンド保存<br/>(background)を使えるか"}
     S -->|"はい"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
-    S -->|"いいえ"| FG["ステートレスなフォアグラウンド継続<br/>store=false・automatic_continuation=False と<br/>max_output_tokens を 65,536 超で明示(例 131,072)<br/>previous_interaction_id は渡さず<br/>元の入力と各 continuation_token を手動で再送"]
+    S -->|"いいえ"| FG["ステートレスなフォアグラウンド継続<br/>空のアキュムレータを用意し store=false・<br/>automatic_continuation=False・max_output_tokens 65,536超で送信<br/>各ホップ後に output_text を順に追記し<br/>status=requires_continuation かつ continuation_token がある間<br/>元の入力と continuation_token を手動再送して最後に結合"]
     D --> E["interactions を get して<br/>状態をポーリング"]
     E --> F{"status は何か"}
     F -->|"completed"| G["model_output の<br/>全ステップを連結"]
@@ -576,6 +579,10 @@ step = client.interactions.create(
     input="Implement step 1 (.proto service definition) from the plan.",
     previous_interaction_id=plan.id,
 )
+if step.status == "incomplete":
+    raise RuntimeError("step incomplete: 出力上限を上げるか分割して再実行する")
+if step.status != "completed":
+    raise RuntimeError(f"step not completed: {step.status}")
 print(step.output_text)
 ```
 

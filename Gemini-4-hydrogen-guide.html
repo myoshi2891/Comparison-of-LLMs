@@ -610,8 +610,13 @@ print(resp.text)
               は非対応。
             </li>
             <li>
-              継続 hop ごとに追加の入力課金が発生します。上限は「1M −
-              最初の入力トークン数」で計算します。
+              継続 hop ごとに追加の入力課金が発生します（累積入力トークンは hop
+              数に応じて増えるため、コストを監視してください）。
+            </li>
+            <li>
+              <code>max_output_tokens</code> の出力トークン上限は「1,048,576 −
+              最初の入力トークン数」で計算します（これは出力トークンの天井であり、継続 hop
+              全体の累積入力課金の上限ではありません）。
             </li>
             <li>
               保存した interaction は有料階層で既定 55日保持。<code>store=False</code>
@@ -639,7 +644,9 @@ while it.status in ("in_progress", "queued"):
     time.sleep(5)
     it = client.interactions.get(id=it.id)
 if it.status != "completed":
-    raise RuntimeError(f"未完了: {it.status}")  # incomplete は継続トークンで再開する
+    # requires_continuation の要求とは区別し、使用可能な continuation_token と残り出力枠(ceiling)が
+    # ある場合のみ継続する。それ以外の incomplete 等は部分出力を保持して未完了として報告する
+    raise RuntimeError(f"未完了: {it.status}")
 </code></pre>
           <div class="warn">
             コード例は Argon 向け公式ガイドの記載パターンを Hydrogen
@@ -1169,9 +1176,13 @@ step = client.interactions.create(
     M -- "Interactions バックグラウンド" --> F["background True と store True"]
     M -- "Interactions フォアグラウンド" --> G["SDK自動継続 または continuation_token の自前ループ"]
     M -- "GenerateContent" --> H["SDK自動継続 または RESTの継続ループ"]
-    F --> I["completed を確認して採用 incomplete は継続"]
+    F --> I{"status と継続可否を確認"}
     G --> I
-    H --> I`,
+    H --> I
+    I -- "completed" --> OK["出力を採用"]
+    I -- "requires_continuation かつ<br/>有効な continuation_token と残り出力枠あり" --> CONT["部分出力を保持して継続"]
+    I -- "incomplete で有効な continuation_token と<br/>残り出力枠あり" --> CONT
+    I -- "上記以外の incomplete や失敗<br/>トークンなし・残り出力枠なし 等" --> INC["部分出力を保持し未完了として報告"]`,
         d5: `flowchart TD
     U["ユーザーの依頼"] --> P["計画役 Neon または Carbon"]
     P --> SPEC["仕様 対象ファイル 検証コマンド 期待結果 再計画条件"]
@@ -1190,32 +1201,6 @@ step = client.interactions.create(
       document.addEventListener('DOMContentLoaded', async () => {
         if (window.hljs)
           document.querySelectorAll('pre code').forEach((el) => hljs.highlightElement(el));
-        if (window.mermaid) {
-          mermaid.initialize({
-            startOnLoad: false,
-            theme: 'dark',
-            securityLevel: 'loose',
-            flowchart: { htmlLabels: true, useMaxWidth: false },
-            themeVariables: { fontSize: '16px' },
-          });
-          for (const el of document.querySelectorAll('.dg')) {
-            try {
-              const { svg } = await mermaid.render('m-' + el.dataset.id, DIAGRAMS[el.dataset.id]);
-              el.innerHTML = svg;
-              const s = el.querySelector('svg');
-              const vb = s.viewBox.baseVal;
-              s.removeAttribute('width');
-              s.removeAttribute('height');
-              s.style.width = vb.width + 'px';
-              s.style.maxWidth = 'none';
-              s.style.height = 'auto';
-              s.style.flexShrink = '0';
-              s.style.overflow = 'visible';
-            } catch (e) {
-              el.textContent = '図の描画に失敗しました: ' + e.message;
-            }
-          }
-        }
         const links = [...document.querySelectorAll('#nav a')];
         const secs = links.map((a) => document.querySelector(a.getAttribute('href')));
         let tick = false;
@@ -1237,6 +1222,38 @@ step = client.interactions.create(
           },
           { passive: true },
         );
+        upd();
+        const diagrams = document.querySelectorAll('.dg');
+        if (window.mermaid) {
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: 'dark',
+            securityLevel: 'loose',
+            flowchart: { htmlLabels: true, useMaxWidth: false },
+            themeVariables: { fontSize: '16px' },
+          });
+          for (const el of diagrams) {
+            try {
+              const { svg } = await mermaid.render('m-' + el.dataset.id, DIAGRAMS[el.dataset.id]);
+              el.innerHTML = svg;
+              const s = el.querySelector('svg');
+              const vb = s.viewBox.baseVal;
+              s.removeAttribute('width');
+              s.removeAttribute('height');
+              s.style.width = vb.width + 'px';
+              s.style.maxWidth = 'none';
+              s.style.height = 'auto';
+              s.style.flexShrink = '0';
+              s.style.overflow = 'visible';
+            } catch (e) {
+              el.textContent = '図の描画に失敗しました: ' + e.message;
+            }
+          }
+        } else {
+          for (const el of diagrams) {
+            el.textContent = '図解ライブラリを読み込めなかったため、図を表示できません。';
+          }
+        }
         upd();
       });
     </script>
