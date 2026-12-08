@@ -438,7 +438,7 @@ print(response.text)
 
 ### 5-1. 出力上限の考え方
 
-**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、サーバー側への保存を使えない要件では**Interactions API のステートレスなフォアグラウンド継続**でも取得できます。この手順では空のアキュムレータ(配列など)から始め、`store=false`・`automatic_continuation=False` と 65,536 超の `max_output_tokens` を指定してリクエストし、各ホップの応答後にそのホップの `output_text` を順番に追記します。`status` が `requires_continuation` かつ `continuation_token` が存在する間は、`previous_interaction_id` を渡さずに元の入力と最新の `continuation_token` を手動で再送して繰り返し、最後に収集した断片を結合して完全な応答を作ります(最終ホップの `output_text` に前のホップまでの出力が含まれる前提にはしません)。
+**[第三者]** 同期リクエストの出力上限は**1ホップあたり65,536トークン**です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、**思考トークンも出力上限に含まれます**。`xhigh` や `high` で思考が長引くと、回答の前に上限へ達します。65,536トークンを超える長い出力が必要な場合は、非同期の `background` 実行に加えて、サーバー側への保存を使えない要件では**Interactions API のステートレスなフォアグラウンド継続**でも取得できます。この手順では空のアキュムレータ(配列など)から始め、`store=false`・`automatic_continuation=False` と 65,536 超の `max_output_tokens` を指定してリクエストし、各ホップの応答後にそのホップの `output_text` を順番に追記します。`status` が `requires_continuation` かつ `continuation_token` が存在する間は、`previous_interaction_id` を渡さずに、元の入力と最新の `continuation_token` に加えて初回と同じ `model`・`generation_config`(生成設定)・`tools`・`system_instruction`(システム指示)を毎ホップ手動で再送して繰り返します。ループ終了後は最終 `status` を確認し、`completed` の場合にのみ収集した `output_text` の断片を結合して完全な応答として採用します(最終ホップの `output_text` に前のホップまでの出力が含まれる前提にはしません)。最終 `status` が `incomplete` の場合は収集済みの部分テキストを完全な応答とみなさず上限不足・途中終了として個別に扱い、`failed` の場合はエラー終了(`errors` の確認など)として別途処理します(`continuation_token` が欠落した `requires_continuation` や `cancelled` などの非 `completed` 状態も完全とは扱いません)。
 
 **[第三者]** 上限に達すると、Interactions API のステータスは `incomplete` になり、回答が途中で切れるか空になります。**それでも消費した思考トークンは課金されます。**
 
@@ -450,7 +450,7 @@ flowchart TD
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
     B -->|"いいえ"| S{"バックグラウンド保存<br/>(background)を使えるか"}
     S -->|"はい"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
-    S -->|"いいえ"| FG["ステートレスなフォアグラウンド継続<br/>空のアキュムレータを用意し store=false・<br/>automatic_continuation=False・max_output_tokens 65,536超で送信<br/>各ホップ後に output_text を順に追記し<br/>status=requires_continuation かつ continuation_token がある間<br/>元の入力と continuation_token を手動再送して最後に結合"]
+    S -->|"いいえ"| FG["ステートレスなフォアグラウンド継続<br/>空のアキュムレータを用意し store=false・<br/>automatic_continuation=False・max_output_tokens 65,536超で送信<br/>各ホップ後に output_text を順に追記し<br/>status=requires_continuation かつ continuation_token がある間<br/>previous_interaction_id は渡さず元の入力・最新 continuation_token と<br/>同一の model・generation_config・tools・system_instruction を毎ホップ再送<br/>最終 status=completed のみ結合して完了扱い(incomplete / failed は個別処理)"]
     D --> E["interactions を get して<br/>状態をポーリング"]
     E --> F{"status は何か"}
     F -->|"completed"| G["model_output の<br/>全ステップを連結"]

@@ -511,9 +511,18 @@ from google.genai import types
 
 client = genai.Client()
 
+# 調査対象の代表コード。実運用では対象リポジトリのファイル本文に置き換える。
+repository_code = '''
+# app/orders.py
+def list_orders(db):
+    orders = db.execute("SELECT id, customer_id FROM orders").fetchall()
+    return [(order, db.execute("SELECT name FROM customers WHERE id = ?",
+                              (order[1],)).fetchone()) for order in orders]
+'''
+
 resp = client.models.generate_content(
     model="gemini-4-hydrogen",
-    contents="このコードのN+1クエリを特定し、最小差分の修正案を出して",
+    contents=f"このコードのN+1クエリを特定し、最小差分の修正案を出して\n\n{repository_code}",
     config=types.GenerateContentConfig(
         thinking_config=types.ThinkingConfig(thinking_level="high"),
         max_output_tokens=32768,  # 思考で枠を使い切らないよう十分大きく
@@ -632,6 +641,15 @@ prompt = "このモジュール群を新APIへ移行する差分をすべて出�
 used = client.models.count_tokens(model="gemini-4-hydrogen", contents=prompt).total_tokens
 ceiling = CONTEXT - used  # 出力に使える残り枠
 
+def collect_model_text(interaction):
+    return "".join(
+        content.text
+        for step in (interaction.steps or [])
+        if step.type == "model_output"
+        for content in (step.content or [])
+        if content.type == "text" and content.text is not None
+    )
+
 it = client.interactions.create(
     model="gemini-4-hydrogen",
     input=prompt,
@@ -639,14 +657,20 @@ it = client.interactions.create(
     store=True,
     generation_config={"max_output_tokens": min(262144, ceiling), "thinking_level": "high"},
 )
-print("interaction id:", it.id)  # 先に保存。再実行すると別の課金ジョブになる
+interaction_id = it.id  # 復旧用に先に保持・保存。再実行すると別の課金ジョブになる
+print("interaction id:", interaction_id)
 while it.status in ("in_progress", "queued"):
     time.sleep(5)
-    it = client.interactions.get(id=it.id)
+    it = client.interactions.get(id=interaction_id)
+text = collect_model_text(it)
 if it.status != "completed":
     # requires_continuation の要求とは区別し、使用可能な continuation_token と残り出力枠(ceiling)が
     # ある場合のみ継続する。それ以外の incomplete 等は部分出力を保持して未完了として報告する
-    raise RuntimeError(f"未完了: {it.status}")
+    if text:
+        with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
+            f.write(text)
+    raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
+print(text)  # completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）
 </code></pre>
           <div class="warn">
             コード例は Argon 向け公式ガイドの記載パターンを Hydrogen

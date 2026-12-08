@@ -269,6 +269,12 @@
         flex-shrink: 0;
         max-width: none;
       }
+      .diagram-fallback {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.95rem;
+        line-height: 1.6;
+      }
       .mermaidTooltip {
         font-size: 1rem !important;
       }
@@ -286,6 +292,9 @@
         display: none;
       }
       @media (max-width: 900px) {
+        html {
+          scroll-padding-top: 80px;
+        }
         .sidebar {
           transform: translateX(-100%);
           visibility: hidden;
@@ -513,7 +522,14 @@
             です。
           </p>
           <h3 id="sec-1-1-2-リリースの流れ">1.2 リリースの流れ</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d0"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d0">
+              <p class="diagram-fallback">
+                図解（1.2 リリースの流れ）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <h3 id="sec-1-1-3-carbon-の-強み-を3行で">1.3 Carbon の「強み」を3行で</h3>
           <ol>
             <li>
@@ -928,12 +944,26 @@
             </li>
           </ul>
           <h3 id="sec-3-3-4-読み取りのまとめ">3.4 読み取りのまとめ</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d1"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d1">
+              <p class="diagram-fallback">
+                図解（3.4 読み取りのまとめ）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
         </section>
         <section class="section" id="sec-4">
           <h2>4. モデル選定</h2>
           <h3 id="sec-4-4-1-判断フロー">4.1 判断フロー</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d2"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d2">
+              <p class="diagram-fallback">
+                図解（4.1 判断フロー）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <h3 id="sec-4-4-2-neon-と-carbon-の使い分け早見表">
             4.2 Neon と Carbon の使い分け早見表
           </h3>
@@ -1177,7 +1207,14 @@ print(response.usage_metadata)
             ことを推奨しています。
           </p>
           <h3 id="sec-6-6-2-選び方のフロー">6.2 選び方のフロー</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d3"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d3">
+              <p class="diagram-fallback">
+                図解（6.2 選び方のフロー）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <h3 id="sec-6-6-3-思考トークンの落とし穴">6.3 思考トークンの落とし穴</h3>
           <ul>
             <li>
@@ -1326,7 +1363,14 @@ print(&quot;Usage:&quot;, interaction.usage)
             </p>
           </blockquote>
           <h3 id="sec-7-7-3-判断フロー">7.3 判断フロー</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d4"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d4">
+              <p class="diagram-fallback">
+                図解（7.3 判断フロー）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
         </section>
         <section class="section" id="sec-8">
           <h2>8. Argonや3.xからの移行手順</h2>
@@ -1495,7 +1539,14 @@ print(&quot;Usage:&quot;, interaction.usage)
             </table>
           </div>
           <h3 id="sec-8-8-3-移行フロー">8.3 移行フロー</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d5"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d5">
+              <p class="diagram-fallback">
+                図解（8.3 移行フロー）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <p>
             Google は、コーディングエージェントに
             <code>gemini-api-dev</code> スキルを入れて「アプリを
@@ -1621,7 +1672,14 @@ print(&quot;Usage:&quot;, interaction.usage)
         <section class="section" id="sec-10">
           <h2>10. マルチエージェント構成</h2>
           <h3 id="sec-10-10-1-基本構成">10.1 基本構成</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d6"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d6">
+              <p class="diagram-fallback">
+                図解（10.1 基本構成）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <h3 id="sec-10-10-2-役割の割り当て">10.2 役割の割り当て</h3>
           <div class="table-wrap">
             <table>
@@ -1869,7 +1927,14 @@ def estimate_cost(usage, rates):
             </table>
           </div>
           <h3 id="sec-12-12-2-実装側の防御設計">12.2 実装側の防御設計</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d7"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d7">
+              <p class="diagram-fallback">
+                図解（12.2 実装側の防御設計）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -1916,7 +1981,14 @@ def estimate_cost(usage, rates):
         <section class="section" id="sec-13">
           <h2>13. 評価と本番導入の手順</h2>
           <h3 id="sec-13-13-1-導入フロー">13.1 導入フロー</h3>
-          <div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="d8"></div></div>
+          <div class="diagram-wrap">
+            <div class="diagram-canvas" data-diagram-id="d8">
+              <p class="diagram-fallback">
+                図解（13.1 導入フロー）を表示するには JavaScript を有効にし、Mermaid
+                ライブラリを読み込める環境で開いてください。
+              </p>
+            </div>
+          </div>
           <h3 id="sec-13-13-2-評価シートの項目">13.2 評価シートの項目</h3>
           <div class="table-wrap">
             <table>
@@ -2858,6 +2930,7 @@ def estimate_cost(usage, rates):
           const id = c.dataset.diagramId;
           try {
             const out = await mermaid.render('mmd-' + id, DIAGRAMS[id]);
+            if (!out || !out.svg) continue;
             c.innerHTML = out.svg;
             const svg = c.querySelector('svg');
             if (svg) {
@@ -2874,7 +2947,12 @@ def estimate_cost(usage, rates):
               svg.style.flexShrink = '0';
             }
           } catch (e) {
-            c.textContent = '図の描画に失敗しました: ' + e.message;
+            const fb = c.querySelector('.diagram-fallback');
+            if (fb) {
+              fb.textContent = '図の描画に失敗しました: ' + e.message + '（' + fb.textContent + '）';
+            } else {
+              c.textContent = '図の描画に失敗しました: ' + e.message;
+            }
           }
         }
         document.documentElement.setAttribute('data-diagrams-done', '1');
@@ -2920,7 +2998,10 @@ def estimate_cost(usage, rates):
         update();
         const body = document.body;
         document.getElementById('menuBtn').addEventListener('click', function () {
-          body.classList.toggle('nav-open');
+          const opened = body.classList.toggle('nav-open');
+          if (opened && links[0]) {
+            links[0].focus({ preventScroll: true });
+          }
         });
         document.getElementById('overlay').addEventListener('click', function () {
           body.classList.remove('nav-open');
