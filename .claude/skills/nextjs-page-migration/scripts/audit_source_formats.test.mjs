@@ -3845,9 +3845,9 @@ test("handles unary bang timer boundaries, switch clause colons, and removal ali
 	assert.equal(audit(htmlSwitch, jsxObjectFnExpr.replace("Switch colon function test", "Other")).status, 1);
 
 	// 3. Line 3015-3016: case/default labels allow grouped standalone setAttribute calls while object/ternary colons remain rejected.
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 0);
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { default: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case cond ? a : b: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (1) { case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (0) { default: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (1) { case true ? 1 : 2: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const v = cond ? a : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); const o = { default: (s.setAttribute('type', 'text/other')) }; const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 1: const o = { k: (s.setAttribute('type', 'text/other')) }; } const src = s.textContent; mermaid.render('x', src);`), 1);
@@ -3890,8 +3890,8 @@ test("handles arrow ASI, grouped ternary timers, unary bang calls, member case, 
 	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); (s.setAttribute('type', 'text/other'))\n.boom(); const src = s.textContent; mermaid.render('x', src);`), 1);
 
 	// 4. Member name `case` after a whitespace-separated dot does not start a switch clause, while `case 0:` remains eligible.
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 0: cond ? obj . case : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
-	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (x) { case 0: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (0) { case 0: cond ? obj . case : (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (0) { case 0: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 0);
 
 	// 5. Separate binding to the unique card proves a non-null script query edit, while a #missing shadow stays rejected.
 	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 0);
@@ -3974,6 +3974,82 @@ test("handles function async division, loop-header binding scopes, throwing cont
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { window.removeEventListener('load', alias); } const alias = draw; window.addEventListener('load', draw); document.addEventListener('DOMContentLoaded', detach);`), 1);
 
 	// 9. Per-path visitedFns in canSiteRunAfter / canRunBeforeDispatch does not skip later sibling calls after an earlier pre-await call.
-	assert.equal(run(`function draw() { ${lifeBody} } function cancel() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { cancel(); await Promise.resolve(); cancel(); } boot(); const alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function cancel() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { cancel(); await Promise.resolve(); cancel(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function a() { b(); document.removeEventListener('DOMContentLoaded', alias); } function b() { a(); } const alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+});
+
+test("handles synthetic dispatchEvent member calls, for-of delimiter level, parameter initializer timer scopes, safe switch clauses, ternary timer arms, reachable await ordering, member decl keywords, and pre-query direct DOM insertions", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const cardWithPrefixScript = `<div id="c1" class="diagram-card"><script>/* helper */</script><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const runPrefix = (body) => audit(`${cardWithPrefixScript}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Member and computed dispatchEvent calls disable the post-dispatch load exemption while ordinary load remains exempt.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window.dispatchEvent(new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window . dispatchEvent(new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['dispatchEvent'](new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const msg = "window.dispatchEvent";`), 0);
+
+	// 2. `of` acts as a for...of separator only at the loop header's delimiter level, not inside nested arrow bodies.
+	const htmlForOf = "<main><p>For-of delimiter level test</p></main>";
+	const jsxArrowBodyOf = `export default function Page() { return <main><p data-a={(() => { for (const fn = () => { const of = 1; of\nfunction f() {} /}/g.test(s); }; false; ) {} })()}>For-of delimiter level test</p></main>; }`;
+	assert.equal(audit(htmlForOf, jsxArrowBodyOf).status, 0);
+	assert.equal(audit(htmlForOf, jsxArrowBodyOf.replace("For-of delimiter level test", "Other")).status, 1);
+	const jsxGenuineForOfFn = `export default function Page() { return <main><p data-a={(() => { for (const x of function () {} / 2) {} const g = () => "/"; return g(); })()}>For-of delimiter level test</p></main>; }`;
+	assert.equal(audit(htmlForOf, jsxGenuineForOfFn).status, 0);
+	assert.equal(audit(htmlForOf, jsxGenuineForOfFn.replace("For-of delimiter level test", "Other")).status, 1);
+	const jsxDestructuredForOfFn = `export default function Page() { return <main><p data-a={(() => { for (const [of] of async function () {} / 2) {} const g = () => "/"; return g(); })()}>For-of delimiter level test</p></main>; }`;
+	assert.equal(audit(htmlForOf, jsxDestructuredForOfFn).status, 0);
+
+	// 3. Parameter default initializers do not shadow outer timer handles while bound parameters named `id` still shadow.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); function stop(unused = id) { clearTimeout(id); } stop();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const stop = (unused = id) => clearTimeout(id); stop();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); function stop(id) { clearTimeout(id); } stop(0);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); function stop(...id) { clearTimeout(id); } stop(0);`), 0);
+
+	// 4. Switch-clause validation requires normal evaluation of discriminant and reachable case expressions.
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (boom()) { case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (boom()) { default: (s.setAttribute('type', 'text/other')); } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (1) { case boom(): break; case 1: (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (2) { case 1: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (1) { default: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch (1) { case 1: (s.setAttribute('type', 'text/other')); break; case boom(): break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const c = document.querySelector('#c1'); const s = c.querySelector('script'); switch ('a') { case 'a': (s.setAttribute('type', 'text/other')); break; } const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 5. Fallback-alias detection inspects ternary arm values before discarding copied timer handles.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id || 0 ? id : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id ||\n  0 ? id : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = id || 0 ? id : other; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id ?? 0 ? id : id); clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = (id || 0) ? id : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = id || 0 ? other : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (id || 0) ? other : other; clearTimeout(alias);`), 0);
+
+	// 6. Await counts as ordering evidence only when control can reach both the suspension and subsequent removal/dispatch call.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { await Promise.resolve(); detach(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { await Promise.resolve(); detach(); } function unused() { boot(); } var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { return; await Promise.resolve(); detach(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { await Promise.resolve(); return; detach(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { if (cond) { await Promise.resolve(); return; } detach(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { if (cond) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { await Promise.resolve(); detach(); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', () => { boot(); });`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } function boot() { const await = 1; detach(); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
+
+	// 7. Declaration-keyword scan ignores member names (including spaced dot) and $-prefixed identifiers.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { helper.const(id); clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { helper . const(id); clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { $const(id); clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); { helper.const(alias); document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); { helper . let(alias); $const(alias); document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+
+	// 8. Direct card-owner proof rejects pre-query DOM insertions/moves that could change the first selector match.
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.insertAdjacentHTML('afterbegin', '<div id="c1"></div>'); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.prepend(other); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.innerHTML = '<div id="c1"></div>'; const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document.body.insertBefore(other, ref); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(runPrefix(`const c = document.querySelector('#c1'); const s = c.querySelector('script[type="text/plain"]'); document.body.insertAdjacentText('afterbegin', 'ok'); const c2 = document.querySelector('#c1'); c2.querySelector('script').setAttribute('data-x', '1'); const src = s.textContent; mermaid.render('x', src);`), 0);
 });
