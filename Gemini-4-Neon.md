@@ -160,12 +160,13 @@ flowchart TD
 ### 2-1. 事前準備
 
 1. **[第三者]** Neon は無料ティアでは使えません。Google AI Studio で API キーを作り、**請求が有効なプロジェクト**に紐づけます。
-2. `GEMINI_API_KEY` を環境変数に設定します。
-3. [3-6](#3-6-自社データで4レベルを測るスクリプト) の REST 計測スクリプトを実行する場合は、事前に `jq` をインストールしておきます(`brew install jq` / `apt-get install -y jq` など)。
+2. Python 例(自動継続を含む)を実行する場合は **Python 3.11 以上** を用意し、`google-genai` 2.34.0 以上をインストールします。
+3. `GEMINI_API_KEY` を環境変数に設定します。
+4. [3-6](#3-6-自社データで4レベルを測るスクリプト) の REST 計測スクリプトを実行する場合は、事前に `jq` をインストールしておきます(`brew install jq` / `apt-get install -y jq` など)。
 
 ```bash
 export GEMINI_API_KEY="YOUR_API_KEY"
-pip install -U google-genai
+pip install -U "google-genai>=2.34.0"
 ```
 
 ### 2-2. Interactions API(推奨される新しい形)
@@ -327,13 +328,13 @@ for level in low medium high xhigh; do
     -H "Content-Type: application/json" \
     -d "$payload") || {
     echo "$level request failed" >&2
-    break
+    exit 1
   }
   status_code=${resp##*$'\n'}
   body=${resp%$'\n'*}
   if (( status_code < 200 || status_code >= 300 )); then
     echo "$level HTTP $status_code: $body" >&2
-    break
+    exit 1
   fi
   usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
   echo "$level $(( $(date +%s) - start ))s $usage"
@@ -482,15 +483,26 @@ interaction = client.interactions.create(
     },
 )
 
-# ポーリング
+interaction_id = interaction.id  # 再開(get)・キャンセル(cancel)用に先に保持・記録
+print(f"interaction_id={interaction_id}")
+
+# ポーリング(期限付き)
+deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
 while interaction.status in ("in_progress", "queued"):
-    time.sleep(5)
-    interaction = client.interactions.get(id=interaction.id)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError(
+            f"polling timed out (status={interaction.status}, id={interaction_id}); "
+            "同じ interaction_id で client.interactions.get(id=...) による再開や "
+            "client.interactions.cancel(id=...) によるキャンセルを行ってください"
+        )
+    time.sleep(min(5, remaining))
+    interaction = client.interactions.get(id=interaction_id)
 
 if interaction.status == "failed":
-    raise RuntimeError(f"failed: {interaction.errors}")  # クォータ枯渇など失敗詳細の判別
+    raise RuntimeError(f"failed (id={interaction_id}): {interaction.errors}")  # クォータ枯渇など失敗詳細の判別
 if interaction.status != "completed":
-    raise RuntimeError(f"incomplete: {interaction.status}")  # 上限不足・中断などの検知
+    raise RuntimeError(f"incomplete (id={interaction_id}): {interaction.status}")  # 上限不足・中断などの検知
 
 text = "".join(
     c.text

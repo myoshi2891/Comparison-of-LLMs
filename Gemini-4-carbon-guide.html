@@ -587,11 +587,17 @@
                   </td>
                 </tr>
                 <tr>
-                  <td>同期出力の上限</td>
+                  <td>出力上限（1セグメント / long decode）</td>
                   <td>
-                    65,536 トークン。これを超える出力は long decode（バックグラウンド実行）を使う
+                    フォアグラウンドの1セグメント上限は非ストリーミングで
+                    <strong>32,768 トークン</strong>、ストリーミングで
+                    <strong>65,536 トークン</strong
+                    >。これを超える出力は long decode を使い、対応 SDK は自動継続（automatic
+                    continuation）で複数セグメントを連結可能。代替としてバックグラウンド実行（<code>background=True</code>）も使える
                   </td>
-                  <td><a class="cite" href="#src-S31">S31</a></td>
+                  <td>
+                    <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
+                  </td>
                 </tr>
                 <tr>
                   <td>入力モダリティ</td>
@@ -696,9 +702,10 @@
               <a class="cite" href="#src-S31">S31</a>。
             </li>
             <li>
-              Google 検索によるグラウンディングは、月5,000リクエストまで無料（Gemini 3
-              以降のモデルで共有）、それ以降は1,000リクエストあたり
-              $14、1日あたり1,500リクエストの上限があります
+              Google 検索によるグラウンディングは、<strong>検索クエリ単位</strong>でカウント・課金されます（月5,000検索クエリまで無料・Gemini
+              3 以降のモデルで共有、それ以降は1,000検索クエリあたり
+              $14、1日あたり1,500検索クエリの上限）。1回の Gemini
+              リクエスト内で複数の検索クエリを実行した場合は、クエリごとに1件として課金対象になります
               <a class="cite" href="#src-S31">S31</a>。
             </li>
             <li>
@@ -1122,10 +1129,13 @@ print(response.usage_metadata)
                 </tr>
                 <tr>
                   <td><code>max_output_tokens</code></td>
-                  <td>32,768 以上（標準は既定の 65,536）</td>
                   <td>
-                    思考と出力の合計の上限。低すぎると回答が途中で切れる
-                    <a class="cite" href="#src-S31">S31</a>
+                    32,768 以上（1セグメント上限は非ストリーミング 32,768 / ストリーミング 65,536）
+                  </td>
+                  <td>
+                    思考と出力の合計の上限。低すぎると回答が途中で切れる。セグメント上限超は long
+                    decode（SDK 自動継続または <code>background=True</code>）で対応
+                    <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
                   </td>
                 </tr>
                 <tr>
@@ -1236,18 +1246,29 @@ print(response.usage_metadata)
           <p>
             Carbon（と Neon、Hydrogen）では、入力・思考・出力が
             <strong>1つの 1,048,576 トークン枠を共有</strong>
-            します。同期の応答は65,536トークンで止まるため、それを超えるときは
-            <strong>long decode</strong> を使います <a class="cite" href="#src-S3">S3</a
+            します。Carbon のフォアグラウンド呼び出しにおける1セグメントあたりの上限は、非ストリーミングで
+            <strong>32,768 トークン</strong>、ストリーミングで
+            <strong>65,536 トークン</strong> です。このセグメント上限を超える出力では
+            <strong>long decode</strong> を使い、対応 SDK であれば自動継続（automatic
+            continuation）によって複数の継続セグメントを連結して返せます。代替として、サーバー側で継続ホップを回すバックグラウンド実行（<code>background=True</code>）も利用できます
+            <a class="cite" href="#src-S3">S3</a><a class="cite" href="#src-S6">S6</a
             ><a class="cite" href="#src-S31">S31</a>。
           </p>
           <h3 id="sec-7-7-2-interactions-api-での-long-decode-公式の推奨手順">
-            7.2 Interactions API での long decode（公式の推奨手順）
+            7.2 long decode の仕組みと実行方式（自動継続とバックグラウンド実行）
           </h3>
           <p>
-            <strong>バックグラウンド実行（<code>background=True</code>）</strong>
-            が推奨方式です。サーバー側が64Kトークン単位の継続ホップを回し、モデルが終わるか
-            <code>max_output_tokens</code> に達するまで続けます
-            <a class="cite" href="#src-S31">S31</a>。
+            1セグメント上限（非ストリーミング 32,768 トークン / ストリーミング 65,536
+            トークン）を超える <code>max_output_tokens</code> を指定すると、モデルは継続トークン付きの複数セグメントで生成します。対応
+            SDK（Python <code>google-genai</code> 2.34.0 以上、JS/TS
+            <code>@google/genai</code> 2.32.0 以上など）では<strong
+              >自動継続（automatic continuation）</strong
+            >により、フォアグラウンド呼び出しでも継続セグメントを自動的に連結できます（S6 の
+            Long decode examples）。代替として、長時間接続を維持したくない場合は Interactions API
+            の<strong>バックグラウンド実行（<code>background=True</code>）</strong
+            >を使うと、サーバー側が継続ホップを回し、モデルが終わるか
+            <code>max_output_tokens</code> に達するまで非同期で進められます
+            <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>。
           </p>
           <pre><code class="language-python">import time
 from google import genai
@@ -1259,7 +1280,7 @@ interaction = client.interactions.create(
     input=&quot;素数定理の完全で厳密な証明を書いてください。&quot;,
     background=True,
     generation_config={
-        &quot;max_output_tokens&quot;: 262144,  # 65,536 を超える値が必須
+        &quot;max_output_tokens&quot;: 262144,  # 既定の 65,536 を超える上限を明示
         &quot;thinking_level&quot;: &quot;high&quot;,
     },
 )
@@ -1302,15 +1323,28 @@ print(&quot;Usage:&quot;, interaction.usage)
               </thead>
               <tbody>
                 <tr>
-                  <td>同期の上限</td>
-                  <td>65,536トークン</td>
-                  <td><a class="cite" href="#src-S31">S31</a></td>
+                  <td>1セグメント上限（フォアグラウンド）</td>
+                  <td>
+                    非ストリーミング <strong>32,768 トークン</strong> / ストリーミング
+                    <strong>65,536 トークン</strong>
+                  </td>
+                  <td>
+                    <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
+                  </td>
                 </tr>
                 <tr>
-                  <td>有効化</td>
+                  <td>自動継続（フォアグラウンド）</td>
+                  <td>
+                    <code>max_output_tokens</code> をセグメント上限超に設定すると、対応 SDK
+                    が複数の継続セグメントを自動で連結する
+                  </td>
+                  <td><a class="cite" href="#src-S6">S6</a></td>
+                </tr>
+                <tr>
+                  <td>バックグラウンド実行（代替）</td>
                   <td>
                     <code>background=True</code> かつ <code>max_output_tokens</code> を 65,536
-                    超に設定
+                    超に設定してサーバー側で非同期に継続する
                   </td>
                   <td><a class="cite" href="#src-S31">S31</a></td>
                 </tr>
@@ -1318,14 +1352,22 @@ print(&quot;Usage:&quot;, interaction.usage)
                   <td><strong>落とし穴</strong></td>
                   <td>
                     <code>background: true</code> でも <code>max_output_tokens</code> を指定しないと
-                    <strong>64Kで止まる</strong>
+                    <strong>65,536（64K）で止まる</strong>。また自動継続を使わない非ストリーミング呼び出し（REST
+                    直接呼び出しや自動継続無効時）は1セグメント <strong>32,768</strong> で止まる
                   </td>
-                  <td><a class="cite" href="#src-S31">S31</a></td>
+                  <td>
+                    <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
+                  </td>
                 </tr>
                 <tr>
                   <td>出力の取得</td>
-                  <td>すべての <code>model_output</code> ステップのテキストを連結する</td>
-                  <td><a class="cite" href="#src-S31">S31</a></td>
+                  <td>
+                    フォアグラウンドの自動継続では SDK が継続セグメントを連結して返す。バックグラウンド実行ではすべての
+                    <code>model_output</code> ステップのテキストを連結する
+                  </td>
+                  <td>
+                    <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
+                  </td>
                 </tr>
                 <tr>
                   <td>細かい制御が必要な場合</td>
@@ -2096,11 +2138,15 @@ def estimate_cost(usage, rates):
                   <td>暗黙的キャッシュに切り替える</td>
                 </tr>
                 <tr>
-                  <td>出力が64Kで切れる</td>
+                  <td>出力が32K／64Kで切れる</td>
                   <td>
-                    <code>background</code> を true にしたが <code>max_output_tokens</code> が未指定
+                    <code>background</code> を true にしたが <code>max_output_tokens</code>
+                    が未指定（65,536で停止）、または自動継続なしの非ストリーミング（32,768で1セグメント終了）
                   </td>
-                  <td>65,536超の値を必ず設定</td>
+                  <td>
+                    対応 SDK の自動継続または <code>background=True</code>
+                    を使い、セグメント上限超の <code>max_output_tokens</code> を必ず設定
+                  </td>
                 </tr>
                 <tr>
                   <td>出力上限が小さい／タイムアウトが短い</td>
@@ -2153,9 +2199,10 @@ def estimate_cost(usage, rates):
               <code>high</code> のみ）。3段階すべてで評価し、基準を満たす最も低いレベルを選ぶ。
             </li>
             <li>
-              <strong>長い仕事は background と十分な <code>max_output_tokens</code></strong
-              >。<code>max_output_tokens</code> は32,768以上、長大な出力は 65,536
-              超を明示、タイムアウトは15分以上。
+              <strong>長い仕事は long decode と十分な <code>max_output_tokens</code></strong
+              >。<code>max_output_tokens</code> は32,768以上、1セグメント上限（非ストリーミング
+              32,768 / ストリーミング 65,536）を超える長大な出力はその上限超を明示し、対応 SDK
+              の自動継続または代替の <code>background=True</code> を使う（タイムアウトは15分以上）。
             </li>
             <li>
               <strong>単価は $4 / $20。全トークンが課金対象</strong
@@ -2256,11 +2303,13 @@ def estimate_cost(usage, rates):
                 <tr>
                   <td>8</td>
                   <td>
-                    長い出力は <code>background</code> と
-                    <code>max_output_tokens</code>
-                    の明示で。出力上限は32,768以上、タイムアウトは15分以上
+                    長い出力はセグメント上限（非ストリーミング 32,768 / ストリーミング 65,536）超の
+                    <code>max_output_tokens</code> を明示し、対応 SDK の自動継続または
+                    <code>background=True</code> で対応。出力上限は32,768以上、タイムアウトは15分以上
                   </td>
-                  <td>公式 <a class="cite" href="#src-S31">S31</a></td>
+                  <td>
+                    公式 <a class="cite" href="#src-S6">S6</a><a class="cite" href="#src-S31">S31</a>
+                  </td>
                 </tr>
                 <tr>
                   <td>9</td>
@@ -2821,12 +2870,15 @@ def estimate_cost(usage, rates):
     R2 -- "はい" --> K2["high を採用 長い出力なら long decode 併用"]
     R2 -- "いいえ" --> D`,
         d4: `flowchart TD
-    A["1回の応答で必要な出力量"] --> B{"65,536 トークンを超えるか<br/>または思考で上限に達しがちか"}
-    B -- "いいえ" --> C["通常の同期呼び出し<br/>max_output_tokens は 32,768 以上"]
+    A["1回の応答で必要な出力量"] --> B{"フォアグラウンドの1セグメント上限を超えるか<br/>非ストリーミング 32,768 / ストリーミング 65,536"}
+    B -- "いいえ" --> C["単一セグメントの通常呼び出し<br/>max_output_tokens は 32,768 以上"]
     B -- "はい" --> D{"遅延に敏感か"}
     D -- "はい" --> E["タスクを分割して対応"]
-    D -- "いいえ" --> F["background を true にして<br/>max_output_tokens を 65,536 超に設定"]
-    F --> G["完了後に model_output を連結<br/>usage と課金を監視"]`,
+    D -- "いいえ" --> M{"サーバー側で非同期実行したいか<br/>長時間接続を避けたいか"}
+    M -- "いいえ" --> AC["max_output_tokens をセグメント上限超に設定<br/>対応 SDK の自動継続で複数セグメントを連結"]
+    M -- "はい" --> F["代替: background を true にして<br/>max_output_tokens を 65,536 超に設定"]
+    AC --> G["usage と課金を監視"]
+    F --> H["完了後に model_output を連結<br/>usage と課金を監視"]`,
         d5: `flowchart TD
     S["移行開始"] --> SDK["SDK を最新版に更新"]
     SDK --> ID["モデルIDを gemini-4-carbon に固定<br/>Argon は 12月15日まで"]
@@ -2835,7 +2887,7 @@ def estimate_cost(usage, rates):
     SP --> CA["明示的キャッシュ呼び出しを削除"]
     CA --> OT["max_output_tokens を 32,768 以上に<br/>タイムアウトを延長"]
     OT --> LD{"長い出力が必要か"}
-    LD -- "はい" --> LDON["background と max_output_tokens を設定"]
+    LD -- "はい" --> LDON["long decode（SDK 自動継続または background）と<br/>十分な max_output_tokens を設定"]
     LD -- "いいえ" --> EV
     LDON --> EV["自社評価セットで比較<br/>Neon も候補に含める"]
     EV --> CAN["一部トラフィックでカナリア配備"]
