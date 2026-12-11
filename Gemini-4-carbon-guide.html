@@ -3051,8 +3051,12 @@ def estimate_cost(usage, rates):
         const body = document.body;
         document.getElementById('menuBtn').addEventListener('click', function () {
           const opened = body.classList.toggle('nav-open');
-          if (opened && links[0]) {
-            links[0].focus({ preventScroll: true });
+          if (opened) {
+            const target =
+              links.find(function (a) {
+                return a.classList.contains('active');
+              }) || links[0];
+            if (target) target.focus();
           }
         });
         document.getElementById('overlay').addEventListener('click', function () {

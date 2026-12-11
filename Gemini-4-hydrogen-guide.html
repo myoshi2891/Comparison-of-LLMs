@@ -646,6 +646,8 @@ CONTEXT = 1_048_576
 prompt = "このモジュール群を新APIへ移行する差分をすべて出力して ..."
 used = client.models.count_tokens(model="gemini-4-hydrogen", contents=prompt).total_tokens
 ceiling = CONTEXT - used  # 出力に使える残り枠
+if ceiling &lt;= 0:
+    raise ValueError(f"入力トークン数がコンテキスト上限に達しています: used={used}")
 
 def collect_model_text(interaction):
     return "".join(
@@ -656,26 +658,50 @@ def collect_model_text(interaction):
         if content.type == "text" and content.text is not None
     )
 
+max_output_tokens = min(262144, ceiling)
 it = client.interactions.create(
     model="gemini-4-hydrogen",
     input=prompt,
     background=True,
     store=True,
-    generation_config={"max_output_tokens": min(262144, ceiling), "thinking_level": "high"},
+    generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
 )
-interaction_id = it.id  # 復旧用に先に保持・保存。再実行すると別の課金ジョブになる
-print("interaction id:", interaction_id)
-while it.status in ("in_progress", "queued"):
-    time.sleep(5)
-    it = client.interactions.get(id=interaction_id)
-text = collect_model_text(it)
-if it.status != "completed":
-    # requires_continuation の要求とは区別し、使用可能な continuation_token と残り出力枠(ceiling)が
-    # ある場合のみ継続する。それ以外の incomplete 等は部分出力を保持して未完了として報告する
-    if text:
-        with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
-            f.write(text)
-    raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
+parts = []  # 継続前の interaction から得た出力テキストも順に保持する
+while True:
+    interaction_id = it.id  # 復旧用に先に保持・保存。再実行すると別の課金ジョブになる
+    print("interaction id:", interaction_id)
+    while it.status in ("in_progress", "queued"):
+        time.sleep(5)
+        it = client.interactions.get(id=interaction_id)
+    part = collect_model_text(it)
+    if part:
+        parts.append(part)
+    text = "".join(parts)
+    if it.status != "completed":
+        # 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。
+        # それ以外の incomplete や failed 等は部分出力を保持して未完了として報告する
+        token = getattr(it, "continuation_token", None)
+        if (
+            it.status in ("requires_continuation", "incomplete")
+            and isinstance(token, str)
+            and token.strip()
+            and max_output_tokens &lt; ceiling
+        ):
+            max_output_tokens = min(max_output_tokens * 2, ceiling)
+            it = client.interactions.create(
+                model="gemini-4-hydrogen",
+                previous_interaction_id=interaction_id,  # store=True のため元の入力は再送しない
+                continuation_token=token,
+                background=True,
+                store=True,
+                generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
+            )
+            continue
+        if text:
+            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+        raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
+    break
 print(text)  # completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）
 </code></pre>
           <div class="warn">
