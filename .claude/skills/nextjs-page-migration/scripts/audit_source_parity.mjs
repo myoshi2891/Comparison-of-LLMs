@@ -572,9 +572,81 @@ function findForLoopExtent(src, forStart) {
  * @return {boolean | "unresolved"} True for a cancel call proven to target the timer, "unresolved" when a
  *   cancel call may target it (reassigned handle or a non-trivial argument), false otherwise; microtasks are never cancellable.
  */
-function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true, handleIndex = -1, callbackRange = null) {
+function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = () => true, handleIndex = -1, callbackRange = null, literalSource = "", isModule = false, segments = []) {
   const cancel = { setTimeout: "clearTimeout|clearInterval", setInterval: "clearInterval|clearTimeout", requestAnimationFrame: "cancelAnimationFrame" }[scheduler];
   if (!cancel || handle === undefined) return false;
+  const hasUseStrictDirective = (src, start, end) => {
+    if (!src) return false;
+    let k = start;
+    while (k < end) {
+      while (k < end && /\s/.test(src[k])) k++;
+      if (k >= end) break;
+      const q = src[k];
+      if (q !== "'" && q !== '"') break;
+      let j = k + 1;
+      while (j < end) {
+        if (src[j] === "\\") { j += 2; continue; }
+        if (src[j] === q || src[j] === "\n" || src[j] === "\r") break;
+        j++;
+      }
+      if (j >= end || src[j] !== q) break;
+      const rawContent = src.slice(k + 1, j);
+      let after = j + 1;
+      let sawNewline = false;
+      while (after < end && /\s/.test(src[after])) {
+        if (src[after] === "\n" || src[after] === "\r" || src[after] === "\u2028" || src[after] === "\u2029") {
+          sawNewline = true;
+        }
+        after++;
+      }
+      if (after < end && src[after] === ";") {
+        if (rawContent === "use strict") return true;
+        k = after + 1;
+        continue;
+      }
+      const terminatedByBoundary =
+        after >= end ||
+        src[after] === "}" ||
+        (sawNewline && !/^(?:[([`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(src.slice(after, end)));
+      if (!terminatedByBoundary) break;
+      if (rawContent === "use strict") return true;
+      k = after;
+    }
+    return false;
+  };
+  const classRanges = [];
+  for (const cm of executable.matchAll(/(?<![\p{ID_Continue}$.])class(?![\p{ID_Continue}$])/gu)) {
+    if (/\.\s*$/.test(executable.slice(0, cm.index))) continue;
+    let k = cm.index + cm[0].length;
+    while (k < executable.length && /\s/.test(executable[k])) k++;
+    if (k >= executable.length) continue;
+    if (executable[k] !== "{") {
+      JS_IDENT_STICKY_RE.lastIndex = k;
+      const idOrExt = JS_IDENT_STICKY_RE.exec(executable);
+      if (!idOrExt) continue;
+      if (idOrExt[0] !== "extends") {
+        k += idOrExt[0].length;
+        while (k < executable.length && /\s/.test(executable[k])) k++;
+        if (executable[k] !== "{" && !/^extends(?![\p{ID_Continue}$])/u.test(executable.slice(k))) continue;
+      }
+    }
+    let p = 0, br = 0;
+    let openBrace = -1;
+    while (k < executable.length) {
+      const ch = executable[k];
+      if (ch === "(") p++;
+      else if (ch === ")") { if (p === 0) break; p--; }
+      else if (ch === "[") br++;
+      else if (ch === "]") { if (br === 0) break; br--; }
+      else if (ch === "{" && p === 0 && br === 0) { openBrace = k; break; }
+      else if ((ch === ";" || ch === "}") && p === 0 && br === 0) break;
+      k++;
+    }
+    if (openBrace >= 0) {
+      const closeBrace = findMatchingClose(executable, openBrace, "{", "}");
+      if (closeBrace > openBrace) classRanges.push({ open: openBrace, end: closeBrace + 1 });
+    }
+  }
   const blockPathAt = pos => {
     const stack = [];
     for (let k = 0; k < pos; k++) {
@@ -587,6 +659,28 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b);
   const fns = functionBodies(executable);
   const lps = loopExtents(executable);
+  const isStrictAt = (pos, rawPath) => {
+    if (isModule) return true;
+    if (classRanges.some(c => c.open < pos && pos < c.end)) return true;
+    const seg = segments.find(s => s.start <= pos && pos <= s.end);
+    const segStart = seg ? seg.start : 0;
+    const segEnd = seg ? seg.end : literalSource.length;
+    if (hasUseStrictDirective(literalSource, segStart, segEnd)) return true;
+    if (fns.some(f => f.body < pos && pos < f.end && hasUseStrictDirective(literalSource, f.body + 1, f.end - 1))) {
+      return true;
+    }
+    for (const b of rawPath) {
+      const before = executable.slice(0, b).trimEnd();
+      if (!before.endsWith(")")) continue;
+      const openParen = findMatchingOpenParen(executable, before.length - 1);
+      if (openParen < 0) continue;
+      const beforeParen = executable.slice(0, openParen).trimEnd();
+      if (/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(beforeParen)) continue;
+      const closeBrace = findMatchingClose(executable, b, "{", "}");
+      if (closeBrace > b && hasUseStrictDirective(literalSource, b + 1, closeBrace)) return true;
+    }
+    return false;
+  };
   const resolveBindingKey = (name, at) => {
     if (at < 0) return `${name}@`;
     const esc = name.replace(/\$/g, "\\$");
@@ -631,8 +725,12 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
         if (!isDeclarationPosition(executable, kw.index)) continue;
         const rawPath = blockPathAt(kw.index);
         if (kind.startsWith("function")) {
-          const encFn = fns.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
-          consider(encFn ? rawPath.slice(0, rawPath.indexOf(encFn.body) + 1) : []);
+          if (isStrictAt(kw.index, rawPath)) {
+            consider(rawPath);
+          } else {
+            const encFn = fns.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+            consider(encFn ? rawPath.slice(0, rawPath.indexOf(encFn.body) + 1) : []);
+          }
         } else {
           consider(rawPath);
         }
@@ -1132,7 +1230,32 @@ function scanJsxExpressionEnd(src, openBrace) {
       topControl.sawNonLhs = true;
     }
   };
+  const markForHeaderNeedsMember = () => {
+    const topControl = controlParens.at(-1);
+    if (
+      topControl?.kind === "for" &&
+      depth === topControl.depth &&
+      bracketDepth === topControl.brackets &&
+      !topControl.sawSemi &&
+      !topControl.sawOf
+    ) {
+      topControl.needsMember = true;
+    }
+  };
+  const clearForHeaderNeedsMember = () => {
+    const topControl = controlParens.at(-1);
+    if (
+      topControl?.kind === "for" &&
+      depth === topControl.depth &&
+      bracketDepth === topControl.brackets &&
+      !topControl.sawSemi &&
+      !topControl.sawOf
+    ) {
+      topControl.needsMember = false;
+    }
+  };
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -1170,7 +1293,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         cursor += 1;
         while (/[A-Za-z]/.test(src[cursor] ?? "")) cursor += 1;
         i = cursor - 1;
-        markForHeaderNonLhs();
+        markForHeaderNeedsMember();
         canStartRegex = false;
         lastToken = "regex";
         lastTokenType = "literal";
@@ -1185,7 +1308,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         if (src[i] === ch) break;
       }
       if (i >= src.length) return -1;
-      markForHeaderNonLhs();
+      markForHeaderNeedsMember();
       canStartRegex = false;
       lastToken = "string";
       lastTokenType = "literal";
@@ -1205,7 +1328,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         if (src[i] === "`") break;
       }
       if (i >= src.length) return -1;
-      markForHeaderNonLhs();
+      markForHeaderNeedsMember();
       canStartRegex = false;
       lastToken = "string";
       lastTokenType = "literal";
@@ -1218,6 +1341,7 @@ function scanJsxExpressionEnd(src, openBrace) {
     if (word) {
       i += word.length - 1;
       if (lastTokenType === "dot" || lastTokenType === "optional-chain") {
+        if (lastTokenType === "dot") clearForHeaderNeedsMember();
         canStartRegex = false;
         lastToken = "member";
         lastTokenType = "member";
@@ -1253,6 +1377,7 @@ function scanJsxExpressionEnd(src, openBrace) {
           !topControl.sawSemi &&
           !topControl.sawOf &&
           !topControl.sawNonLhs &&
+          !topControl.needsMember &&
           validForOfLhsEnd;
         if (isForOf) topControl.sawOf = true;
         forAwaitPending = word === "await" && lastTokenType === "keyword" && lastToken === "for";
@@ -1262,8 +1387,11 @@ function scanJsxExpressionEnd(src, openBrace) {
         const isLiteralKw = word === "true" || word === "false" || word === "null";
         const isOpKw = /^(?:return|throw|case|delete|void|typeof|instanceof|in|else|do|new|await|yield)$/.test(word) && !(prevWasDecl && (word === "await" || word === "yield"));
         const isOtherKw = /^(?:function|class|if|while|for|with|switch|catch|try|finally|break|continue|debugger|export|import|default)$/.test(word);
+        const isExprReceiverKw = isReceiverKw || word === "new" || word === "function" || word === "class" || word === "import";
         if (atForHeaderLevel && !topControl.sawSemi && !topControl.sawOf && !isForOf) {
-          if ((isOpKw && word !== "new") || isOtherKw || isLiteralKw) {
+          if (isExprReceiverKw || isLiteralKw) {
+            topControl.needsMember = true;
+          } else if (isOpKw || isOtherKw) {
             topControl.sawNonLhs = true;
           }
         }
@@ -1279,10 +1407,10 @@ function scanJsxExpressionEnd(src, openBrace) {
       continue;
     }
     if (/\d/.test(ch)) {
-      let cursor = i + 1;
-      while (cursor < src.length && /[\w.$]/.test(src[cursor])) cursor += 1;
-      i = cursor - 1;
-      markForHeaderNonLhs();
+      numRe.lastIndex = i;
+      const num = numRe.exec(src)?.[0];
+      i += (num ? num.length : 1) - 1;
+      markForHeaderNeedsMember();
       canStartRegex = false;
       lastToken = "number";
       lastTokenType = "literal";
@@ -1345,7 +1473,7 @@ function scanJsxExpressionEnd(src, openBrace) {
         : forAwaitPending ? "for"
         : (lastTokenType === "keyword" && /^(?:if|while|for|with|switch|catch)$/.test(lastToken)) ? lastToken
         : "";
-      controlParens.push({ kind, depth, brackets: bracketDepth, sawSemi: false, sawOf: false, sawNonLhs: false });
+      controlParens.push({ kind, depth, brackets: bracketDepth, sawSemi: false, sawOf: false, sawNonLhs: false, needsMember: false, memberBracket: false });
       fnExprPhase = 0;
       forAwaitPending = false;
       canStartRegex = true;
@@ -1366,6 +1494,23 @@ function scanJsxExpressionEnd(src, openBrace) {
       fnExprPhase = 0;
       forAwaitPending = false;
     } else if (ch === "[") {
+      const topControl = controlParens.at(-1);
+      if (
+        topControl?.kind === "for" &&
+        depth === topControl.depth &&
+        bracketDepth === topControl.brackets &&
+        !topControl.sawSemi &&
+        !topControl.sawOf
+      ) {
+        topControl.memberBracket =
+          lastTokenType === "literal" ||
+          lastTokenType === "receiver-kw" ||
+          lastTokenType === "ident" ||
+          lastTokenType === "member" ||
+          lastTokenType === "close-paren" ||
+          lastTokenType === "close-bracket" ||
+          lastTokenType === "close-brace";
+      }
       bracketDepth += 1;
       canStartRegex = true;
       lastToken = "[";
@@ -1374,6 +1519,18 @@ function scanJsxExpressionEnd(src, openBrace) {
       forAwaitPending = false;
     } else if (ch === "]") {
       if (bracketDepth > 0) bracketDepth -= 1;
+      const topControl = controlParens.at(-1);
+      if (
+        topControl?.kind === "for" &&
+        depth === topControl.depth &&
+        bracketDepth === topControl.brackets &&
+        !topControl.sawSemi &&
+        !topControl.sawOf &&
+        topControl.memberBracket
+      ) {
+        topControl.needsMember = false;
+        topControl.memberBracket = false;
+      }
       canStartRegex = false;
       lastToken = "]";
       lastTokenType = "close-bracket";
@@ -1395,6 +1552,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       forAwaitPending = false;
     } else if (ch === "?" && next === "." && !/\d/.test(src[i + 2] ?? "")) {
       i += 1;
+      markForHeaderNonLhs();
       canStartRegex = false;
       lastToken = ".";
       lastTokenType = "optional-chain";
@@ -1438,7 +1596,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       const topControl = controlParens.at(-1);
       if (topControl?.kind === "for" && depth === topControl.depth && bracketDepth === topControl.brackets) {
         if (ch === ";") topControl.sawSemi = true;
-        else topControl.sawNonLhs = true;
+        else if (!(ch === "*" && fnExprPhase === 1)) topControl.sawNonLhs = true;
       }
       if (!(ch === "*" && fnExprPhase === 1)) fnExprPhase = 0;
       forAwaitPending = false;
@@ -2524,6 +2682,7 @@ function tokenTypeBefore(src, targetIndex) {
   let forAwaitPending = false;
   const controlParens = [];
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
   const markForHeaderNonLhs = () => {
     const topControl = controlParens.at(-1);
     if (
@@ -2536,6 +2695,30 @@ function tokenTypeBefore(src, targetIndex) {
       topControl.sawNonLhs = true;
     }
   };
+  const markForHeaderNeedsMember = () => {
+    const topControl = controlParens.at(-1);
+    if (
+      topControl?.kind === "for" &&
+      depth === topControl.depth &&
+      bracketDepth === topControl.brackets &&
+      !topControl.sawSemi &&
+      !topControl.sawOf
+    ) {
+      topControl.needsMember = true;
+    }
+  };
+  const clearForHeaderNeedsMember = () => {
+    const topControl = controlParens.at(-1);
+    if (
+      topControl?.kind === "for" &&
+      depth === topControl.depth &&
+      bracketDepth === topControl.brackets &&
+      !topControl.sawSemi &&
+      !topControl.sawOf
+    ) {
+      topControl.needsMember = false;
+    }
+  };
   for (let i = 0; i < targetIndex; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -2544,7 +2727,7 @@ function tokenTypeBefore(src, targetIndex) {
       for (i += 1; i < targetIndex; i += 1) {
         if (src[i] === ch) break;
       }
-      markForHeaderNonLhs();
+      markForHeaderNeedsMember();
       lastToken = "string";
       lastTokenType = "literal";
       forAwaitPending = false;
@@ -2555,6 +2738,7 @@ function tokenTypeBefore(src, targetIndex) {
     if (word) {
       i += word.length - 1;
       if (lastTokenType === "dot" || lastTokenType === "optional-chain") {
+        if (lastTokenType === "dot") clearForHeaderNeedsMember();
         lastToken = "member";
         lastTokenType = "member";
         forAwaitPending = false;
@@ -2576,6 +2760,7 @@ function tokenTypeBefore(src, targetIndex) {
           !topControl.sawSemi &&
           !topControl.sawOf &&
           !topControl.sawNonLhs &&
+          !topControl.needsMember &&
           validForOfLhsEnd;
         if (isForOf) topControl.sawOf = true;
         forAwaitPending = word === "await" && lastTokenType === "keyword" && lastToken === "for";
@@ -2585,8 +2770,11 @@ function tokenTypeBefore(src, targetIndex) {
         const isLiteralKw = word === "true" || word === "false" || word === "null";
         const isOpKw = /^(?:return|throw|case|delete|void|typeof|instanceof|in|else|do|new|await|yield)$/.test(word) && !(prevWasDecl && (word === "await" || word === "yield"));
         const isOtherKw = /^(?:function|class|if|while|for|with|switch|catch|try|finally|break|continue|debugger|export|import|default)$/.test(word);
+        const isExprReceiverKw = isReceiverKw || word === "new" || word === "function" || word === "class" || word === "import";
         if (atForHeaderLevel && !topControl.sawSemi && !topControl.sawOf && !isForOf) {
-          if ((isOpKw && word !== "new") || isOtherKw || isLiteralKw) {
+          if (isExprReceiverKw || isLiteralKw) {
+            topControl.needsMember = true;
+          } else if (isOpKw || isOtherKw) {
             topControl.sawNonLhs = true;
           }
         }
@@ -2601,10 +2789,10 @@ function tokenTypeBefore(src, targetIndex) {
       continue;
     }
     if (/\d/.test(ch)) {
-      let cursor = i + 1;
-      while (cursor < targetIndex && /[\w.$]/.test(src[cursor])) cursor += 1;
-      i = cursor - 1;
-      markForHeaderNonLhs();
+      numRe.lastIndex = i;
+      const num = numRe.exec(src)?.[0];
+      i += (num ? Math.min(num.length, targetIndex - i) : 1) - 1;
+      markForHeaderNeedsMember();
       lastToken = "number";
       lastTokenType = "literal";
       forAwaitPending = false;
@@ -2636,6 +2824,7 @@ function tokenTypeBefore(src, targetIndex) {
     }
     if (ch === "?" && next === "." && !/\d/.test(src[i + 2] ?? "")) {
       i += 1;
+      markForHeaderNonLhs();
       lastToken = "?.";
       lastTokenType = "optional-chain";
       forAwaitPending = false;
@@ -2655,7 +2844,7 @@ function tokenTypeBefore(src, targetIndex) {
       const kind = forAwaitPending ? "for"
         : (lastTokenType === "keyword" && /^(?:if|while|for|with|switch|catch)$/.test(lastToken)) ? lastToken
         : "";
-      controlParens.push({ kind, depth, brackets: bracketDepth, sawSemi: false, sawOf: false, sawNonLhs: false });
+      controlParens.push({ kind, depth, brackets: bracketDepth, sawSemi: false, sawOf: false, sawNonLhs: false, needsMember: false, memberBracket: false });
       lastToken = "(";
       lastTokenType = "open-paren";
       forAwaitPending = false;
@@ -2665,12 +2854,41 @@ function tokenTypeBefore(src, targetIndex) {
       lastTokenType = parenKind !== "" ? "control-end" : "close-paren";
       forAwaitPending = false;
     } else if (ch === "[") {
+      const topControl = controlParens.at(-1);
+      if (
+        topControl?.kind === "for" &&
+        depth === topControl.depth &&
+        bracketDepth === topControl.brackets &&
+        !topControl.sawSemi &&
+        !topControl.sawOf
+      ) {
+        topControl.memberBracket =
+          lastTokenType === "literal" ||
+          lastTokenType === "receiver-kw" ||
+          lastTokenType === "ident" ||
+          lastTokenType === "member" ||
+          lastTokenType === "close-paren" ||
+          lastTokenType === "close-bracket" ||
+          lastTokenType === "close-brace";
+      }
       bracketDepth += 1;
       lastToken = "[";
       lastTokenType = "open-bracket";
       forAwaitPending = false;
     } else if (ch === "]") {
       if (bracketDepth > 0) bracketDepth -= 1;
+      const topControl = controlParens.at(-1);
+      if (
+        topControl?.kind === "for" &&
+        depth === topControl.depth &&
+        bracketDepth === topControl.brackets &&
+        !topControl.sawSemi &&
+        !topControl.sawOf &&
+        topControl.memberBracket
+      ) {
+        topControl.needsMember = false;
+        topControl.memberBracket = false;
+      }
       lastToken = "]";
       lastTokenType = "close-bracket";
       forAwaitPending = false;
@@ -2682,7 +2900,7 @@ function tokenTypeBefore(src, targetIndex) {
       const topControl = controlParens.at(-1);
       if (topControl?.kind === "for" && depth === topControl.depth && bracketDepth === topControl.brackets) {
         if (ch === ";") topControl.sawSemi = true;
-        else topControl.sawNonLhs = true;
+        else if (!(ch === "*" && lastTokenType === "keyword" && lastToken === "function")) topControl.sawNonLhs = true;
       }
       lastToken = ch;
       lastTokenType = "op";
@@ -3238,7 +3456,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             timerCall[1],
             isUnshadowedScheduler,
             open + 1 + (handleMatch?.index ?? -1),
-            cbFn ? { start: cbFn.body, end: cbFn.end } : null
+            cbFn ? { start: cbFn.body, end: cbFn.end } : null,
+            literalSource,
+            !selectedScript.classic,
+            selectedScript.segments
           );
           if (!cancelled) {
             // A return/throw in the callback (at any brace depth, outside nested functions)
@@ -4274,10 +4495,118 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           }
           return null;
         };
+        const isDeclKwStart = kwPos => {
+          if (/\.\s*$/.test(executable.slice(0, kwPos))) return false;
+          const rawBeforeKw = executable.slice(0, kwPos);
+          const beforeKw = rawBeforeKw.trimEnd();
+          if (beforeKw === "" || beforeKw.endsWith(";")) return true;
+          if (beforeKw.endsWith("{")) return isOpenBlockBrace(beforeKw.length - 1);
+          if (beforeKw.endsWith("}")) {
+            return isStatementBlockBrace(openerOf(beforeKw.length - 1)) || /[\r\n\u2028\u2029]/.test(rawBeforeKw.slice(beforeKw.length));
+          }
+          if (/(?<![\p{ID_Continue}$.])(?:export|else|do)$/u.test(beforeKw) && !/\.\s*$/.test(beforeKw.replace(/(?:export|else|do)$/, ""))) {
+            return true;
+          }
+          if (beforeKw.endsWith(":")) {
+            const sw = checkSwitchClauseColon(beforeKw.length - 1);
+            if (sw !== "not-switch") return sw === "valid";
+            const lm = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*:$/.exec(beforeKw);
+            return lm !== null && lm[1] !== "default";
+          }
+          if (beforeKw.endsWith(")")) {
+            const op = openerOf(beforeKw.length - 1);
+            if (op >= 0 && /(?<![\p{ID_Continue}$.])(?:if|for(?:\s+await)?|while|with)$/u.test(executable.slice(0, op).trimEnd())) {
+              return true;
+            }
+          }
+          if (/[\r\n\u2028\u2029]/.test(rawBeforeKw.slice(beforeKw.length))) {
+            return !/(?:(?<!\+)\+|(?<!-)-|[([,?=+\-*/%&|^!~<>:.]|(?<![\p{ID_Continue}$.])(?:typeof|void|delete|in|instanceof|new|await|yield))$/u.test(beforeKw);
+          }
+          return false;
+        };
+        const endsWithUninitializedDecl = pref => {
+          const tailIdMatch = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*$/u.exec(pref);
+          if (!tailIdMatch) return false;
+          const tailId = tailIdMatch[0];
+          if (/^(?:var|const|return|throw|else|do|in|instanceof|typeof|void|delete|new|function|class|if|for|while|with|switch|try|catch|finally|import|export|default|case|this|super|true|false|null|break|continue|debugger)$/.test(tailId)) {
+            return false;
+          }
+          const idStart = tailIdMatch.index;
+          if (idStart === 0 || /[\p{ID_Continue}$]/u.test(pref[idStart - 1])) return false;
+          const beforeId = pref.slice(0, idStart).trimEnd();
+          if (beforeId.endsWith(".")) return false;
+          const directKw = /(?<![\p{ID_Continue}$.])(var|let)$/u.exec(beforeId);
+          if (directKw) {
+            if (directKw[1] === "let" && tailId === "let") return false;
+            return isDeclKwStart(directKw.index);
+          }
+          if (!beforeId.endsWith(",")) return false;
+          const commaIdx = beforeId.length - 1;
+          let p = 0, br = 0, bc = 0;
+          let regionStart = 0;
+          for (let k = commaIdx - 1; k >= 0; k--) {
+            const ch = pref[k];
+            if (ch === ")") p++;
+            else if (ch === "(") { if (p === 0) { regionStart = k + 1; break; } p--; }
+            else if (ch === "]") br++;
+            else if (ch === "[") { if (br === 0) { regionStart = k + 1; break; } br--; }
+            else if (ch === "}") bc++;
+            else if (ch === "{") { if (bc === 0) { regionStart = k + 1; break; } bc--; }
+            else if (ch === ";" && p === 0 && br === 0 && bc === 0) { regionStart = k + 1; break; }
+          }
+          let candidateKw = null;
+          p = 0; br = 0; bc = 0;
+          for (let k = regionStart; k < commaIdx; k++) {
+            const ch = pref[k];
+            if (ch === "(") { p++; continue; }
+            if (ch === ")") { if (p > 0) p--; continue; }
+            if (ch === "[") { br++; continue; }
+            if (ch === "]") { if (br > 0) br--; continue; }
+            if (ch === "{") { bc++; continue; }
+            if (ch === "}") { if (bc > 0) bc--; continue; }
+            if (p !== 0 || br !== 0 || bc !== 0) continue;
+            if ((ch === "v" || ch === "l") && !/[\p{ID_Continue}$.]/u.test(pref[k - 1] ?? "")) {
+              const kwM = /^(var|let)(?![\p{ID_Continue}$])/u.exec(pref.slice(k));
+              if (kwM && isDeclKwStart(k)) {
+                candidateKw = { kind: kwM[1], start: k, after: k + kwM[0].length };
+                k += kwM[0].length - 1;
+              }
+            }
+          }
+          if (!candidateKw) return false;
+          if (candidateKw.kind === "let" && tailId === "let") return false;
+          p = 0; br = 0; bc = 0;
+          let sawDeclToken = false;
+          for (let k = candidateKw.after; k < commaIdx; k++) {
+            const ch = pref[k];
+            if (ch === "(") { p++; sawDeclToken = true; }
+            else if (ch === ")") { if (p === 0) return false; p--; }
+            else if (ch === "[") { br++; sawDeclToken = true; }
+            else if (ch === "]") { if (br === 0) return false; br--; }
+            else if (ch === "{") { bc++; sawDeclToken = true; }
+            else if (ch === "}") { if (bc === 0) return false; bc--; }
+            else if (p === 0 && br === 0 && bc === 0) {
+              if (ch === ";") return false;
+              if ((ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029") && sawDeclToken) {
+                const beforeNl = pref.slice(candidateKw.after, k).trimEnd();
+                const afterNl = pref.slice(k + 1, commaIdx + 1);
+                const endsWithCont =
+                  /(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.,]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await))$/u.test(beforeNl);
+                const nextCont = /^\s*(?:[([`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(afterNl);
+                if (!endsWithCont && !nextCont) return false;
+              } else if (!/\s/.test(ch)) {
+                sawDeclToken = true;
+              }
+            }
+          }
+          return p === 0 && br === 0 && bc === 0 && sawDeclToken;
+        };
         const isStatementStart = (pos, requireBlockBrace = false, stmtEnd = -1) => {
-          const prefix = executable.slice(0, pos).trimEnd();
+          const rawBefore = executable.slice(0, pos);
+          const prefix = rawBefore.trimEnd();
           if (prefix === "" || prefix.endsWith(";")) return true;
           if (prefix.endsWith("{")) return !requireBlockBrace || isOpenBlockBrace(prefix.length - 1);
+          const hasLineBreakAfterPrefix = /[\r\n\u2028\u2029]/.test(rawBefore.slice(prefix.length));
           const elseMatch = /(?<![\w$.])else$/.exec(prefix);
           if (elseMatch && !/\.\s*$/.test(executable.slice(0, elseMatch.index))) {
             const matchedIf = findMatchingIfForElse(elseMatch.index);
@@ -4336,6 +4665,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             return true;
           }
           if (prefix.endsWith("}")) return isStatementBlockBrace(openerOf(prefix.length - 1));
+          if (hasLineBreakAfterPrefix && endsWithUninitializedDecl(prefix)) return true;
           return false;
         };
         if (!isStatementStart(groupStart, false, bodyEnd)) return false;
@@ -4640,27 +4970,79 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         stmtStart = k + 1;
       }
     }
-    const prefix = executable.slice(stmtStart, pos);
-    let cursor = 0;
-    while (cursor < prefix.length) {
-      const headMatch = /^\s*(if|while|for)\s*\(/.exec(prefix.slice(cursor));
-      if (!headMatch) break;
-      const openIdx = cursor + headMatch[0].length - 1;
-      let d = 1;
-      let closeIdx = -1;
-      for (let k = openIdx + 1; k < prefix.length; k++) {
-        if (prefix[k] === "(") d++;
-        else if (prefix[k] === ")" && --d === 0) { closeIdx = k; break; }
+    let cur = stmtStart;
+    while (cur < pos) {
+      while (cur < pos && /\s/.test(executable[cur])) cur++;
+      if (cur >= pos) break;
+      const tail = executable.slice(cur);
+      const labelMatch = /^((?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*)\s*:(?!:)/u.exec(tail);
+      if (labelMatch && labelMatch[1] !== "default" && labelMatch[1] !== "case") {
+        cur += labelMatch[0].length;
+        continue;
       }
-      if (closeIdx < 0) break;
-      const head = prefix.slice(openIdx + 1, closeIdx);
-      if ((headMatch[1] === "if" || headMatch[1] === "while") && isStaticallyFalsyCondition(head)) return true;
-      if (headMatch[1] === "for") {
-        const parts = splitForHeaderParts(head);
-        if (parts.length === 3 && isStaticallyFalsyCondition(parts[1])) return true;
+      const elseLead = /^else(?![\p{ID_Continue}$])/u.exec(tail);
+      if (elseLead) {
+        cur += elseLead[0].length;
+        continue;
       }
-      cursor = closeIdx + 1;
+      const doLead = /^do(?![\p{ID_Continue}$])/u.exec(tail);
+      if (doLead) {
+        const doEnd = findStatementEnd(executable, cur);
+        if (doEnd <= pos && doEnd > cur) {
+          cur = doEnd;
+          continue;
+        }
+        const doBodyEnd = findStatementEnd(executable, cur + 2);
+        if (pos < doBodyEnd) {
+          cur += 2;
+          continue;
+        }
+        break;
+      }
+      const headMatch = /^(if|while|for(?:\s+await)?|with)(?![\p{ID_Continue}$])\s*\(/u.exec(tail);
+      if (headMatch) {
+        const openIdx = cur + headMatch[0].length - 1;
+        const closeIdx = findMatchingClose(executable, openIdx, "(", ")");
+        if (closeIdx < 0 || closeIdx >= pos) break;
+        const kw = headMatch[1];
+        const head = executable.slice(openIdx + 1, closeIdx);
+        const bodyEnd = findStatementEnd(executable, closeIdx + 1);
+        if (pos < bodyEnd) {
+          if ((kw === "if" || kw === "while") && isStaticallyFalsyCondition(head)) return true;
+          if (kw === "for") {
+            const parts = splitForHeaderParts(head);
+            if (parts.length === 3 && isStaticallyFalsyCondition(parts[1])) return true;
+          }
+          cur = closeIdx + 1;
+          continue;
+        }
+        if (kw === "if") {
+          const elseMatch = /^\s*else(?![\p{ID_Continue}$])/u.exec(executable.slice(bodyEnd));
+          if (elseMatch) {
+            const afterElse = bodyEnd + elseMatch[0].length;
+            if (pos < afterElse) break;
+            const elseEnd = findStatementEnd(executable, afterElse);
+            if (pos < elseEnd) {
+              cur = afterElse;
+              continue;
+            }
+            cur = elseEnd;
+            continue;
+          }
+        }
+        if (bodyEnd <= cur) break;
+        cur = bodyEnd;
+        continue;
+      }
+      const nextEnd = findStatementEnd(executable, cur);
+      if (nextEnd <= pos && nextEnd > cur) {
+        cur = nextEnd;
+        continue;
+      }
+      break;
     }
+    const prefix = executable.slice(cur, pos);
+    let cursor = 0;
     let inFalsyAnd = false;
     for (let k = cursor, p = 0, br = 0, bc = 0; k < prefix.length; k++) {
       const ch = prefix[k];
@@ -4691,7 +5073,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (
             segBefore !== "" &&
             !/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|\b(?:in|instanceof|typeof|void|delete|new|await|yield))$/.test(segBefore) &&
-            !/^\s*(?:[()[\]`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(stmtStart + k + 1))
+            !/^\s*(?:[()[\]`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(cur + k + 1))
           ) {
             inFalsyAnd = false;
             cursor = k + 1;
@@ -4885,7 +5267,17 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (!restSafe) return -1;
       const handleMatch = /([A-Za-z_$][\w$]*)(?:\s*\))*\s*=\s*(?:\(\s*)*$/.exec(before.slice(0, timerMatch.index));
       const callbackRange = callbackFn ? { start: callbackFn.body, end: callbackFn.end } : null;
-      const cancelled = cancelsSchedulerHandle(executable, handleMatch?.[1], timerMatch[2], isUnshadowedGlobalBinding, handleMatch?.index ?? -1, callbackRange);
+      const cancelled = cancelsSchedulerHandle(
+        executable,
+        handleMatch?.[1],
+        timerMatch[2],
+        isUnshadowedGlobalBinding,
+        handleMatch?.index ?? -1,
+        callbackRange,
+        literalSource,
+        !selectedScript.classic,
+        selectedScript.segments
+      );
       return cancelled ? -1 : timerMatch.index;
     };
     // DOMContentLoaded only reaches a listener registered before dispatch: every enclosing
@@ -5241,9 +5633,31 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const addCapture = extractCaptureOption(addArgs[2]?.text);
       const hasSyntheticDispatch = () => {
         if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
-        for (const m of literalSource.matchAll(/\[\s*('(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*"|\x60[ \n]*\x60)\s*\]/g)) {
-          if (executable[m.index] !== "[") continue;
-          const prevType = tokenTypeBefore(executable, m.index);
+        for (let openIdx = executable.indexOf("["); openIdx >= 0; openIdx = executable.indexOf("[", openIdx + 1)) {
+          const closeIdx = findMatchingClose(executable, openIdx, "[", "]");
+          if (closeIdx < 0) continue;
+          let lo = openIdx + 1;
+          let hi = closeIdx;
+          while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+          while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+          while (hi - lo >= 2 && executable[lo] === "(" && executable[hi - 1] === ")") {
+            let d = 0;
+            let wrapsAll = true;
+            for (let k = lo; k < hi - 1; k++) {
+              if (executable[k] === "(") d++;
+              else if (executable[k] === ")" && --d === 0) { wrapsAll = false; break; }
+            }
+            if (!wrapsAll || d !== 1) break;
+            lo++;
+            hi--;
+            while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+            while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+          }
+          const keyLit = literalSource.slice(lo, hi);
+          if (!/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*"|\x60[ \n]*\x60)$/.test(keyLit)) continue;
+          const rawLiteral = rawSource.slice(lo, hi);
+          if (decodeStaticStringKey(rawLiteral) !== "dispatchEvent") continue;
+          const prevType = tokenTypeBefore(executable, openIdx);
           const isPropertyAccess =
             prevType === "ident" ||
             prevType === "member" ||
@@ -5252,11 +5666,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             prevType === "close-paren" ||
             prevType === "close-bracket" ||
             prevType === "literal" ||
-            /^\s*:/.test(executable.slice(m.index + m[0].length));
-          if (!isPropertyAccess) continue;
-          const keyOffset = m[0].search(/['"`]/);
-          const rawLiteral = rawSource.slice(m.index + keyOffset, m.index + keyOffset + m[1].length);
-          if (decodeStaticStringKey(rawLiteral) === "dispatchEvent") return true;
+            /^\s*:/.test(executable.slice(closeIdx + 1));
+          if (isPropertyAccess) return true;
         }
         return false;
       };
