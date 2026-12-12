@@ -4296,7 +4296,7 @@ test("handles let[id] member reads, untracked-condition timer ternaries, private
 	// 1. Line 352: `let [` is a binding pattern only in declaration positions, not for member reads like `let[id]`.
 	assert.equal(run(`var let = {}; const id = setTimeout(() => { ${lifeBody} }, 0); { const v = let[id]; clearTimeout(id); }`), 1);
 	assert.equal(run(`var let = {}; const id = setTimeout(() => { ${lifeBody} }, 0); { function use(x) {} use(let[id]); clearTimeout(id); }`), 1);
-	assert.equal(run(`var let = {}; const id = setTimeout(() => { ${lifeBody} }, 0); for (var i = 0; let[id]; i++) { clearTimeout(id); }`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); var let = { [id]: true }; for (var i = 0; let[id] && i < 1; i++) { clearTimeout(id); }`), 1);
 	assert.equal(run(`var let = {}; const id = setTimeout(() => { ${lifeBody} }, 0); { const o = { k: let[id] }; clearTimeout(id); }`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const [id] = [0]; clearTimeout(id); }`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { let [id] = [0]; clearTimeout(id); }`), 0);
@@ -4304,12 +4304,12 @@ test("handles let[id] member reads, untracked-condition timer ternaries, private
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); switch (0) { case 0: let [id] = [0]; clearTimeout(id); }`), 0);
 
 	// 2. Line 952: Ternary arms are inspected even when the condition is untracked while unrelated arms stay unaliased.
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? id : other; clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? other : id; clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = !cond ? other : id; clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (cond ? id : other); clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const other2 = setTimeout(() => {}, 0); const alias = cond ? other : other2; clearTimeout(alias);`), 0);
-	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = () => cond ? id : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? id : other; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = false; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? other : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = !cond ? other : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = (cond ? id : other); clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const other2 = setTimeout(() => {}, 0); const alias = cond ? other : other2; clearTimeout(alias);`), 0);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = () => cond ? id : other; clearTimeout(alias);`), 0);
 
 	// 3. Line 1599: Private member access `.#slot` keeps `this.#slot` eligible as a for...of assignment target while preserving binary division.
 	const htmlPrivForOf = "<main><p>Private member for-of test</p></main>";
@@ -4345,4 +4345,65 @@ test("handles let[id] member reads, untracked-condition timer ternaries, private
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const key = 'dispatch' + 'Event'; const fn = window[key]; fn.call(window, new Event('load'));`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach);`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['scrollTo'](0, 0);`), 0);
+});
+
+test("handles multiline declaration continuations, bare return ASI boundaries, conditional arrow arms, no-op logger writes, insertAdjacentElement positions, and hoisted callable execution order", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 293: Multiline continued initializers keep scanning subsequent declarators like their single-line form.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const a = 1 + 2, id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const a = 1\n  + 2, id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const a = 1 +\n  2, id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const o = { x: 1 }; const a = o\n  .x, id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { let a\n  = 1, id = 0; clearTimeout(id); }`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); { const a = 1\nclearTimeout(id); }`), 1);
+
+	// 2. Line 653: Bare `return` ends at a line break before continuation tokens, while same-line return operands continue.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return\n(document.removeEventListener('DOMContentLoaded', draw)); } run();`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return\n[document.removeEventListener('DOMContentLoaded', draw)]; } run();`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return\n+document.removeEventListener('DOMContentLoaded', draw); } run();`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return 1\n  + document.removeEventListener('DOMContentLoaded', draw); } run();`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return fn\n  (document.removeEventListener('DOMContentLoaded', draw)); } run();`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function run() { if (false) return (document.removeEventListener('DOMContentLoaded', draw)); } run();`), 0);
+
+	// 3. Line 1005: Distinguish top-level arrow initializers from arrows inside conditional arms.
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? id : () => other; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = false; const id = setTimeout(() => { ${lifeBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? () => other : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = false; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = cond ? x => x : id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = () => cond ? id : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = x => cond ? id : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = async () => cond ? id : other; clearTimeout(alias);`), 0);
+	assert.equal(run(`const cond = true; const id = setTimeout(() => { ${litBody} }, 0); const other = setTimeout(() => {}, 0); const alias = cond ? () => id : other; clearTimeout(alias);`), 0);
+
+	// 4. Line 3677: Known no-op logger `.write()` does not block direct card queries, while DOM writes and unresolved receivers do.
+	assert.equal(run(`const logger = { write() {} }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write: () => {} }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write: function () { return; }, writeln() {} }; logger.writeln('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const noop = () => {}; const logger = { write: noop }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`document.write('<div id="c1"></div>'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const doc = document; doc.write('<div id="c1"></div>'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = getLogger(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; logger.write = s => document.write(s); logger.write('<div id="c1"></div>'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; mutate(logger); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; logger.writeln('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 5. Line 3790: `insertAdjacentElement` exemption requires both a proven valid position and a fresh non-matching element.
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertAdjacentElement('afterbegin', note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertAdjacentElement('BEFOREEND', note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const pos = 'afterend'; const note = document.createElement('span'); document.body.insertAdjacentElement(pos, note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertAdjacentElement('invalid', note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertAdjacentElement(pos, note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertAdjacentElement(getPos(), note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 6. Line 6145: References inside callables follow execution order rather than hoisted declaration position.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); detach(); var alias = draw; function detach() { document.removeEventListener('DOMContentLoaded', alias); }`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); var alias = draw; detach(); function detach() { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); detach(); var alias = draw; detach(); function detach() { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function detach() { document.removeEventListener('DOMContentLoaded', alias); } var alias = draw; detach();`), 1);
 });
