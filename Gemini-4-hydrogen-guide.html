@@ -1179,6 +1179,7 @@ step = client.interactions.create(
     <script>
       const DIAGRAMS = {
         d0: `flowchart TB
+    accTitle: Gemini 4 ファミリーにおける Hydrogen の役割分担
     A["Gemini 4 ファミリー"] --> B["Carbon: 最難関の推論"]
     A --> N["Neon: 深い推論を低コストで"]
     A --> D["Hydrogen: 高速実行 日常のコーディングとエージェント"]
@@ -1187,6 +1188,8 @@ step = client.interactions.create(
     E --> F["実装 テスト実行 検証 並列サブエージェント"]
     D --> F`,
         d1: `flowchart TD
+    accTitle: Gemini 4 ファミリーのモデル選定フロー
+    accDescr: 画像生成・音声生成・Live API・明示的キャッシュが必須なら別モデルを選び、不要なら深い推論が主目的かで分岐する。最難関の長期案件は Carbon、それ以外の深い推論は Neon、日常の実行系は Hydrogen を選び、Hydrogen の high で品質不足なら xhigh を試してなお不足なら Neon か Carbon に計画を任せる。
     S["タスク開始"] --> Q4{"画像生成 音声生成 Live API 明示的キャッシュが必須か"}
     Q4 -- "はい" --> OT["必要な機能を持つ別モデル"]
     Q4 -- "いいえ" --> Q1{"設計判断や難解なバグなど 深い推論が主目的か"}
@@ -1198,6 +1201,8 @@ step = client.interactions.create(
     Q5 -- "はい" --> XH["xhigh を試す 不足なら Neon か Carbon に計画を任せる"]
     Q5 -- "いいえ" --> OK["medium か high で運用"]`,
         d2: `flowchart TD
+    accTitle: thinking_level の評価と選定手順
+    accDescr: 実トラフィックから評価セットを用意し max_output_tokens を十分大きくして low・medium・high・xhigh の4条件で品質・時間・出力トークン・再試行率を記録する。low から順に基準を満たす最小レベルを採用し、xhigh でも満たさない場合は Neon か Carbon に計画を委譲する。
     A["実トラフィックから評価セットを用意"] --> B["max_output_tokens を十分大きく"]
     B --> C["low medium high xhigh の4条件で実行"]
     C --> D["品質 時間 出力トークン 再試行率を記録"]
@@ -1211,6 +1216,8 @@ step = client.interactions.create(
     X -- "はい" --> XH["xhigh を採用"]
     X -- "いいえ" --> P["Neon か Carbon に計画を委譲"]`,
         d3: `flowchart TD
+    accTitle: Gemini 3.8 Flash から Hydrogen への移行フロー
+    accDescr: SDK更新、モデルID変更、非対応パラメータ削除、thinking_level 置換、max_output_tokens 引き上げ、prefillと生テキストJSONツール呼び出しの排除、thought signature の保持を順に行い、評価セットで 3.8 Flash と比較する。品質と総コストが基準を満たせば段階的にトラフィックを切替え、満たさなければ level や指示文を調整して再評価する。
     A["移行開始"] --> B["SDKを最新版へ更新"]
     B --> C["model を gemini-4-hydrogen に変更"]
     C --> D["サンプリング ペナルティ candidate_count を削除"]
@@ -1224,6 +1231,8 @@ step = client.interactions.create(
     J -- "いいえ" --> L["level や指示文を調整"]
     L --> I`,
         d4: `flowchart TD
+    accTitle: 出力トークン上限と Long Decode 継続方式の判断フロー
+    accDescr: 思考と回答の合計が 65,536 トークン以内なら通常リクエストとし、超える場合は数分の待ち時間を許容できなければタスクを分割する。許容できる場合は Interactions のバックグラウンド・フォアグラウンドまたは GenerateContent の継続方式を選び、completed なら出力を採用、有効な continuation_token と残り出力枠がある requires_continuation や incomplete は部分出力を保持して継続、それ以外の incomplete や失敗は部分出力を保持し未完了として報告する。
     A["思考と回答の合計トークンを見積る"] --> B{"65,536 以内か"}
     B -- "はい" --> C["通常リクエスト"]
     B -- "いいえ" --> D{"数分の待ち時間を許容できるか"}
@@ -1240,6 +1249,8 @@ step = client.interactions.create(
     I -- "incomplete で有効な continuation_token と<br/>残り出力枠あり" --> CONT
     I -- "上記以外の incomplete や失敗<br/>トークンなし・残り出力枠なし 等" --> INC["部分出力を保持し未完了として報告"]`,
         d5: `flowchart TD
+    accTitle: Neon・Carbon 計画役と Hydrogen 実行・検証役の協調フロー
+    accDescr: ユーザーの依頼を計画役の Neon または Carbon が仕様・対象ファイル・検証コマンド・期待結果・再計画条件に分解し、複数の Hydrogen ワーカーが並列に実装する。検証役の Hydrogen がテストと差分を確認し、再計画条件に該当すれば計画役へ戻し、該当しなければ統合後検証へ進む。合格すれば完了し、不合格なら Hydrogen で修正して統合後検証を繰り返す。
     U["ユーザーの依頼"] --> P["計画役 Neon または Carbon"]
     P --> SPEC["仕様 対象ファイル 検証コマンド 期待結果 再計画条件"]
     SPEC --> W1["ワーカー Hydrogen 実装A"]

@@ -1,6 +1,6 @@
 # Gemini 4 Neon 実践ガイド(中級〜上級者向け・ステップバイステップ・ベストプラクティス)
 
-> **調査時点**: 2026年11月29日 / **対象モデル**: Google `gemini-4-neon`(2026年11月18日発表)
+> **調査時点**: 2026年11月29日 / **価格比較更新**: 2026年12月12日(2026年11月30日の Carbon 導入価格終了・12月1日の標準価格移行を反映) / **対象モデル**: Google `gemini-4-neon`(2026年11月18日発表)
 > **対象読者**: Gemini API・Antigravity・エージェント開発の基礎を理解している中級〜上級の開発者・AIエンジニア
 > **このガイドの方針**: 事実は「確度ラベル」を付けて区別し、Googleの主張と第三者検証を混ぜません。
 
@@ -103,7 +103,7 @@ flowchart LR
 
 ### 1-1. ファミリー比較表
 
-**[公式]** Google の比較図と、**[第三者]** PyTorchKR による整理をまとめた表です。Google の比較図には Argon が載っていません(Argon は引き続きカタログにあります)。
+**[公式]** Google の比較図と、**[第三者]** PyTorchKR による整理(2026年11月29日調査時点)をまとめた表です。Carbon の料金行は、2026年11月30日の導入価格終了と12月1日の標準価格移行を反映して 2026年12月12日に更新しています。Google の比較図には Argon が載っていません(Argon は引き続きカタログにあります)。
 
 | 項目 | Carbon | **Neon** | Hydrogen |
 |---|---|---|---|
@@ -116,12 +116,12 @@ flowchart LR
 | 無料枠 | なし | なし | あり |
 | Gemini アプリ | Ultra | Pro / Ultra | 全ユーザー |
 
-### 1-2. 価格の落とし穴(Carbon 導入価格終了後の整理)
+### 1-2. 価格の落とし穴(Carbon 導入価格終了後の整理・2026年12月12日更新)
 
-- **[筆者注]** Carbon の導入価格($2 / $10)は2026年11月30日に終了しました。導入期間中は**トークン単価だけを見ると Carbon が Neon より安い**状態でしたが、現在は Carbon が定価の **$4 / $20** となっており、**Neon($3 / $15)は Carbon より25%安い**価格帯です。
-- **[第三者]** 2026年12月1日に Carbon が定価($4 / $20)へ戻ったことで、Neon は Carbon より25%安くなっています(PyTorchKR)。11月中のレビュー記事や試算を読む際は、導入価格($2 / $10)前提の数値と混同しないよう注意してください。
+- **[公式]** Google の Carbon 一般提供発表(2026年11月10日)で予告されていた導入価格($2 / $10)は、2026年11月30日に終了しました。導入期間中は**トークン単価だけを見ると Carbon が Neon より安い**状態でしたが、2026年12月1日以降は Carbon が標準価格の **$4 / $20** となっており、**Neon($3 / $15)は Carbon より25%安い**価格帯です(**[筆者注]**・2026年12月12日更新)。
+- **[第三者]** 2026年12月1日に Carbon が標準価格($4 / $20)へ移行したことで Neon がトークン単価で25%安くなる逆転(December flip)は、Nadir の価格比較記事(2026年12月12日確認)でも整理されており、導入期間中の11月記事(PyTorchKR、2026年11月調査時点)でも12月1日以降の25%差が予告されていました。11月中のレビュー記事や試算を読む際は、導入価格($2 / $10)前提の数値と混同しないよう注意してください。
 - **[開発者]** Simon Willison は、この価格体系を「Neon がさらに分かりにくくした」と評しています。「Neon の発表は Argon が存在しないかのように振る舞う」という指摘もあります。価格表は**日付付き**で社内に残すことを勧めます。
-- **[第三者]** PyTorchKR の試算では、導入価格($2 / $10)の期間中は Carbon `medium` のタスク単価(約 $3.29)が Neon `high`($3.74)より低くなっていました。
+- **[第三者]** PyTorchKR(2026年11月調査時点)の試算では、導入価格($2 / $10)の期間中は Carbon `medium` のタスク単価(約 $3.29)が Neon `high`($3.74)より低くなっていました。
 
 ### 1-3. モデル選定フロー
 
@@ -970,7 +970,7 @@ flowchart TD
 | 4 | swarm は独立した切り口と検証手段があるときだけ。最初は読み取り専用 | Flavio Copes の実運用レポート | [開発者] |
 | 5 | コード駆動の成果物は、レンダリング結果のスクリーンショットで反復する | Simon Willison の実例(AI Studio は SVG を描画しない) | [開発者] |
 | 6 | モデル比較は「同じハーネス」で揃えて読む | The New Stack、PyTorchKR(SWE-sweep の12.8% 対 39.0%) | [第三者] |
-| 7 | 価格表は日付を付けて管理する(Carbon の導入価格は2026年11月30日に終了) | Simon Willison、PyTorchKR | [開発者] [第三者] |
+| 7 | 価格表は日付を付けて管理する(Carbon の導入価格は2026年11月30日に終了) | Simon Willison、PyTorchKR、Nadir(2026年12月12日確認) | [開発者] [第三者] |
 | 8 | 計画はグラウンディング付きで、ただし検索課金に注意する | AIHubMix(Google の課金規則の要約) | [第三者] |
 | 9 | 内蔵スキル(`/grill-me`)で、計画前に確認質問をさせる | Peter Yang の使用レポート | [開発者] |
 | 10 | 公式のモデルカードと評価方法論文書を読み、測定条件を確認する | PyTorchKR による照合 | [第三者] |
@@ -984,6 +984,7 @@ flowchart TD
 | ソース | URL | 確認範囲 | 根拠となる主張 |
 |---|---|---|---|
 | Introducing Gemini 4 Neon(Koray Kavukcuoglu) | https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/ | ◎ | 位置づけ、価格、思考レベル、ベンチマーク、安全性の数値、提供経路 |
+| Gemini 4 Carbon is now available(Koray Kavukcuoglu、2026年11月10日) | https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-carbon-now-available/ | ○ | Carbon 導入価格($2 / $10、2026年11月30日まで)と12月1日以降の標準価格($4 / $20) |
 | Gemini 4 Neon in Google Antigravity | https://antigravity.google/blog/gemini-4-neon-in-google-antigravity/ | ◎ | Orchestrator(Neon 計画 + Hydrogen 実行)、提供プラン |
 | See what 5 builders are making with Gemini 4 Neon | https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-neon-builders/ | ○ | 開発者による活用例 |
 | Gemini 4 Neon モデルカード(PDF) | https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf | △ | 知識の基準時点、Frontier Safety の評価(PyTorchKR 経由) |
@@ -1011,6 +1012,7 @@ flowchart TD
 | ソース | URL | 確認範囲 | 根拠となる主張 |
 |---|---|---|---|
 | PyTorchKR「Google, Gemini 4 Neon 출시…」 | https://discuss.pytorch.kr/t/google-gemini-4-neon-aa-carbon-gemini-4/12590 | ◎ | 発表・評価方法論・モデルカード・AA の値を照合した検証、価格表、移行チェックリスト |
+| Nadir「Gemini 4 Neon: The December Flip」(2026年12月12日確認) | https://getnadir.com/blog/gemini-4-neon-pricing-vs-carbon-december-flip-thinking-level/ | ○ | 2026年11月30日の Carbon 導入価格終了と12月1日の標準価格($4 / $20)移行後の Neon($3 / $15)との価格比較 |
 | The New Stack「Gemini 4 Neon tripled its coding score…」 | https://thenewstack.io/?p=22844159 | ◎ | SWE-sweep のハーネス差(12.8% 対 39.0%)、Neon が計画して Hydrogen が構築 |
 | botmonster「Gemini 4 Neon almost beats Opus 5.5 at coding」 | https://botmonster.com/ai/gemini-4-neon-almost-beats-opus-5-5-at-coding/ | ◎ | Models Engineering Index、コスト比較、ハーネスの差(Reddit の意見) |
 | AIHubMix「Gemini 4 Neon migration…」(dev.to) | https://dev.to/aihubmix/gemini-4-neon-migration-default-high-thinking-400-errors-and-the-65k-cap-45gj | ◎ | 400エラー一覧、既定の変更、AA の思考レベル別実測、キャッシュ規則、ツール呼び出し規則 |

@@ -385,7 +385,13 @@
     <div class="layout">
       <div class="main">
         <div class="mobile-bar">
-          <button id="menuBtn" type="button" aria-label="目次を開く">目次</button
+          <button
+            id="menuBtn"
+            type="button"
+            aria-label="目次を開く"
+            aria-controls="sidebar"
+            aria-expanded="false"
+          >目次</button
           ><span>Gemini 4 Carbon ガイド</span>
         </div>
         <header class="hero">
@@ -3049,8 +3055,10 @@ def estimate_cost(usage, rates):
         window.addEventListener('resize', update);
         update();
         const body = document.body;
-        document.getElementById('menuBtn').addEventListener('click', function () {
+        const menuBtn = document.getElementById('menuBtn');
+        menuBtn.addEventListener('click', function () {
           const opened = body.classList.toggle('nav-open');
+          menuBtn.setAttribute('aria-expanded', String(opened));
           if (opened) {
             const target =
               links.find(function (a) {
@@ -3061,10 +3069,12 @@ def estimate_cost(usage, rates):
         });
         document.getElementById('overlay').addEventListener('click', function () {
           body.classList.remove('nav-open');
+          menuBtn.setAttribute('aria-expanded', 'false');
         });
         links.forEach(function (a) {
           a.addEventListener('click', function () {
             body.classList.remove('nav-open');
+            menuBtn.setAttribute('aria-expanded', 'false');
           });
         });
       })();
