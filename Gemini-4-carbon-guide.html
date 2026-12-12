@@ -2836,6 +2836,7 @@ def estimate_cost(usage, rates):
     <script>
       const DIAGRAMS = {
         d0: `flowchart TB
+    accTitle: Gemini 4 ファミリーと Carbon のリリース・価格改定タイムライン
     A["10月13日<br/>Argon 公開"] --> B["10月28日<br/>Carbon 発表<br/>Fairwind限定"]
     B --> C["11月10日<br/>Carbon 一般提供"]
     C --> D["11月12日<br/>Hydrogen 公開"]
@@ -2844,6 +2845,8 @@ def estimate_cost(usage, rates):
     F --> G["12月1日<br/>標準価格 $4 と $20<br/>Argon 非推奨を発表"]
     G --> H["12月15日<br/>Argon の呼び出しが<br/>Carbon へ自動ルーティング"]`,
         d1: `flowchart TD
+    accTitle: ベンチマーク数値の出典別読み取りと採用判断フロー
+    accDescr: ベンチマーク数値の出典に応じて扱いを分岐し、Google自身なら条件やガードレール有無と発表日を確認して上限値の目安とし、独立評価なら順位より得点差とコストを見て測定日と思考レベルを記録し、掲示板や解説記事は仮説として扱う。いずれの場合も自社タスクで再測定してから採用判断を行う。
     A["ベンチマーク数値を見る"] --> B{"出典は誰か"}
     B -- "Google自身" --> C["上限値の目安として扱う<br/>条件 ガードレール有無 発表日を確認"]
     B -- "独立評価" --> D["順位より得点差とコストを見る<br/>測定日と思考レベルを記録"]
@@ -2853,6 +2856,8 @@ def estimate_cost(usage, rates):
     E --> F
     F --> G["採用判断"]`,
         d2: `flowchart TD
+    accTitle: Gemini 4 ファミリーにおける Carbon・Neon・Hydrogen のモデル選定フロー
+    accDescr: 推論の深さが成果を左右する最難関タスクかを判定する。該当する場合は誤答のコストが高ければ検証工程を併用して Carbon を採用し、そうでなければ thinking_level を medium から Carbon を採用する。該当しない場合は日常的なコーディングや高頻度対話が中心なら Hydrogen を既定にし、それ以外は Neon を試して品質が足りなければ Carbon へ切り替え、足りれば Neon を維持する。
     S["タスクの特性を確認"] --> Q1{"推論の深さが成果を左右する最難関か<br/>長時間の自律作業 深い調査 複雑な根本原因分析"}
     Q1 -- "いいえ" --> Q2{"日常的なコーディングや<br/>高頻度の対話が中心か"}
     Q2 -- "はい" --> H["Hydrogen を既定にする<br/>難所だけ xhigh"]
@@ -2864,6 +2869,8 @@ def estimate_cost(usage, rates):
     Q4 -- "はい" --> C
     Q4 -- "いいえ" --> K["Neon を維持"]`,
         d3: `flowchart TD
+    accTitle: Carbon の thinking_level 選定フロー
+    accDescr: 新規タスクをまず medium で実行して品質を確認する。品質が十分なら単純で定型的な場合に low を評価し、そうでなければ medium を維持する。推論不足の兆候があれば high に上げて再評価し、品質要件とコスト・遅延の両方が許容内なら high を採用し、いずれかを満たさなければタスク分割や Neon xhigh など別モデルを検討する。
     S["新規タスク"] --> M["まず medium で実行"]
     M --> R{"品質は十分か"}
     R -- "はい" --> L{"単純で定型的か"}
@@ -2876,6 +2883,8 @@ def estimate_cost(usage, rates):
     R2 -- "はい" --> K2["high を採用 長い出力なら long decode 併用"]
     R2 -- "いいえ" --> D`,
         d4: `flowchart TD
+    accTitle: 出力トークン上限と long decode の実行方式判断フロー
+    accDescr: 必要な出力量が非ストリーミング 32,768 またはストリーミング 65,536 の1セグメント上限以内なら単一セグメントの通常呼び出しを使う。上限を超える場合は遅延に敏感ならタスク分割とし、許容できる場合は長時間接続を避けてサーバー側で非同期実行したいなら background を true にして完了後に model_output を連結、そうでなければ SDK の自動継続で複数セグメントを連結し、いずれも usage と課金を監視する。
     A["1回の応答で必要な出力量"] --> B{"フォアグラウンドの1セグメント上限を超えるか<br/>非ストリーミング 32,768 / ストリーミング 65,536"}
     B -- "いいえ" --> C["単一セグメントの通常呼び出し<br/>max_output_tokens は 32,768 以上"]
     B -- "はい" --> D{"遅延に敏感か"}
@@ -2886,6 +2895,8 @@ def estimate_cost(usage, rates):
     AC --> G["usage と課金を監視"]
     F --> H["完了後に model_output を連結<br/>usage と課金を監視"]`,
         d5: `flowchart TD
+    accTitle: 既存モデルから Gemini 4 Carbon への移行フロー
+    accDescr: SDK 更新、モデルID の gemini-4-carbon 固定、thinking_budget と MINIMAL の置換、サンプリング設定と明示的キャッシュ呼び出しの削除、max_output_tokens 引き上げとタイムアウト延長を順に行う。長い出力が必要なら long decode と十分な max_output_tokens を追加設定し、不要ならそのまま自社評価セットで Neon も含めて比較した後、カナリア配備を経て全量切替へ進む。
     S["移行開始"] --> SDK["SDK を最新版に更新"]
     SDK --> ID["モデルIDを gemini-4-carbon に固定<br/>Argon は 12月15日まで"]
     ID --> TB["thinking_budget と MINIMAL を除去<br/>thinking_level に置換"]
@@ -2899,6 +2910,8 @@ def estimate_cost(usage, rates):
     EV --> CAN["一部トラフィックでカナリア配備"]
     CAN --> FULL["問題なければ全量切替"]`,
         d6: `flowchart TD
+    accTitle: Carbon オーケストレーターと並列ワーカーのマルチエージェント構成フロー
+    accDescr: オーケストレーターの Carbon がユーザーの指示から計画とインターフェースを定義し、Hydrogen または Neon のワーカー A・B・C へ並列に振り分ける。各出力を検証役が敵対的テストで検証したのち Carbon が監査して統合し、合格すれば成果物と振り返りレポートを出力、不合格なら計画とインターフェース定義へ戻してやり直す。
     U["ユーザーの指示"] --> O["オーケストレーター<br/>Carbon medium または high"]
     O --> P["計画とインターフェース定義"]
     P --> W1["ワーカー A<br/>Hydrogen または Neon"]
@@ -2912,6 +2925,8 @@ def estimate_cost(usage, rates):
     D -- "いいえ" --> P
     D -- "はい" --> R["成果物と振り返りレポート"]`,
         d7: `flowchart TD
+    accTitle: プロンプトインジェクション対策と人間承認ゲートの防御設計フロー
+    accDescr: 外部コンテンツは信頼境界でデータとして分離し、最小権限のもとで Carbon が要求するツール呼び出しを検査する。金銭・データ削除・外部送信・本番デプロイ・不可逆操作などの保護対象であれば人間の承認を必須とし、承認済みなら実行、拒否なら要求段階へ戻す。保護対象外はそのまま実行し、すべてログ記録したうえでタスク未完了なら継続し、完了後は定期的に監査する。
     IN["外部コンテンツ<br/>Web PDF メール 顧客文書"] --> TR["信頼境界<br/>データとして扱い 指示として扱わない"]
     TR --> LP["ツール権限を最小化"]
     LP --> RUN["Carbon がタスクを進め<br/>ツール呼び出しを要求"]
@@ -2925,6 +2940,8 @@ def estimate_cost(usage, rates):
     NEXT -- "いいえ" --> RUN
     NEXT -- "はい" --> AUD["定期的に監査"]`,
         d8: `flowchart TD
+    accTitle: Carbon の事前評価と本番導入フロー
+    accDescr: 実タスク 20〜50 件と正解基準・失敗ケースを用意し、現行モデル・Carbon・Neon を thinking_level 3段階すべてで同条件実行して品質・幻覚・トークン・遅延・コストを記録し、標準価格 $4/$20 で再計算する。目標を満たさなければタスク分割や設定見直し・別モデル検討へ戻して再評価し、満たせば試験運用から監視・ログ・人間承認の設計を経て段階的に拡大する。
     A["実タスク 20〜50件を収集"] --> B["正解基準と失敗ケースを定義"]
     B --> C["現行モデル Carbon Neon を同条件で実行<br/>thinking_level は3段階とも評価"]
     C --> D["正答 幻覚 トークン 遅延 コストを記録"]
