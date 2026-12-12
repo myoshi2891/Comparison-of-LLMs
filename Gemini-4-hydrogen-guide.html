@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gemini 4 Hydrogen 完全ガイド(中級〜上級者向け)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
+    <style>
+      :root {
+        --bg: #07111e;
+        --panel: #0d1b2e;
+        --line: #1d3350;
+        --tx: #d9e4f5;
+        --mut: #9db0cc;
+        --ac: #7c9eff;
+        --ok: #5fd6a0;
+        --warn: #ffc46b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        font-size: 16px;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--tx);
+        font-family: 'Noto Sans JP', system-ui, sans-serif;
+        line-height: 1.85;
+        font-size: 1rem;
+      }
+      .layout {
+        display: block;
+      }
+      .side {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 270px;
+        overflow-y: auto;
+        background: var(--panel);
+        border-right: 1px solid var(--line);
+        padding: 20px 14px;
+      }
+      .side h2 {
+        font-size: 1rem;
+        color: var(--ac);
+        margin: 0 0 12px;
+      }
+      .side a {
+        display: block;
+        color: var(--mut);
+        text-decoration: none;
+        padding: 5px 10px;
+        border-left: 3px solid transparent;
+        font-size: 1rem;
+      }
+      .side a.on {
+        color: #fff;
+        border-left-color: var(--ac);
+        background: #12294a;
+      }
+      main {
+        margin-left: 270px;
+      }
+      .hero {
+        padding: 56px max(40px, calc((100% - 1100px) / 2)) 36px;
+        background: linear-gradient(135deg, #0d1b2e, #14305a);
+      }
+      .hero h1 {
+        margin: 0 0 10px;
+        font-size: 2rem;
+        background: linear-gradient(90deg, #9ab8ff, #6fe3c1);
+        -webkit-background-clip: text;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      .hero p {
+        margin: 6px 0;
+        color: var(--mut);
+      }
+      .section {
+        padding: 34px max(40px, calc((100% - 1100px) / 2));
+      }
+      .section h2 {
+        font-size: 1.5rem;
+        margin: 0 0 14px;
+        color: #fff;
+        border-left: 5px solid var(--ac);
+        padding-left: 12px;
+      }
+      .section h3 {
+        font-size: 1.15rem;
+        color: var(--ac);
+        margin: 22px 0 8px;
+      }
+      .section,
+      .prose,
+      .section p,
+      .section li {
+        overflow-wrap: break-word;
+      }
+      .note {
+        background: #102a3f;
+        border: 1px solid #1f4a6b;
+        border-left: 5px solid var(--ok);
+        padding: 10px 14px;
+        border-radius: 6px;
+        margin: 14px 0;
+      }
+      .warn {
+        background: #2b2312;
+        border: 1px solid #5a4620;
+        border-left: 5px solid var(--warn);
+        padding: 10px 14px;
+        border-radius: 6px;
+        margin: 14px 0;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        min-width: 0;
+        margin: 14px 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 560px;
+      }
+      th,
+      td {
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+        font-size: 1rem;
+      }
+      th {
+        background: #14305a;
+        color: #fff;
+      }
+      code {
+        font-family: ui-monospace, Menlo, Consolas, monospace;
+        font-size: 1rem;
+        background: #12233b;
+        padding: 1px 6px;
+        border-radius: 4px;
+      }
+      pre {
+        margin: 14px 0;
+        background: #0a1626;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        overflow-x: auto;
+        padding: 14px;
+      }
+      pre code {
+        background: none;
+        padding: 0;
+        color: #e6edf7;
+      }
+      .hljs-keyword,
+      .hljs-literal {
+        color: #ff9ac1;
+      }
+      .hljs-string {
+        color: #9be28f;
+      }
+      .hljs-number {
+        color: #ffc46b;
+      }
+      .hljs-comment {
+        color: #6f86a8;
+        font-style: italic;
+      }
+      .hljs-title,
+      .hljs-built_in {
+        color: #8fb4ff;
+      }
+      .hljs-params,
+      .hljs-attr {
+        color: #d9e4f5;
+      }
+      .dg {
+        display: flex;
+        justify-content: safe center;
+        overflow-x: auto;
+        min-width: 0;
+        background: #0a1626;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 14px;
+        margin: 14px 0;
+      }
+      .dg > * {
+        min-width: 0;
+      }
+      .dg svg {
+        max-width: none;
+        flex-shrink: 0;
+        height: auto;
+      }
+      .mermaidTooltip {
+        font-size: 1rem !important;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 1rem;
+        padding: 0 8px;
+        border-radius: 10px;
+        background: #14305a;
+        color: #cfe0ff;
+        margin-right: 6px;
+      }
+      a {
+        color: var(--ac);
+      }
+      .mobilebar {
+        display: none;
+      }
+      @media (max-width: 900px) {
+        .side {
+          position: static;
+          width: auto;
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        main {
+          margin-left: 0;
+        }
+        .hero,
+        .section {
+          padding-left: 18px;
+          padding-right: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layout">
+      <nav class="side" id="nav">
+        <h2>Gemini 4 Hydrogen</h2>
+        <a href="#s0">更新サマリー(12/3)</a>
+        <a href="#s1">1. 概要とスペック</a>
+        <a href="#s2">2. モデル選定</a>
+        <a href="#s3">3. Thinking level</a>
+        <a href="#s4">4. 3.8 Flash から移行</a>
+        <a href="#s5">5. Long Decode</a>
+        <a href="#s6">6. エージェントと分業</a>
+        <a href="#s7">7. コスト最適化</a>
+        <a href="#s8">8. 安全性と防御</a>
+        <a href="#s9">9. 提供面・チェックリスト</a>
+        <a href="#s10">10. 補足ソース</a>
+      </nav>
+      <main>
+        <header class="hero">
+          <h1>Gemini 4 Hydrogen 完全ガイド</h1>
+          <p>中級〜上級者向け・ステップバイステップ版(HTML)</p>
+          <p>
+            <span class="tag">情報基準日 2026-12-03</span><span class="tag">gemini-4-hydrogen</span
+            ><span class="tag">発表 2026-11-12</span>
+          </p>
+          <p>
+            公式情報と第三者情報を区別して記載します(第三者情報は「(第三者)」、筆者の設計判断は「(設計判断)」)。価格・仕様は必ず公式ページで再確認してください。
+          </p>
+        </header>
+
+        <section class="section" id="s0">
+          <h2>更新サマリー(11/13 版からの変更点)</h2>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>項目</th>
+                <th>11/13 時点</th>
+                <th>12/3 時点の状況</th>
+              </tr>
+              <tr>
+                <td>ファミリー構成</td>
+                <td>Carbon / Argon / Hydrogen</td>
+                <td>
+                  <b>Gemini 4 Neon が 11/18 に追加</b>(Gemini API は有料ティアで $3 /
+                  $15・Google AI サブスクリプション不要。一般向けアプリ等は Google AI Pro / Ultra
+                  で提供。AA Index は Neon 61、Carbon 60、Hydrogen 54〔Googleスライド、Simon
+                  Willison が転載〕)
+                </td>
+              </tr>
+              <tr>
+                <td>Carbon / Argon 価格</td>
+                <td>導入価格 $2 / $10</td>
+                <td><b>12/1 から $4 / $20</b>。Hydrogen との差が拡大(約62.5%安、筆者算出)</td>
+              </tr>
+              <tr>
+                <td>Argon</td>
+                <td>提供中</td>
+                <td>
+                  <b>非推奨</b>。12/15 以降はモデル選択画面から消え、API 呼び出しは Carbon
+                  に転送され Carbon 料金で課金(第三者記事が公式の非推奨ページを引用。要確認)
+                </td>
+              </tr>
+              <tr>
+                <td>3.8 Flash</td>
+                <td>期間限定 $0.75 / $3.75</td>
+                <td>
+                  2027-01-01 から $1.50 / $7.50 で Hydrogen と同額(第三者)。DeepMind は「3.8 Flash
+                  利用者は Hydrogen へ」と発言(Latent Space、12/1 公開)
+                </td>
+              </tr>
+              <tr>
+                <td>xhigh の評価</td>
+                <td>Simon Willison:「ペリカンは劣る」</td>
+                <td>Simon Willison が追試。<b>xhigh で Neon に匹敵する出来</b>に改善(下記 3 章)</td>
+              </tr>
+            </table>
+          </div>
+          <div class="note">
+            ステータスは GA(安定版)。知識カットオフは 2026年3月(第三者記事が公式料金ページを引用)。
+          </div>
+        </section>
+
+        <section class="section" id="s1">
+          <h2>1. 概要とスペック</h2>
+          <p>
+            Hydrogen は Gemini 4 ファミリーの<b>高速・低コスト側</b>で、Google
+            は「日常のエージェント実行エンジン」と位置づけています。深い判断は Carbon / Neon、実行は
+            Hydrogen、という分業が前提です。
+          </p>
+          <div class="dg" data-id="d0"></div>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>項目</th>
+                <th>内容</th>
+              </tr>
+              <tr>
+                <td>モデルID</td>
+                <td><code>gemini-4-hydrogen</code></td>
+              </tr>
+              <tr>
+                <td>速度・知能</td>
+                <td>
+                  high で 3.8 Flash 比 2.5倍高速。AA Index は high=51(Argon
+                  50)、xhigh=54。Terminal-Bench 4.1 は 57%(3.8 Flash は 18.2%)
+                </td>
+              </tr>
+              <tr>
+                <td>信頼性</td>
+                <td>捏造(fabricated claims)が 3.8 Flash 比 5倍以上減少</td>
+              </tr>
+              <tr>
+                <td>Thinking level</td>
+                <td>
+                  <code>low</code> / <code>medium</code> / <code>high</code>(既定)/
+                  <code>xhigh</code>(Carbon は xhigh 非対応)
+                </td>
+              </tr>
+              <tr>
+                <td>コンテキスト</td>
+                <td>入力・思考・出力で共有する 1,048,576 トークン。同期出力の既定は 65,536</td>
+              </tr>
+              <tr>
+                <td>入力 / 出力</td>
+                <td>
+                  入力はテキスト・画像・動画・音声・PDF。出力はテキストのみ(画像生成・音声生成・Live
+                  API は非対応)
+                </td>
+              </tr>
+              <tr>
+                <td>サンプリング</td>
+                <td>
+                  <code>temperature</code> / <code>top_p</code> / <code>top_k</code> は無視される
+                </td>
+              </tr>
+              <tr>
+                <td>キャッシュ</td>
+                <td>暗黙キャッシュのみ(明示的キャッシュは非対応)</td>
+              </tr>
+              <tr>
+                <td>価格(100万トークン)</td>
+                <td>
+                  Standard $1.50 入力 / $7.50 出力。Batch・Flex は半額、Priority $2.70 /
+                  $13.50。無料枠あり(第三者が公式価格表を引用)
+                </td>
+              </tr>
+            </table>
+          </div>
+        </section>
+
+        <section class="section" id="s2">
+          <h2>2. Step 1: モデル選定</h2>
+          <p>機能制約を先に確認し、判断系は上位モデル、実行系は Hydrogen に振り分けます。</p>
+          <div class="dg" data-id="d1"></div>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>モデル</th>
+                <th>得意領域</th>
+                <th>価格(入力/出力)</th>
+                <th>備考</th>
+              </tr>
+              <tr>
+                <td>Hydrogen</td>
+                <td>日常のコーディング、ツール実行、並列サブエージェント</td>
+                <td>$1.50 / $7.50</td>
+                <td>全ティア(無料含む)</td>
+              </tr>
+              <tr>
+                <td>Neon</td>
+                <td>ソフトウェア工学・知識作業・科学の深い推論。Carbon に近い品質</td>
+                <td>$3 / $15</td>
+                <td>
+                  API は有料ティアで利用可（Google AI Pro / Ultra
+                  などのサブスクリプション不要。Pro / Ultra
+                  は一般向けアプリ等の提供枠）。Batch・Flex は $1.50 / $7.50
+                </td>
+              </tr>
+              <tr>
+                <td>Carbon</td>
+                <td>最難関の長期プロジェクト・深いリサーチ</td>
+                <td>$4 / $20(12/1〜)</td>
+                <td>low〜high の3段階</td>
+              </tr>
+              <tr>
+                <td>Argon</td>
+                <td>長期タスク</td>
+                <td>$4 / $20</td>
+                <td>12/15 以降 Carbon へ転送(第三者)</td>
+              </tr>
+            </table>
+          </div>
+          <div class="warn">
+            単価だけで選ばないこと。1タスクを完了するまでの総トークン・再試行・待ち時間で比較します。
+          </div>
+        </section>
+
+        <section class="section" id="s3">
+          <h2>3. Step 2: Thinking level の設計と評価</h2>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>Level</th>
+                <th>推奨用途(Google公式ガイダンス)</th>
+              </tr>
+              <tr>
+                <td><code>low</code></td>
+                <td>低レイテンシ・高スループット・軽いチャット</td>
+              </tr>
+              <tr>
+                <td><code>medium</code></td>
+                <td>対話的コーディング、ライブUIプロトタイピング</td>
+              </tr>
+              <tr>
+                <td><code>high</code>(既定)</td>
+                <td>複雑なコーディング、エージェント実行、マルチモーダル知識作業</td>
+              </tr>
+              <tr>
+                <td><code>xhigh</code></td>
+                <td><code>high</code> で足りない難問のみ。単純な課題では考えすぎて遅く高くなる</td>
+              </tr>
+            </table>
+          </div>
+          <h3>実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)</h3>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>Hydrogen の level</th>
+                <th>出力トークン</th>
+                <th>費用</th>
+                <th>所要時間</th>
+              </tr>
+              <tr>
+                <td>low</td>
+                <td>2,996</td>
+                <td>2.25 セント</td>
+                <td>10 秒</td>
+              </tr>
+              <tr>
+                <td>medium</td>
+                <td>3,964</td>
+                <td>2.98 セント</td>
+                <td>17 秒</td>
+              </tr>
+              <tr>
+                <td>high</td>
+                <td>5,311</td>
+                <td>3.99 セント</td>
+                <td>19 秒</td>
+              </tr>
+              <tr>
+                <td>xhigh</td>
+                <td>31,477</td>
+                <td>23.61 セント</td>
+                <td>2分36秒</td>
+              </tr>
+            </table>
+          </div>
+          <p>
+            high から xhigh でトークンは約5.9倍、費用も約5.9倍(いずれも筆者算出)になりますが、Simon
+            Willison は「xhigh は結果に大きな差を生み、Neon
+            に匹敵する」と報告しています。<b>単発のテスト</b>なので、自社評価セットで確認してください。
+          </p>
+          <div class="dg" data-id="d2"></div>
+          <p>
+            <code>thinking_budget</code> の扱いは提供面で異なります。Agent Platform では HTTP
+            400、Gemini API の GenerateContent では警告つきでレベルへ対応付けられます。<code
+              >MINIMAL</code
+            >
+            は HTTP 400 なので <code>LOW</code> を使います。
+          </p>
+          <pre><code class="language-python">from google import genai
+from google.genai import types
+
+client = genai.Client()
+
+# 調査対象の代表コード。実運用では対象リポジトリのファイル本文に置き換える。
+repository_code = '''
+# app/orders.py
+def list_orders(db):
+    orders = db.execute("SELECT id, customer_id FROM orders").fetchall()
+    return [(order, db.execute("SELECT name FROM customers WHERE id = ?",
+                              (order[1],)).fetchone()) for order in orders]
+'''
+
+resp = client.models.generate_content(
+    model="gemini-4-hydrogen",
+    contents=f"このコードのN+1クエリを特定し、最小差分の修正案を出して\n\n{repository_code}",
+    config=types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_level="high"),
+        max_output_tokens=32768,  # 思考で枠を使い切らないよう十分大きく
+        # temperature / top_p / top_k は無視されるため指定しない
+    ),
+)
+cand = resp.candidates[0]
+if cand.finish_reason != types.FinishReason.STOP:
+    raise RuntimeError(f"正常完了していません: {cand.finish_reason}")
+print(resp.text)
+</code></pre>
+        </section>
+
+        <section class="section" id="s4">
+          <h2>4. Step 3: Gemini 3.8 Flash からの移行</h2>
+          <div class="dg" data-id="d3"></div>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>領域</th>
+                <th>Gemini 4(Hydrogen)での扱い</th>
+                <th>対応</th>
+              </tr>
+              <tr>
+                <td><code>thinking_budget</code> / <code>MINIMAL</code></td>
+                <td>前者は面により 400 または警告、後者は 400</td>
+                <td><code>thinking_level</code> / <code>LOW</code> へ</td>
+              </tr>
+              <tr>
+                <td>サンプリング・ペナルティ</td>
+                <td>
+                  <code>temperature</code> 等は無視。<code>frequency_penalty</code> /
+                  <code>presence_penalty</code> は非対応
+                </td>
+                <td>削除</td>
+              </tr>
+              <tr>
+                <td><code>candidate_count &gt; 1</code></td>
+                <td>非対応</td>
+                <td>削除または 1</td>
+              </tr>
+              <tr>
+                <td>prefilled model ターン</td>
+                <td>非対応。履歴を model ターンで終えない</td>
+                <td>削除し、形式は system instruction や <code>response_schema</code> で指定</td>
+              </tr>
+              <tr>
+                <td>生テキストの JSON ツール呼び出し</td>
+                <td><code>tools</code> 未宣言のままだと意図通り動かない恐れ</td>
+                <td>ネイティブ Function Calling へ</td>
+              </tr>
+              <tr>
+                <td>課金</td>
+                <td>思考トークンを含む処理済み全トークン</td>
+                <td>コスト試算を作り直す</td>
+              </tr>
+              <tr>
+                <td>thought signature</td>
+                <td>マルチターン・関数呼び出しで必須</td>
+                <td>返却 content をそのまま履歴へ</td>
+              </tr>
+            </table>
+          </div>
+          <p>
+            <b>履歴を圧縮するとき</b>: 古い資料だけ削って後続の署名を残すと prefix が変わり HTTP 400
+            になり得ます。要約を新しい user
+            ターンとして渡す「新規履歴へのリセット」を使い、古い署名を持ち込まないでください。
+          </p>
+        </section>
+
+        <section class="section" id="s5">
+          <h2>5. Step 4: 出力トークンと Long Decode</h2>
+          <p>
+            同期リクエストの出力は既定 65,536 トークンです。超える場合は
+            <code>max_output_tokens</code> を 65,536 超にし、継続方式を選びます。
+          </p>
+          <div class="dg" data-id="d4"></div>
+          <ul>
+            <li>
+              <b>Interactions API</b>: <code>background=True</code>(<code>store=True</code>
+              必須)でサーバーが継続を連結。フォアグラウンドの自動継続や
+              <code>continuation_token</code> の自前ループも可。自前ループは<b
+                >全 hop の出力を蓄積</b
+              >し、最後の hop の <code>output_text</code> だけを返さない。
+            </li>
+            <li>
+              <b>GenerateContent API</b>: 対応 SDK が自動継続。REST は <code>CONTINUATION</code> と
+              <code>continuation_token</code> を扱う。
+            </li>
+            <li>
+              <b>Agent Platform(Google Cloud)</b>: 継続は <code>v1beta1</code> エンドポイント。<code
+                >v1</code
+              >
+              は非対応。
+            </li>
+            <li>
+              継続 hop ごとに追加の入力課金が発生します（累積入力トークンは hop
+              数に応じて増えるため、コストを監視してください）。
+            </li>
+            <li>
+              <code>max_output_tokens</code> の出力トークン上限は「1,048,576 −
+              最初の入力トークン数」で計算します（これは出力トークンの天井であり、継続 hop
+              全体の累積入力課金の上限ではありません）。
+            </li>
+            <li>
+              保存した interaction は有料階層で既定 55日保持。<code>store=False</code>
+              でもゼロデータ保持は保証されません。
+            </li>
+          </ul>
+          <pre><code class="language-python">import time
+from google import genai
+
+client = genai.Client()
+CONTEXT = 1_048_576
+prompt = "このモジュール群を新APIへ移行する差分をすべて出力して ..."
+used = client.models.count_tokens(model="gemini-4-hydrogen", contents=prompt).total_tokens
+ceiling = CONTEXT - used  # 出力に使える残り枠
+if ceiling &lt;= 0:
+    raise ValueError(f"入力トークン数がコンテキスト上限に達しています: used={used}")
+
+def collect_model_text(interaction):
+    return "".join(
+        content.text
+        for step in (interaction.steps or [])
+        if step.type == "model_output"
+        for content in (step.content or [])
+        if content.type == "text" and content.text is not None
+    )
+
+max_output_tokens = min(262144, ceiling)
+it = client.interactions.create(
+    model="gemini-4-hydrogen",
+    input=prompt,
+    background=True,
+    store=True,
+    generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
+)
+parts = []  # 継続前の interaction から得た出力テキストも順に保持する
+while True:
+    interaction_id = it.id  # 復旧用に先に保持・保存。再実行すると別の課金ジョブになる
+    print("interaction id:", interaction_id)
+    while it.status in ("in_progress", "queued"):
+        time.sleep(5)
+        it = client.interactions.get(id=interaction_id)
+    part = collect_model_text(it)
+    if part:
+        parts.append(part)
+    text = "".join(parts)
+    if it.status != "completed":
+        # 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。
+        # それ以外の incomplete や failed 等は部分出力を保持して未完了として報告する
+        token = getattr(it, "continuation_token", None)
+        if (
+            it.status in ("requires_continuation", "incomplete")
+            and isinstance(token, str)
+            and token.strip()
+            and max_output_tokens &lt; ceiling
+        ):
+            max_output_tokens = min(max_output_tokens * 2, ceiling)
+            it = client.interactions.create(
+                model="gemini-4-hydrogen",
+                previous_interaction_id=interaction_id,  # store=True のため元の入力は再送しない
+                continuation_token=token,
+                background=True,
+                store=True,
+                generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
+            )
+            continue
+        if text:
+            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+        raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
+    break
+print(text)  # completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）
+</code></pre>
+          <div class="warn">
+            コード例は Argon 向け公式ガイドの記載パターンを Hydrogen
+            に適用したものです。パラメータ名・SDK版は実機で確認してください。
+          </div>
+        </section>
+
+        <section class="section" id="s6">
+          <h2>6. Step 5〜6: エージェント設計と Neon / Carbon との分業</h2>
+          <h3>ツール呼び出しの要点</h3>
+          <ul>
+            <li>
+              読み取り系は<b>並列</b>、書き込み系は<b>直列</b>にし、各書き込みの後に検証コマンドを挟む(設計判断)。
+            </li>
+            <li>
+              並列関数呼び出しの結果は、<b>呼び出しと同じ順序で1つの user ターン</b
+              >にまとめて返す。GenerateContent
+              では署名は最初の関数呼び出しパートだけに付いた状態を保つ。
+            </li>
+            <li>
+              プロンプトに「不明点は推測せず不足情報を列挙する」「無関係なファイルは変更しない」を明記する(設計判断)。
+            </li>
+            <li>
+              動画入力は既定で静的処理。区間の指定だけでは効かず、Interactions API の動画入力で
+              <code>processing</code> を <code>agentic</code> にして初めてフレーム検査が働く。
+            </li>
+          </ul>
+          <h3>Neon(計画)+ Hydrogen(実行)</h3>
+          <p>
+            Google Cloud の Neon ガイドは、Neon を計画役・検証役にし、<code
+              >previous_interaction_id</code
+            >
+            を渡して Hydrogen に各ステップを実行させる構成を紹介しています。Antigravity の
+            Orchestrator も Carbon と Hydrogen を同一セッションで切り替え、Terminal-Bench 4.0 で
+            Carbon に近い成功率のままクォータ消費24%減・完了19%高速と公表されています。
+          </p>
+          <div class="dg" data-id="d5"></div>
+          <pre><code class="language-python"># 概念コード: Neon が計画し、Hydrogen が各ステップを実行する
+plan = client.interactions.create(
+    model="gemini-4-neon",
+    input="この移行作業を、対象ファイル・検証コマンド・再計画条件つきの手順に分解して",
+    store=True,
+    generation_config={"thinking_level": "high"},
+)
+step = client.interactions.create(
+    model="gemini-4-hydrogen",
+    previous_interaction_id=plan.id,
+    input="手順1だけを実行し、変更ファイルと検証結果を報告して",
+    store=True,
+    generation_config={"thinking_level": "medium"},
+)
+</code></pre>
+          <p>
+            この配分で
+            40ターンの例示タスクのコストが下がるとの試算(第三者・Nadir)があります。ワークロード依存なので自社計測が必要です。
+          </p>
+        </section>
+
+        <section class="section" id="s7">
+          <h2>7. Step 7: コスト最適化</h2>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>モデル</th>
+                <th>入力</th>
+                <th>出力(思考含む)</th>
+                <th>備考</th>
+              </tr>
+              <tr>
+                <td>Hydrogen</td>
+                <td>$1.50</td>
+                <td>$7.50</td>
+                <td>キャッシュ入力 $0.075(暗黙のみ)</td>
+              </tr>
+              <tr>
+                <td>Neon</td>
+                <td>$3</td>
+                <td>$15</td>
+                <td>Batch・Flex は $1.50 / $7.50</td>
+              </tr>
+              <tr>
+                <td>Carbon / Argon(12/1〜)</td>
+                <td>$4</td>
+                <td>$20</td>
+                <td>キャッシュ入力 $0.20</td>
+              </tr>
+              <tr>
+                <td>3.8 Flash</td>
+                <td>$0.75 → 2027-01-01 から $1.50</td>
+                <td>$3.75 → $7.50</td>
+                <td>(第三者)</td>
+              </tr>
+            </table>
+          </div>
+          <ul>
+            <li>
+              <b>thinking level を役割別に振り分ける</b>。worker は low〜medium、xhigh は例外運用。
+            </li>
+            <li>
+              <b>暗黙キャッシュ前提の構造化</b>(設計判断):
+              システム指示・ツール定義・参照資料を先頭に同じ順序で固定し、可変部を末尾に置く。
+            </li>
+            <li><b>Batch / Flex</b>(有料階層)は入出力とも半額。非同期処理に使う。</li>
+            <li>
+              <code>max_output_tokens</code>
+              は1レスポンスの上限にすぎません。エージェントループには別途「最大反復回数」と「累積トークン予算」を実装します。
+            </li>
+            <li>
+              グラウンディングは検索クエリ数で課金され、1リクエストが複数回課金され得ます(第三者。公式料金表で確認)。
+            </li>
+            <li>
+              Simon Willison は、Hydrogen は Claude Haiku 5.5 や GPT-6 Luna($0.10 /
+              $0.50)の約15倍の単価だと指摘しています。用途によっては最安モデルではありません。
+            </li>
+          </ul>
+        </section>
+
+        <section class="section" id="s8">
+          <h2>8. Step 8: 評価・安全性・プロンプトインジェクション対策</h2>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>指標(Google公表値)</th>
+                <th>内容</th>
+              </tr>
+              <tr>
+                <td>越権 / 過少対応</td>
+                <td>最大 81% 減 / 最大 79% 減</td>
+              </tr>
+              <tr>
+                <td>不整合な行動・近道</td>
+                <td>ツール使用・コーディング評価で 12倍減</td>
+              </tr>
+              <tr>
+                <td>誠実性</td>
+                <td>社内エージェント誠実性評価で 94%</td>
+              </tr>
+              <tr>
+                <td>間接プロンプトインジェクション</td>
+                <td>Gray Swan IPI で 2.3倍超の耐性</td>
+              </tr>
+              <tr>
+                <td>誤拒否</td>
+                <td>HealthBench Pro で 0.4% 未満</td>
+              </tr>
+            </table>
+          </div>
+          <p>自社評価を含む公表値です。自社の攻撃シナリオで再検証してください。</p>
+          <ol>
+            <li>外部コンテンツ内の指示は<b>命令として扱わない</b>とシステム指示に明記する。</li>
+            <li>ツール権限は最小化し、削除・送信・課金は人間承認を挟む。</li>
+            <li>インジェクションを含む入力を評価セットに入れ、リリースごとに回帰テストする。</li>
+            <li>
+              データ共有: 無料階層は製品改善に使われ、有料でも Paid Contributor Tier
+              は利用対象。機密データは適用階層を確認する。
+            </li>
+          </ol>
+        </section>
+
+        <section class="section" id="s9">
+          <h2>9. 提供面・アンチパターン・チェックリスト</h2>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>提供面</th>
+                <th>ポイント</th>
+              </tr>
+              <tr>
+                <td>Gemini API / AI Studio</td>
+                <td>
+                  全ティアで利用可。無料枠あり。AI Studio の Run settings で level を切り替えて確認
+                </td>
+              </tr>
+              <tr>
+                <td>Antigravity</td>
+                <td>
+                  Hydrogen は Free・Plus・Pro・Ultra で利用可。Orchestrator
+                  は別機能でプラン制限あり。Managed Agents の既定モデルは Hydrogen(第三者)
+                </td>
+              </tr>
+              <tr>
+                <td>Gemini アプリ / Search</td>
+                <td>Search の AI Mode の既定モデル。複数部分の質問の理解や視覚的回答が改善</td>
+              </tr>
+              <tr>
+                <td>Gemini for business / Sheets / Android Studio</td>
+                <td>業務利用・表計算・アプリ開発で利用可</td>
+              </tr>
+            </table>
+          </div>
+          <h3>アンチパターン</h3>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>NG</th>
+                <th>対策</th>
+              </tr>
+              <tr>
+                <td>全リクエストを xhigh に固定</td>
+                <td>評価に基づき level を振り分け</td>
+              </tr>
+              <tr>
+                <td><code>temperature</code> で再現性を担保しようとする</td>
+                <td>出力スキーマ・評価・リトライで一貫性を高める</td>
+              </tr>
+              <tr>
+                <td><code>max_output_tokens</code> を小さく据え置く</td>
+                <td>十分大きく設定して評価</td>
+              </tr>
+              <tr>
+                <td>thought signature を捨てる・要約に置換</td>
+                <td>content をそのまま履歴へ</td>
+              </tr>
+              <tr>
+                <td>明示的キャッシュ・画像生成・Live API を前提にする</td>
+                <td>非対応。別モデルと併用</td>
+              </tr>
+              <tr>
+                <td>計画や設計判断まで Hydrogen に丸投げ</td>
+                <td>Neon / Carbon を計画役に</td>
+              </tr>
+              <tr>
+                <td>Argon を新規採用・固定指定</td>
+                <td>非推奨。Neon / Carbon / Hydrogen から選ぶ</td>
+              </tr>
+            </table>
+          </div>
+          <h3>導入チェックリスト</h3>
+          <ul>
+            <li>SDK を最新化し、<code>model="gemini-4-hydrogen"</code> に変更した</li>
+            <li>
+              非対応パラメータ(<code>temperature</code>・ペナルティ・<code
+                >candidate_count &gt; 1</code
+              >・<code>thinking_budget</code>・<code>MINIMAL</code>)を除去した
+            </li>
+            <li>prefilled model ターンと生テキスト JSON のツール呼び出しを排除した</li>
+            <li>4つの thinking level で評価し、品質基準を満たす最低 level を選んだ</li>
+            <li>思考と回答の合計が 65,536 を超える箇所に継続方式を設計した</li>
+            <li>12/1 の価格改定と 1/1 の 3.8 Flash 改定を踏まえ総コストを再試算した</li>
+            <li>インジェクションの回帰テストと不可逆操作の人間承認を用意した</li>
+          </ul>
+        </section>
+
+        <section class="section" id="s10">
+          <h2>10. 補足: その他のベストプラクティスと根拠ソース</h2>
+          <h3>A. 著名な開発者・Google関係者の発信</h3>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>発信者</th>
+                <th>要旨</th>
+                <th>URL</th>
+              </tr>
+              <tr>
+                <td>Simon Willison</td>
+                <td>
+                  level 別のトークン・費用・時間の実測。xhigh で品質が大きく向上。Gemini 4
+                  の価格体系の分かりにくさを指摘
+                </td>
+                <td>
+                  <a
+                    href="https://static.simonwillison.net/static/2026/gemini-4-carbon-neon-hydrogen-with-xhigh.html"
+                    >比較グリッド</a
+                  >
+                  /
+                  <a href="https://simonwillison.net/2026/Nov/20/llm-gemini/">llm-gemini 0.38.1</a>
+                  / <a href="https://simonwillison.net/2026/Nov/18/llm-gemini/">0.38(Neon)</a> /
+                  <a href="https://simonwillison.net/2026/Nov/12/llm-gemini/">0.37</a>
+                </td>
+              </tr>
+              <tr>
+                <td>Melvin Johnson(DeepMind)・Omar Sanseviero(DeepMind)</td>
+                <td>
+                  Latent Space(12/1)。3.8 Flash 利用者は Hydrogen
+                  へ移行する想定。エンジニアリング作業向けの後学習と、Carbon / Neon / Hydrogen
+                  の使い分け
+                </td>
+                <td>
+                  <a
+                    href="https://i10x.ai/news/google-deepmind-gemini-3-8-flash-hydrogen-upgrade-decisions-preview"
+                    >要約(第三者)</a
+                  >
+                  /
+                  <a
+                    href="https://digestai.news/story/google-deepmind-engineers-explain-gemini-4-post-training-process"
+                    >要約(第三者)</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Logan Kilpatrick(Google DeepMind)</td>
+                <td>3.8 Flash 比 2.5倍速く、捏造は5分の1</td>
+                <td>
+                  <a href="https://x.com/OfficialLoganK/status/2120941998014390392">X</a> /
+                  <a href="https://x.com/OfficialLoganK/status/2120940951292268640">発表</a>
+                </td>
+              </tr>
+              <tr>
+                <td>Koray Kavukcuoglu(Google DeepMind)</td>
+                <td>公式発表: 位置づけ、4段階 thinking、Orchestrator、安全性指標</td>
+                <td>
+                  <a
+                    href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/"
+                    >公式ブログ</a
+                  >
+                </td>
+              </tr>
+            </table>
+          </div>
+          <h3>B. 追加のベストプラクティスと根拠</h3>
+          <div class="table-wrap">
+            <table>
+              <tr>
+                <th>#</th>
+                <th>ベストプラクティス</th>
+                <th>根拠</th>
+              </tr>
+              <tr>
+                <td>1</td>
+                <td>
+                  4 level × 十分大きい <code>max_output_tokens</code> で評価し最低 level を採用
+                </td>
+                <td>
+                  <a href="https://teamorouter.com/blogs/gemini-4-hydrogen-api"
+                    >TeamoRouter(第三者が公式を引用)</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>2</td>
+                <td><code>thinking_level</code> へ移行。<code>MINIMAL</code> は 400</td>
+                <td>
+                  <a
+                    href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking"
+                    >Google Cloud: Thinking</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>3</td>
+                <td>Hydrogen の既定は HIGH。XHIGH は Hydrogen と Neon のみ</td>
+                <td>
+                  <a
+                    href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/get-started-with-gemini-4"
+                    >Get started with Gemini 4</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>4</td>
+                <td>Neon で計画、Hydrogen で実行(<code>previous_interaction_id</code>)</td>
+                <td>
+                  <a
+                    href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon.md.txt"
+                    >Google Cloud: Neon ガイド</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>5</td>
+                <td>Long Decode は必要なワークロードのみ。継続方式を選ぶ</td>
+                <td>
+                  <a href="https://ai.google.dev/gemini-api/docs/long-decode">Long Decode ガイド</a>
+                </td>
+              </tr>
+              <tr>
+                <td>6</td>
+                <td>移行は SDK 更新・パラメータ除去・出力上限見直しをチェックリスト化</td>
+                <td>
+                  <a
+                    href="https://github.com/google-gemini/gemini-skills/blob/main/skills/gemini-api-dev/references/migration.md"
+                    >gemini-skills 移行リファレンス</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>7</td>
+                <td>Argon の非推奨と転送、3.8 Flash 改定を踏まえ構成を見直す</td>
+                <td>
+                  <a
+                    href="https://i10x.ai/news/google-deepmind-gemini-3-8-flash-hydrogen-upgrade-decisions-preview"
+                    >i10x(第三者が公式を引用)</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>8</td>
+                <td>12/1 後の価格構成と level 別費用で役割を割り当てる</td>
+                <td>
+                  <a
+                    href="https://getnadir.com/blog/gemini-4-neon-pricing-vs-carbon-december-flip-thinking-level/"
+                    >Nadir(第三者)</a
+                  >
+                  /
+                  <a href="https://aibirdview.com/blog/gemini-4-models-explained"
+                    >AI BirdView(第三者)</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>9</td>
+                <td>ベンチマークは第三者ランキングで継続確認(Knowledge #9、Coding #14 の報告)</td>
+                <td>
+                  <a href="https://benchlm.ai/models/gemini-4-hydrogen">BenchLM(第三者)</a> /
+                  <a
+                    href="https://venturebeat.com/technology/google-launches-gemini-4-hydrogen-a-faster-smarter-pricier-flash-successor"
+                    >VentureBeat</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>10</td>
+                <td>Antigravity の Orchestrator と並列エージェントの使い分け</td>
+                <td>
+                  <a
+                    href="https://blog.google/innovation-and-ai/technology/developers-tools/build-with-gemini-4-hydrogen/"
+                    >Google: 開発者向けブログ</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>11</td>
+                <td>Search・アプリ側の挙動を理解してユーザー体験を設計</td>
+                <td>
+                  <a
+                    href="https://blog.google/products-and-platforms/products/search/gemini-4-hydrogen-search-upgrade/"
+                    >Google: Search ブログ</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>12</td>
+                <td>安全性・限界はモデルカードで確認</td>
+                <td>
+                  <a
+                    href="https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Hydrogen-Model-Card.pdf"
+                    >モデルカード(PDF)</a
+                  >
+                </td>
+              </tr>
+            </table>
+          </div>
+          <h3>C. 情報の信頼性についての注意</h3>
+          <ul>
+            <li>
+              価格・非対応機能・非推奨日程の一部は、第三者記事が公式ページを引用した内容です。<b>公式のモデルページ・料金表・非推奨ページで再確認</b>してください(<a
+                href="https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen"
+                >モデルページ</a
+              >
+              /
+              <a href="https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen"
+                >What's new</a
+              >)。
+            </li>
+            <li>
+              Simon Willison のブログは割引率を「75%」と記載していますが、公表価格($1.50 ÷
+              $4)から算出すると約62.5%です。本書は算出値を採用しています。
+            </li>
+            <li>
+              Simon Willison の SVG
+              テストは単発の非公式比較で、コーディング性能の代表値ではありません。Google
+              の公表ベンチマークは自社公表で、第三者の再現を待つものがあります。
+            </li>
+            <li>
+              本HTMLは、元のmd版の詳細(Long Decode
+              の中断・再開の全手順、各移行ケースの図解など)を要点に絞っています。全文は md
+              版を参照してください。
+            </li>
+          </ul>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      const DIAGRAMS = {
+        d0: `flowchart TB
+    accTitle: Gemini 4 ファミリーにおける Hydrogen の役割分担
+    A["Gemini 4 ファミリー"] --> B["Carbon: 最難関の推論"]
+    A --> N["Neon: 深い推論を低コストで"]
+    A --> D["Hydrogen: 高速実行 日常のコーディングとエージェント"]
+    B --> E["計画 難所の解決"]
+    N --> E
+    E --> F["実装 テスト実行 検証 並列サブエージェント"]
+    D --> F`,
+        d1: `flowchart TD
+    accTitle: Gemini 4 ファミリーのモデル選定フロー
+    accDescr: 画像生成・音声生成・Live API・明示的キャッシュが必須なら別モデルを選び、不要なら深い推論が主目的かで分岐する。最難関の長期案件は Carbon、それ以外の深い推論は Neon、日常の実行系は Hydrogen を選び、Hydrogen の high で品質不足なら xhigh を試してなお不足なら Neon か Carbon に計画を任せる。
+    S["タスク開始"] --> Q4{"画像生成 音声生成 Live API 明示的キャッシュが必須か"}
+    Q4 -- "はい" --> OT["必要な機能を持つ別モデル"]
+    Q4 -- "いいえ" --> Q1{"設計判断や難解なバグなど 深い推論が主目的か"}
+    Q1 -- "はい" --> Q2{"最難関の長期案件か"}
+    Q2 -- "はい" --> CA["Carbon"]
+    Q2 -- "いいえ" --> NE["Neon"]
+    Q1 -- "いいえ" --> HY["Hydrogen"]
+    HY --> Q5{"high で品質が足りないか"}
+    Q5 -- "はい" --> XH["xhigh を試す 不足なら Neon か Carbon に計画を任せる"]
+    Q5 -- "いいえ" --> OK["medium か high で運用"]`,
+        d2: `flowchart TD
+    accTitle: thinking_level の評価と選定手順
+    accDescr: 実トラフィックから評価セットを用意し max_output_tokens を十分大きくして low・medium・high・xhigh の4条件で品質・時間・出力トークン・再試行率を記録する。low から順に基準を満たす最小レベルを採用し、xhigh でも満たさない場合は Neon か Carbon に計画を委譲する。
+    A["実トラフィックから評価セットを用意"] --> B["max_output_tokens を十分大きく"]
+    B --> C["low medium high xhigh の4条件で実行"]
+    C --> D["品質 時間 出力トークン 再試行率を記録"]
+    D --> E{"low が基準を満たすか"}
+    E -- "はい" --> L["low を採用"]
+    E -- "いいえ" --> F{"medium が満たすか"}
+    F -- "はい" --> M["medium を採用"]
+    F -- "いいえ" --> G{"high が満たすか"}
+    G -- "はい" --> H["high を採用"]
+    G -- "いいえ" --> X{"xhigh が満たすか"}
+    X -- "はい" --> XH["xhigh を採用"]
+    X -- "いいえ" --> P["Neon か Carbon に計画を委譲"]`,
+        d3: `flowchart TD
+    accTitle: Gemini 3.8 Flash から Hydrogen への移行フロー
+    accDescr: SDK更新、モデルID変更、非対応パラメータ削除、thinking_level 置換、max_output_tokens 引き上げ、prefillと生テキストJSONツール呼び出しの排除、thought signature の保持を順に行い、評価セットで 3.8 Flash と比較する。品質と総コストが基準を満たせば段階的にトラフィックを切替え、満たさなければ level や指示文を調整して再評価する。
+    A["移行開始"] --> B["SDKを最新版へ更新"]
+    B --> C["model を gemini-4-hydrogen に変更"]
+    C --> D["サンプリング ペナルティ candidate_count を削除"]
+    D --> E["thinking_budget を thinking_level に置換 MINIMAL は LOW へ"]
+    E --> F["max_output_tokens を引き上げ"]
+    F --> G["prefilled modelターンと生テキストJSONツール呼び出しを排除"]
+    G --> H["thought signature を含む履歴を保持"]
+    H --> I["評価セットで 3.8 Flash と比較"]
+    I --> J{"品質と総コストが基準を満たすか"}
+    J -- "はい" --> K["段階的にトラフィックを切替"]
+    J -- "いいえ" --> L["level や指示文を調整"]
+    L --> I`,
+        d4: `flowchart TD
+    accTitle: 出力トークン上限と Long Decode 継続方式の判断フロー
+    accDescr: 思考と回答の合計が 65,536 トークン以内なら通常リクエストとし、超える場合は数分の待ち時間を許容できなければタスクを分割する。許容できる場合は Interactions のバックグラウンド・フォアグラウンドまたは GenerateContent の継続方式を選び、completed なら出力を採用、有効な continuation_token と残り出力枠がある requires_continuation や incomplete は部分出力を保持して継続、それ以外の incomplete や失敗は部分出力を保持し未完了として報告する。
+    A["思考と回答の合計トークンを見積る"] --> B{"65,536 以内か"}
+    B -- "はい" --> C["通常リクエスト"]
+    B -- "いいえ" --> D{"数分の待ち時間を許容できるか"}
+    D -- "いいえ" --> E["タスクを分割"]
+    D -- "はい" --> M{"継続方式"}
+    M -- "Interactions バックグラウンド" --> F["background True と store True"]
+    M -- "Interactions フォアグラウンド" --> G["SDK自動継続 または continuation_token の自前ループ"]
+    M -- "GenerateContent" --> H["SDK自動継続 または RESTの継続ループ"]
+    F --> I{"status と継続可否を確認"}
+    G --> I
+    H --> I
+    I -- "completed" --> OK["出力を採用"]
+    I -- "requires_continuation かつ<br/>有効な continuation_token と残り出力枠あり" --> CONT["部分出力を保持して継続"]
+    I -- "incomplete で有効な continuation_token と<br/>残り出力枠あり" --> CONT
+    I -- "上記以外の incomplete や失敗<br/>トークンなし・残り出力枠なし 等" --> INC["部分出力を保持し未完了として報告"]`,
+        d5: `flowchart TD
+    accTitle: Neon・Carbon 計画役と Hydrogen 実行・検証役の協調フロー
+    accDescr: ユーザーの依頼を計画役の Neon または Carbon が仕様・対象ファイル・検証コマンド・期待結果・再計画条件に分解し、複数の Hydrogen ワーカーが並列に実装する。検証役の Hydrogen がテストと差分を確認し、再計画条件に該当すれば計画役へ戻し、該当しなければ統合後検証へ進む。合格すれば完了し、不合格なら Hydrogen で修正して統合後検証を繰り返す。
+    U["ユーザーの依頼"] --> P["計画役 Neon または Carbon"]
+    P --> SPEC["仕様 対象ファイル 検証コマンド 期待結果 再計画条件"]
+    SPEC --> W1["ワーカー Hydrogen 実装A"]
+    SPEC --> W2["ワーカー Hydrogen 実装B"]
+    W1 --> V["検証役 Hydrogen テストと差分確認"]
+    W2 --> V
+    V --> R{"再計画条件に該当するか"}
+    R -- "はい" --> P
+    R -- "いいえ" --> INT["統合して統合後検証"]
+    INT --> OK{"合格か"}
+    OK -- "はい" --> DONE["完了"]
+    OK -- "いいえ" --> FIX["Hydrogen で修正"]
+    FIX --> INT`,
+      };
+      document.addEventListener('DOMContentLoaded', async () => {
+        if (window.hljs)
+          document.querySelectorAll('pre code').forEach((el) => hljs.highlightElement(el));
+        const links = [...document.querySelectorAll('#nav a')];
+        const secs = links.map((a) => document.querySelector(a.getAttribute('href')));
+        let tick = false;
+        const upd = () => {
+          tick = false;
+          let cur = 0;
+          secs.forEach((s, i) => {
+            if (s.getBoundingClientRect().top <= window.innerHeight * 0.25) cur = i;
+          });
+          links.forEach((a, i) => a.classList.toggle('on', i === cur));
+        };
+        window.addEventListener(
+          'scroll',
+          () => {
+            if (!tick) {
+              tick = true;
+              requestAnimationFrame(upd);
+            }
+          },
+          { passive: true },
+        );
+        upd();
+        const diagrams = document.querySelectorAll('.dg');
+        if (window.mermaid) {
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: 'dark',
+            securityLevel: 'loose',
+            flowchart: { htmlLabels: true, useMaxWidth: false },
+            themeVariables: { fontSize: '16px' },
+          });
+          for (const el of diagrams) {
+            try {
+              const { svg } = await mermaid.render('m-' + el.dataset.id, DIAGRAMS[el.dataset.id]);
+              el.innerHTML = svg;
+              const s = el.querySelector('svg');
+              const vb = s.viewBox.baseVal;
+              s.removeAttribute('width');
+              s.removeAttribute('height');
+              s.style.width = vb.width + 'px';
+              s.style.maxWidth = 'none';
+              s.style.height = 'auto';
+              s.style.flexShrink = '0';
+              s.style.overflow = 'visible';
+            } catch (e) {
+              el.textContent = '図の描画に失敗しました: ' + e.message;
+            }
+          }
+        } else {
+          for (const el of diagrams) {
+            el.textContent = '図解ライブラリを読み込めなかったため、図を表示できません。';
+          }
+        }
+        upd();
+      });
+    </script>
+  </body>
+</html>
