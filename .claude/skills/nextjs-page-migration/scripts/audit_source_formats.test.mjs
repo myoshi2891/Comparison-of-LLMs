@@ -4162,8 +4162,8 @@ test("handles of receiver vs for-of, for-of LHS position, do-while loop-head sco
 
 	// 6. Branch-exclusivity check accounts for unbraced loop extents while preserving mutual exclusivity outside loops.
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { for (let i = 0; i < 2; i++) if (i === 0) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { while (cond) if (flag) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { do if (flag) { await Promise.resolve(); } else { detach(); } while (cond); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { let i = 0; while (i < 2) if (i++ === 0) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { let i = 0; do if (i++ === 0) { await Promise.resolve(); } else { detach(); } while (i < 2); } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { do step(); while (false)\nif (cond) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } async function boot() { if (cond) { await Promise.resolve(); } else { detach(); } } boot(); var alias = draw; document.addEventListener('DOMContentLoaded', draw);`), 0);
 
@@ -4406,4 +4406,74 @@ test("handles multiline declaration continuations, bare return ASI boundaries, c
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); var alias = draw; detach(); function detach() { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); detach(); var alias = draw; detach(); function detach() { document.removeEventListener('DOMContentLoaded', alias); }`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function detach() { document.removeEventListener('DOMContentLoaded', alias); } var alias = draw; detach();`), 1);
+});
+
+test("handles U+2028/U+2029 and break/continue ASI boundaries, safe noop write args, insertBefore refs, bounded computed dispatchEvent bindings, and named fn expr visibility", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+
+	// 1. Line 657: Statement-boundary scan recognizes CR, LF, U+2028, and U+2029 line terminators.
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (false) noop()\rdocument.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (false) noop()\u2028document.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (false) noop()\u2029document.removeEventListener('DOMContentLoaded', draw);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) noop()\u2028clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) noop()\u2029clearTimeout(id);`), 1);
+
+	// 2. Line 659: Bare break/continue ends at line terminators before checking expression continuations.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) break\n(clearTimeout(id));`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) continue\n(clearTimeout(id));`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) break\u2028(clearTimeout(id));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); while (false) break\n(document.removeEventListener('DOMContentLoaded', draw));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); while (false) continue\n(document.removeEventListener('DOMContentLoaded', draw));`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); for (let id = 0; id < 1; id++) noop\n(clearTimeout(id));`), 0);
+
+	// 3. Line 3997: No-op write exemption requires arguments proven safe to evaluate.
+	assert.equal(run(`const logger = { write() {} }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }; logger.write('ready', 1, true, null); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }; const msg = 'ready'; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }; logger.write(missingArgument); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; logger.write('ready', missingArgument); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; logger.write(document.write('<div id="c1"></div>')); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }; logger.write(getMsg()); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 4. Line 4088: insertBefore exemption validates insertion reference is null or a child of the receiver.
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, document.body.firstChild); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, null); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const note = document.createElement('span'); const ref = null; document.body.insertBefore(note, ref); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const body = document.body; const note = document.createElement('span'); body.insertBefore(note, body.lastChild); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, document.head.firstChild); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, document.body); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, missingRef); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note, getRef()); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const note = document.createElement('span'); document.body.insertBefore(note); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+
+	// 5. Line 6192: Computed-dispatch detection resolves proven string bindings before concatenating keys and recognizes semicolon-terminated accesses.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'dispatch'; const b = 'Event'; const fn = window[a + b]; fn.call(window, new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'dispatch'; const fn = window[\`\${a}Event\`]; fn.call(window, new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'dis'; const b = 'patch'; const k = a + b + 'Event'; const fn = window[k]; fn.call(window, new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const fn = window[getKey()]; fn.call(window, new Event('load'));`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['scrollTo'](0, 0);`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'scroll'; const b = 'To'; const fn = window[a + b];`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'scroll'; const b = 'To'; window[a + b](0, 0);`), 0);
+
+	// 6. Lines 6176-6195: Repeated assignment resolution in computed-key lookup is bounded and withholds load exemption when exhausted.
+	const dagChain = ["let x0 = 'a';", ...Array.from({ length: 24 }, (_, idx) => `let x${idx + 1} = x${idx} + x${idx};`)].join(" ");
+	const t0 = Date.now();
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${dagChain} window[x24](new Event('load'));`), 1);
+	assert.ok(Date.now() - t0 < 5000, "DAG computed-key lookup must stay bounded");
+	const branchingChain = ["let y0 = 'a'; y0 = 'b';", ...Array.from({ length: 8 }, (_, idx) => `let y${idx + 1} = y${idx} + y${idx};`)].join(" ");
+	const t1 = Date.now();
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${branchingChain} const fn = obj[y8];`), 1);
+	assert.ok(Date.now() - t1 < 5000, "exhausted computed-key search must stay bounded and withhold load exemption");
+
+	// 7. Lines 6566-6570: Visibility scan distinguishes function declarations from named function expressions.
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; const unused = function c() {}; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; const unused = async function c() {}; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', c);`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); const unused = function c() { document.removeEventListener('DOMContentLoaded', c); }; unused();`), 0);
+	assert.equal(run(`function draw() { ${lifeBody} } const c = draw; document.addEventListener('DOMContentLoaded', draw); function inner() { function c() {} document.removeEventListener('DOMContentLoaded', c); } inner();`), 0);
 });
