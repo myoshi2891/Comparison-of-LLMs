@@ -24,6 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { MERMAID_DIAGRAM_DECLARATION } from "../../fix-mermaid/scripts/mermaid-diagram-types.mjs";
 
 /** リスト項目の照合に使う先頭文字数。長大な項目の全文一致を求めないための上限。 */
@@ -280,6 +281,27 @@ function findMatchingOpenParen(src, closeParen) {
   return -1;
 }
 
+function countOpeningParens(text) {
+  return (text.match(/\(/g) ?? []).length;
+}
+
+function countClosingParens(text) {
+  return (text.match(/\)/g) ?? []).length;
+}
+
+function findEnclosingOpenParen(src, index, closeCount) {
+  if (closeCount === 0) return index;
+  let i = index - 1;
+  let opens = 0;
+  let outerOpen = -1;
+  while (i >= 0 && opens < closeCount) {
+    if (/\s/.test(src[i])) { i--; continue; }
+    if (src[i] === "(") { outerOpen = i; opens++; i--; continue; }
+    return -1;
+  }
+  return opens === closeCount ? outerOpen : -1;
+}
+
 function collectDeclaredBindings(src, startIndex, stopAtOfIn = false, stopAtNewline = !stopAtOfIn) {
   const bindings = [];
   let depth = 0;
@@ -531,7 +553,7 @@ function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name
       } else if (depth === 0 && (ch === ";" || ch === ",")) {
         closed = true;
         break;
-      } else if (depth === 0 && (ch === "\r" || ch === "\n")) {
+      } else if (depth === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
         const bodyBefore = executable.slice(bodyStart, k).trimEnd();
         if (bodyBefore === "") continue;
         if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|\b(?:in|instanceof|typeof|void|delete|new|await|yield))$/.test(bodyBefore)) continue;
@@ -888,16 +910,46 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
   };
   const isReassigned = (name, allowedIndex, scopeKey) => {
     const esc = name.replace(/\$/g, "\\$");
-    const writeRe = new RegExp(
-      String.raw`(?<![\w$.])((?:\+\+|--)\s*)?${esc}(?![\w$])(\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--))?`,
+    const postWriteRe = new RegExp(
+      String.raw`(?<![\w$.])${esc}((?:\s*\))*)(\s*)(?:=(?!=|>)|(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])=|(\+\+|--))`,
       "g"
     );
-    return Array.from(executable.matchAll(writeRe)).some(w => {
-      if (w[1] === undefined && w[2] === undefined) return false;
-      const at = w.index + (w[1]?.length ?? 0);
-      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) return false;
-      return resolveBindingKey(name, at) === scopeKey;
-    });
+    for (const w of executable.matchAll(postWriteRe)) {
+      const at = w.index;
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      if (w[3] && /[\r\n\u2028\u2029]/.test(w[1] + w[2])) continue;
+      const closeCount = countClosingParens(w[1]);
+      const outerOpen = findEnclosingOpenParen(executable, at, closeCount);
+      if (outerOpen < 0) continue;
+      if (
+        closeCount > 0 &&
+        /(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd())
+      ) {
+        continue;
+      }
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    const preWriteRe = new RegExp(
+      String.raw`(?:\+\+|--)\s*((?:\(\s*)*)${esc}((?:\s*\))*)(?![\w$])`,
+      "g"
+    );
+    for (const w of executable.matchAll(preWriteRe)) {
+      if (countOpeningParens(w[1]) !== countClosingParens(w[2])) continue;
+      const at = w.index + w[0].length - w[2].length - name.length;
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    const forTargetRe = new RegExp(
+      String.raw`\bfor(?:\s+await)?\s*\(\s*(?:(?:var|let|const)\s+)?((?:\(\s*)*)${esc}((?:\s*\))*)\s+(?:of|in)\b`,
+      "g"
+    );
+    for (const w of executable.matchAll(forTargetRe)) {
+      if (countOpeningParens(w[1]) !== countClosingParens(w[2])) continue;
+      const at = w.index + w[0].lastIndexOf(name);
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    return false;
   };
   const rootKey = resolveBindingKey(handle, handleIndex);
   // Any write other than the scheduler assignment means a cancel call may see a different value.
@@ -1470,7 +1522,7 @@ function scanJsxExpressionEnd(src, openBrace) {
     }
   };
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
-  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/y;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -1635,7 +1687,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       }
       continue;
     }
-    if (/\d/.test(ch)) {
+    if (/\d/.test(ch) || (ch === "." && /\d/.test(next ?? "") && lastTokenType !== "dot")) {
       numRe.lastIndex = i;
       const num = numRe.exec(src)?.[0];
       i += (num ? num.length : 1) - 1;
@@ -2312,7 +2364,7 @@ function blankNonCodeText(src, preserveQuotedStrings = true, resolution = {}, st
     if (char === "/" && next === "*") {
       const commentEnd = src.indexOf("*/", index + 2);
       const stop = commentEnd === -1 ? src.length : commentEnd + 2;
-      out += blank(src.slice(index, stop));
+      out += src.slice(index, stop).replace(/[^\n\r\u2028\u2029]/g, " ");
       index = stop;
       continue;
     }
@@ -2915,7 +2967,7 @@ function collectBracketPairsWithPrevToken(src) {
   const bracketStack = [];
   const pairs = [];
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
-  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/y;
   const markForHeaderNonLhs = () => {
     const topControl = controlParens.at(-1);
     if (
@@ -3055,7 +3107,7 @@ function collectBracketPairsWithPrevToken(src) {
       }
       continue;
     }
-    if (/\d/.test(ch)) {
+    if (/\d/.test(ch) || (ch === "." && /\d/.test(next ?? "") && lastTokenType !== "dot")) {
       numRe.lastIndex = i;
       const num = numRe.exec(src)?.[0];
       i += (num ? num.length : 1) - 1;
@@ -3188,6 +3240,374 @@ function collectBracketPairsWithPrevToken(src) {
   return pairs;
 }
 
+function hasSyntheticDispatchInScope({
+  executable,
+  literalSource,
+  rawSource,
+  functions = functionBodies(executable),
+  blockPathAt = pos => {
+    const stack = [];
+    for (let k = 0; k < pos; k++) {
+      if (executable[k] === "{") stack.push(k);
+      else if (executable[k] === "}") stack.pop();
+    }
+    return stack;
+  },
+  isPathPrefix = (prefix, full) =>
+    prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b),
+  isBindingVisibleAt = () => true,
+  writeIndexes = () => new Set(),
+  segments = [],
+}) {
+  if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
+  const BUDGET_EXHAUSTED = Symbol("budget_exhausted");
+  const MAX_CANDIDATES = 32;
+  const MAX_STRING_LEN = 256;
+  const DEFAULT_WORK_BUDGET = 1024;
+  let assignmentIndexCache = null;
+  const scanExprEnd = vs => {
+    let ve = vs;
+    for (let d = 0; ve < executable.length; ve++) {
+      const ch = executable[ve];
+      if (ch === "(" || ch === "[" || ch === "{") d++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
+      else if (d === 0 && (ch === ";" || ch === ",")) break;
+      else if (
+        d === 0 &&
+        (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") &&
+        !/\+\s*$/.test(executable.slice(vs, ve)) &&
+        !/^\s*\+(?!\+)/.test(executable.slice(ve + 1))
+      ) {
+        break;
+      }
+    }
+    return ve;
+  };
+  const getAssignmentIndex = () => {
+    if (assignmentIndexCache) return assignmentIndexCache;
+    const map = new Map();
+    const assignRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/g;
+    for (const m of executable.matchAll(assignRe)) {
+      if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
+      const name = m[1];
+      const vs = m.index + m[0].length;
+      const ve = scanExprEnd(vs);
+      let list = map.get(name);
+      if (!list) {
+        list = [];
+        map.set(name, list);
+      }
+      list.push({ vs, ve });
+    }
+    assignmentIndexCache = map;
+    return map;
+  };
+  const stripParensSpan = (start, end) => {
+    let lo = start;
+    let hi = end;
+    while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+    while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+    while (hi - lo >= 2 && executable[lo] === "(" && executable[hi - 1] === ")") {
+      let d = 0;
+      let wrapsAll = true;
+      for (let k = lo; k < hi - 1; k++) {
+        if (executable[k] === "(") d++;
+        else if (executable[k] === ")" && --d === 0) { wrapsAll = false; break; }
+      }
+      if (!wrapsAll || d !== 1) break;
+      lo++;
+      hi--;
+      while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+      while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+    }
+    return { lo, hi };
+  };
+  const concatCandidateSets = (leftSet, rightSet, budget) => {
+    const out = new Set();
+    for (const a of leftSet) {
+      for (const b of rightSet) {
+        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+        const combined = a + b;
+        if (combined.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+        out.add(combined);
+        if (out.size > MAX_CANDIDATES) return BUDGET_EXHAUSTED;
+      }
+    }
+    return out;
+  };
+  const resolveStaticStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
+    if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+    const { lo, hi } = stripParensSpan(start, end);
+    if (lo >= hi) return { values: null, hitCycle: false };
+    const execSlice = executable.slice(lo, hi);
+    const litSlice = literalSource.slice(lo, hi);
+    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+      const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
+      if (decoded === undefined) return { values: null, hitCycle: false };
+      if (decoded.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+      return { values: new Set([decoded]), hitCycle: false };
+    }
+    if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
+      let closedEarly = false;
+      let acc = new Set([""]);
+      let hitCycle = false;
+      let chunkStart = lo + 1;
+      for (let k = lo + 1; k < hi - 1; k++) {
+        if (executable[k] === "`") { closedEarly = true; break; }
+        if (executable[k] === "$" && executable[k + 1] === "{") {
+          const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
+          if (quasi === undefined) return { values: null, hitCycle };
+          acc = concatCandidateSets(acc, new Set([quasi]), budget);
+          if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          const exprClose = findMatchingClose(executable, k + 1, "{", "}");
+          if (exprClose < 0 || exprClose >= hi - 1) return { values: null, hitCycle };
+          const part = resolveStaticStringExpr(k + 2, exprClose, active, memo, budget);
+          if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          if (part.hitCycle) hitCycle = true;
+          if (!part.values || part.values.size === 0) return { values: null, hitCycle };
+          acc = concatCandidateSets(acc, part.values, budget);
+          if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          k = exprClose;
+          chunkStart = exprClose + 1;
+        }
+      }
+      if (!closedEarly) {
+        const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
+        if (tail === undefined) return { values: null, hitCycle };
+        acc = concatCandidateSets(acc, new Set([tail]), budget);
+        if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+        return { values: acc, hitCycle };
+      }
+    }
+    const parts = [];
+    let partStart = lo;
+    for (let k = lo, d = 0; k < hi; k++) {
+      const ch = executable[k];
+      if (ch === "(" || ch === "[" || ch === "{") d++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
+      else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
+        parts.push([partStart, k]);
+        partStart = k + 1;
+      }
+    }
+    if (parts.length > 0) {
+      parts.push([partStart, hi]);
+      let acc = new Set([""]);
+      let hitCycle = false;
+      for (const [ps, pe] of parts) {
+        const part = resolveStaticStringExpr(ps, pe, active, memo, budget);
+        if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+        if (part.hitCycle) hitCycle = true;
+        if (!part.values || part.values.size === 0) return { values: null, hitCycle };
+        acc = concatCandidateSets(acc, part.values, budget);
+        if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+      }
+      return { values: acc, hitCycle };
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
+      if (active.has(execSlice)) return { values: null, hitCycle: true };
+      if (memo.has(execSlice)) return { values: memo.get(execSlice), hitCycle: false };
+      const assigns = getAssignmentIndex().get(execSlice);
+      if (!assigns || assigns.length === 0) {
+        memo.set(execSlice, null);
+        return { values: null, hitCycle: false };
+      }
+      active.add(execSlice);
+      const combined = new Set();
+      let localCycle = false;
+      for (const { vs, ve } of assigns) {
+        if (--budget.remaining < 0) {
+          active.delete(execSlice);
+          return BUDGET_EXHAUSTED;
+        }
+        const res = resolveStaticStringExpr(vs, ve, active, memo, budget);
+        if (res === BUDGET_EXHAUSTED) {
+          active.delete(execSlice);
+          return BUDGET_EXHAUSTED;
+        }
+        if (res.hitCycle) localCycle = true;
+        if (res.values) {
+          for (const val of res.values) {
+            combined.add(val);
+            if (combined.size > MAX_CANDIDATES) {
+              active.delete(execSlice);
+              return BUDGET_EXHAUSTED;
+            }
+          }
+        }
+      }
+      active.delete(execSlice);
+      const finalValues = combined.size > 0 ? combined : null;
+      if (!localCycle) memo.set(execSlice, finalValues);
+      return { values: finalValues, hitCycle: localCycle };
+    }
+    return { values: null, hitCycle: false };
+  };
+  const resolveProvenStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
+    if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+    const { lo, hi } = stripParensSpan(start, end);
+    if (lo >= hi) return undefined;
+    const execSlice = executable.slice(lo, hi);
+    const litSlice = literalSource.slice(lo, hi);
+    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+      const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
+      if (decoded === undefined) return undefined;
+      return decoded.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : decoded;
+    }
+    if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
+      let closedEarly = false;
+      let out = "";
+      let chunkStart = lo + 1;
+      for (let k = lo + 1; k < hi - 1; k++) {
+        if (executable[k] === "`") { closedEarly = true; break; }
+        if (executable[k] === "$" && executable[k + 1] === "{") {
+          const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
+          if (quasi === undefined) return undefined;
+          out += quasi;
+          if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+          const exprClose = findMatchingClose(executable, k + 1, "{", "}");
+          if (exprClose < 0 || exprClose >= hi - 1) return undefined;
+          const part = resolveProvenStringExpr(k + 2, exprClose, active, memo, budget);
+          if (part === undefined || part === BUDGET_EXHAUSTED) return part;
+          out += part;
+          if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+          k = exprClose;
+          chunkStart = exprClose + 1;
+        }
+      }
+      if (!closedEarly) {
+        const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
+        if (tail === undefined) return undefined;
+        const full = out + tail;
+        return full.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : full;
+      }
+    }
+    const parts = [];
+    let partStart = lo;
+    for (let k = lo, d = 0; k < hi; k++) {
+      const ch = executable[k];
+      if (ch === "(" || ch === "[" || ch === "{") d++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
+      else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
+        parts.push([partStart, k]);
+        partStart = k + 1;
+      }
+    }
+    if (parts.length > 0) {
+      parts.push([partStart, hi]);
+      let out = "";
+      for (const [ps, pe] of parts) {
+        const val = resolveProvenStringExpr(ps, pe, active, memo, budget);
+        if (val === undefined || val === BUDGET_EXHAUSTED) return val;
+        out += val;
+        if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+      }
+      return out;
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
+      const esc = execSlice.replace(/\$/g, "\\$");
+      const refPath = blockPathAt(lo);
+      let best = null;
+      const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
+      for (const dm of executable.matchAll(declRe)) {
+        const namePos = dm.index + dm[0].indexOf(execSlice, dm[1].length);
+        const rawDeclPath = blockPathAt(dm.index);
+        let declPath = rawDeclPath;
+        if (dm[1] === "var") {
+          const encFn = functions.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
+          declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+        }
+        if (!isPathPrefix(declPath, refPath)) continue;
+        if (dm.index >= lo) continue;
+        if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
+          best = { dm, namePos, declPath };
+        }
+      }
+      if (!best) return undefined;
+      const cacheKey = `${execSlice}@${best.namePos}`;
+      if (active.has(cacheKey)) return undefined;
+      if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
+      if (Array.from(writeIndexes(execSlice)).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) return undefined;
+      const rhsStart = best.dm.index + best.dm[0].length;
+      const rhsEnd = scanExprEnd(rhsStart);
+      if (rhsEnd > lo) return undefined;
+      if (!initializerRunsBefore(executable, best.dm.index, rhsEnd, best.declPath, [lo], segments)) return undefined;
+      if (memo.has(cacheKey)) return memo.get(cacheKey);
+      active.add(cacheKey);
+      const val = resolveProvenStringExpr(rhsStart, rhsEnd, active, memo, budget);
+      active.delete(cacheKey);
+      if (val !== BUDGET_EXHAUSTED) memo.set(cacheKey, val);
+      return val;
+    }
+    return undefined;
+  };
+  const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
+    const { lo, hi } = stripParensSpan(start, end);
+    const execSlice = executable.slice(lo, hi);
+    if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
+      return true;
+    }
+    const val = resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
+    return val !== undefined && val !== BUDGET_EXHAUSTED && val !== "dispatchEvent";
+  };
+  const isGlobalWindowReceiver = openIdx => {
+    let end = openIdx;
+    while (end > 0 && /\s/.test(executable[end - 1])) end--;
+    if (end >= 2 && executable[end - 1] === "." && executable[end - 2] === "?") {
+      end -= 2;
+      while (end > 0 && /\s/.test(executable[end - 1])) end--;
+    }
+    let start = 0;
+    while (end > start && executable[end - 1] === ")") {
+      const open = findMatchingOpenParen(executable, end - 1);
+      if (open < 0) return false;
+      const beforeOpen = executable.slice(0, open).trimEnd();
+      if (/[\w$)\]]$/.test(beforeOpen)) return false;
+      start = open + 1;
+      end--;
+      while (end > start && /\s/.test(executable[end - 1])) end--;
+    }
+    const slice = executable.slice(start, end);
+    const m = /(?<![\w$.])(window|globalThis|self)$/.exec(slice);
+    if (!m) return false;
+    return !/\.\s*$/.test(executable.slice(0, start + m.index));
+  };
+  const memo = new Map();
+  const provenMemo = new Map();
+  const budget = { remaining: DEFAULT_WORK_BUDGET };
+  const computedCallRe = /\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\s*\()/y;
+  const bracketPairs = collectBracketPairsWithPrevToken(executable);
+  for (const { openIdx, closeIdx, prevType } of bracketPairs) {
+    if (closeIdx < 0) continue;
+    let nextNonWs = closeIdx + 1;
+    while (nextNonWs < executable.length && /\s/.test(executable[nextNonWs])) nextNonWs++;
+    const isPropertyAccess =
+      prevType === "ident" ||
+      prevType === "member" ||
+      prevType === "receiver-kw" ||
+      prevType === "optional-chain" ||
+      prevType === "close-paren" ||
+      prevType === "close-bracket" ||
+      prevType === "literal" ||
+      executable[nextNonWs] === ":";
+    if (!isPropertyAccess) continue;
+    const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);
+    if (resolved === BUDGET_EXHAUSTED) return true;
+    if (resolved.values?.has("dispatchEvent")) return true;
+    computedCallRe.lastIndex = closeIdx + 1;
+    const isComputedCall = prevType !== "literal" && computedCallRe.test(executable);
+    const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
+    if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
+  }
+  return false;
+}
+
+function hasSyntheticDispatchInScript(rawSource, isModule = false) {
+  const executable = blankNonCodeText(rawSource, false, {}, false, isModule);
+  const literalSource = blankNonCodeText(rawSource, true, {}, false, isModule);
+  return hasSyntheticDispatchInScope({ executable, literalSource, rawSource });
+}
+
 function initializerRunsBefore(executable, declarationIndex, initializedAt, declarationPath, positions, segments = []) {
   // An unbraced conditional/loop may skip the initializer. Require an ordinary
   // statement boundary rather than treating a lexical declaration as dominance.
@@ -3244,18 +3664,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
   const writeIndexes = name => {
     const id = name.replace(/\$/g, "\\$");
     const found = new Set();
-    const hasEnclosingOpenParens = (index, closeCount) => {
-      if (closeCount === 0) return true;
-      let i = index - 1, opens = 0;
-      while (i >= 0 && opens < closeCount) {
-        if (/\s/.test(executable[i])) { i--; continue; }
-        if (executable[i] === "(") { opens++; i--; continue; }
-        return false;
-      }
-      return opens === closeCount;
-    };
-    const countClosingParens = text => (text.match(/\)/g) ?? []).length;
-    const countOpeningParens = text => (text.match(/\(/g) ?? []).length;
+    const hasEnclosingOpenParens = (index, closeCount) =>
+      findEnclosingOpenParen(executable, index, closeCount) >= 0;
     for (const m of executable.matchAll(new RegExp(`(?<![\\w$.])${id}((?:\\s*\\))*)\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|\\+\\+|--)`, "g"))) {
       if (hasEnclosingOpenParens(m.index, countClosingParens(m[1]))) found.add(m.index);
     }
@@ -3452,7 +3862,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
                 break;
               }
             }
-          } else if (depth === 0 && ch === ";") {
+          } else if (depth === 0 && (ch === ";" || ch === ",")) {
             end = k;
             break;
           }
@@ -6627,349 +7037,18 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (!addEvMatch) return false;
       const addEvent = addEvMatch[2];
       const addCapture = extractCaptureOption(addArgs[2]?.text);
-      const BUDGET_EXHAUSTED = Symbol("budget_exhausted");
-      const MAX_CANDIDATES = 32;
-      const MAX_STRING_LEN = 256;
-      const DEFAULT_WORK_BUDGET = 1024;
-      let assignmentIndexCache = null;
-      const scanExprEnd = vs => {
-        let ve = vs;
-        for (let d = 0; ve < executable.length; ve++) {
-          const ch = executable[ve];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
-          else if (d === 0 && (ch === ";" || ch === ",")) break;
-          else if (
-            d === 0 &&
-            (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") &&
-            !/\+\s*$/.test(executable.slice(vs, ve)) &&
-            !/^\s*\+(?!\+)/.test(executable.slice(ve + 1))
-          ) {
-            break;
-          }
-        }
-        return ve;
-      };
-      const getAssignmentIndex = () => {
-        if (assignmentIndexCache) return assignmentIndexCache;
-        const map = new Map();
-        const assignRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/g;
-        for (const m of executable.matchAll(assignRe)) {
-          if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
-          const name = m[1];
-          const vs = m.index + m[0].length;
-          const ve = scanExprEnd(vs);
-          let list = map.get(name);
-          if (!list) {
-            list = [];
-            map.set(name, list);
-          }
-          list.push({ vs, ve });
-        }
-        assignmentIndexCache = map;
-        return map;
-      };
-      const stripParensSpan = (start, end) => {
-        let lo = start;
-        let hi = end;
-        while (lo < hi && /\s/.test(literalSource[lo])) lo++;
-        while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
-        while (hi - lo >= 2 && executable[lo] === "(" && executable[hi - 1] === ")") {
-          let d = 0;
-          let wrapsAll = true;
-          for (let k = lo; k < hi - 1; k++) {
-            if (executable[k] === "(") d++;
-            else if (executable[k] === ")" && --d === 0) { wrapsAll = false; break; }
-          }
-          if (!wrapsAll || d !== 1) break;
-          lo++;
-          hi--;
-          while (lo < hi && /\s/.test(literalSource[lo])) lo++;
-          while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
-        }
-        return { lo, hi };
-      };
-      const concatCandidateSets = (leftSet, rightSet, budget) => {
-        const out = new Set();
-        for (const a of leftSet) {
-          for (const b of rightSet) {
-            if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-            const combined = a + b;
-            if (combined.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-            out.add(combined);
-            if (out.size > MAX_CANDIDATES) return BUDGET_EXHAUSTED;
-          }
-        }
-        return out;
-      };
-      const resolveStaticStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
-        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-        const { lo, hi } = stripParensSpan(start, end);
-        if (lo >= hi) return { values: null, hitCycle: false };
-        const execSlice = executable.slice(lo, hi);
-        const litSlice = literalSource.slice(lo, hi);
-        if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
-          const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
-          if (decoded === undefined) return { values: null, hitCycle: false };
-          if (decoded.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-          return { values: new Set([decoded]), hitCycle: false };
-        }
-        if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
-          let closedEarly = false;
-          let acc = new Set([""]);
-          let hitCycle = false;
-          let chunkStart = lo + 1;
-          for (let k = lo + 1; k < hi - 1; k++) {
-            if (executable[k] === "`") { closedEarly = true; break; }
-            if (executable[k] === "$" && executable[k + 1] === "{") {
-              const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
-              if (quasi === undefined) return { values: null, hitCycle };
-              acc = concatCandidateSets(acc, new Set([quasi]), budget);
-              if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              const exprClose = findMatchingClose(executable, k + 1, "{", "}");
-              if (exprClose < 0 || exprClose >= hi - 1) return { values: null, hitCycle };
-              const part = resolveStaticStringExpr(k + 2, exprClose, active, memo, budget);
-              if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              if (part.hitCycle) hitCycle = true;
-              if (!part.values || part.values.size === 0) return { values: null, hitCycle };
-              acc = concatCandidateSets(acc, part.values, budget);
-              if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              k = exprClose;
-              chunkStart = exprClose + 1;
-            }
-          }
-          if (!closedEarly) {
-            const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
-            if (tail === undefined) return { values: null, hitCycle };
-            acc = concatCandidateSets(acc, new Set([tail]), budget);
-            if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-            return { values: acc, hitCycle };
-          }
-        }
-        const parts = [];
-        let partStart = lo;
-        for (let k = lo, d = 0; k < hi; k++) {
-          const ch = executable[k];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
-          else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
-            parts.push([partStart, k]);
-            partStart = k + 1;
-          }
-        }
-        if (parts.length > 0) {
-          parts.push([partStart, hi]);
-          let acc = new Set([""]);
-          let hitCycle = false;
-          for (const [ps, pe] of parts) {
-            const part = resolveStaticStringExpr(ps, pe, active, memo, budget);
-            if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-            if (part.hitCycle) hitCycle = true;
-            if (!part.values || part.values.size === 0) return { values: null, hitCycle };
-            acc = concatCandidateSets(acc, part.values, budget);
-            if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-          }
-          return { values: acc, hitCycle };
-        }
-        if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
-          if (active.has(execSlice)) return { values: null, hitCycle: true };
-          if (memo.has(execSlice)) return { values: memo.get(execSlice), hitCycle: false };
-          const assigns = getAssignmentIndex().get(execSlice);
-          if (!assigns || assigns.length === 0) {
-            memo.set(execSlice, null);
-            return { values: null, hitCycle: false };
-          }
-          active.add(execSlice);
-          const combined = new Set();
-          let localCycle = false;
-          for (const { vs, ve } of assigns) {
-            if (--budget.remaining < 0) {
-              active.delete(execSlice);
-              return BUDGET_EXHAUSTED;
-            }
-            const res = resolveStaticStringExpr(vs, ve, active, memo, budget);
-            if (res === BUDGET_EXHAUSTED) {
-              active.delete(execSlice);
-              return BUDGET_EXHAUSTED;
-            }
-            if (res.hitCycle) localCycle = true;
-            if (res.values) {
-              for (const val of res.values) {
-                combined.add(val);
-                if (combined.size > MAX_CANDIDATES) {
-                  active.delete(execSlice);
-                  return BUDGET_EXHAUSTED;
-                }
-              }
-            }
-          }
-          active.delete(execSlice);
-          const finalValues = combined.size > 0 ? combined : null;
-          if (!localCycle) memo.set(execSlice, finalValues);
-          return { values: finalValues, hitCycle: localCycle };
-        }
-        return { values: null, hitCycle: false };
-      };
-      const resolveProvenStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
-        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-        const { lo, hi } = stripParensSpan(start, end);
-        if (lo >= hi) return undefined;
-        const execSlice = executable.slice(lo, hi);
-        const litSlice = literalSource.slice(lo, hi);
-        if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
-          const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
-          if (decoded === undefined) return undefined;
-          return decoded.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : decoded;
-        }
-        if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
-          let closedEarly = false;
-          let out = "";
-          let chunkStart = lo + 1;
-          for (let k = lo + 1; k < hi - 1; k++) {
-            if (executable[k] === "`") { closedEarly = true; break; }
-            if (executable[k] === "$" && executable[k + 1] === "{") {
-              const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
-              if (quasi === undefined) return undefined;
-              out += quasi;
-              if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-              const exprClose = findMatchingClose(executable, k + 1, "{", "}");
-              if (exprClose < 0 || exprClose >= hi - 1) return undefined;
-              const part = resolveProvenStringExpr(k + 2, exprClose, active, memo, budget);
-              if (part === undefined || part === BUDGET_EXHAUSTED) return part;
-              out += part;
-              if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-              k = exprClose;
-              chunkStart = exprClose + 1;
-            }
-          }
-          if (!closedEarly) {
-            const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
-            if (tail === undefined) return undefined;
-            const full = out + tail;
-            return full.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : full;
-          }
-        }
-        const parts = [];
-        let partStart = lo;
-        for (let k = lo, d = 0; k < hi; k++) {
-          const ch = executable[k];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
-          else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
-            parts.push([partStart, k]);
-            partStart = k + 1;
-          }
-        }
-        if (parts.length > 0) {
-          parts.push([partStart, hi]);
-          let out = "";
-          for (const [ps, pe] of parts) {
-            const val = resolveProvenStringExpr(ps, pe, active, memo, budget);
-            if (val === undefined || val === BUDGET_EXHAUSTED) return val;
-            out += val;
-            if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-          }
-          return out;
-        }
-        if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
-          const esc = execSlice.replace(/\$/g, "\\$");
-          const refPath = blockPathAt(lo);
-          let best = null;
-          const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
-          for (const dm of executable.matchAll(declRe)) {
-            const namePos = dm.index + dm[0].indexOf(execSlice, dm[1].length);
-            const rawDeclPath = blockPathAt(dm.index);
-            let declPath = rawDeclPath;
-            if (dm[1] === "var") {
-              const encFn = functions.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
-              declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
-            }
-            if (!isPathPrefix(declPath, refPath)) continue;
-            if (dm.index >= lo) continue;
-            if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
-              best = { dm, namePos, declPath };
-            }
-          }
-          if (!best) return undefined;
-          const cacheKey = `${execSlice}@${best.namePos}`;
-          if (active.has(cacheKey)) return undefined;
-          if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
-          if (Array.from(writeIndexes(execSlice)).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) return undefined;
-          const rhsStart = best.dm.index + best.dm[0].length;
-          const rhsEnd = scanExprEnd(rhsStart);
-          if (rhsEnd > lo) return undefined;
-          if (!initializerRunsBefore(executable, best.dm.index, rhsEnd, best.declPath, [lo], selectedScript.segments)) return undefined;
-          if (memo.has(cacheKey)) return memo.get(cacheKey);
-          active.add(cacheKey);
-          const val = resolveProvenStringExpr(rhsStart, rhsEnd, active, memo, budget);
-          active.delete(cacheKey);
-          if (val !== BUDGET_EXHAUSTED) memo.set(cacheKey, val);
-          return val;
-        }
-        return undefined;
-      };
-      const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
-        const { lo, hi } = stripParensSpan(start, end);
-        const execSlice = executable.slice(lo, hi);
-        if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
-          return true;
-        }
-        const val = resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
-        return val !== undefined && val !== BUDGET_EXHAUSTED && val !== "dispatchEvent";
-      };
-      const isGlobalWindowReceiver = openIdx => {
-        let end = openIdx;
-        while (end > 0 && /\s/.test(executable[end - 1])) end--;
-        if (end >= 2 && executable[end - 1] === "." && executable[end - 2] === "?") {
-          end -= 2;
-          while (end > 0 && /\s/.test(executable[end - 1])) end--;
-        }
-        let start = 0;
-        while (end > start && executable[end - 1] === ")") {
-          const open = findMatchingOpenParen(executable, end - 1);
-          if (open < 0) return false;
-          const beforeOpen = executable.slice(0, open).trimEnd();
-          if (/[\w$)\]]$/.test(beforeOpen)) return false;
-          start = open + 1;
-          end--;
-          while (end > start && /\s/.test(executable[end - 1])) end--;
-        }
-        const slice = executable.slice(start, end);
-        const m = /(?<![\w$.])(window|globalThis|self)$/.exec(slice);
-        if (!m) return false;
-        return !/\.\s*$/.test(executable.slice(0, start + m.index));
-      };
-      const hasSyntheticDispatch = () => {
-        if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
-        const memo = new Map();
-        const provenMemo = new Map();
-        const budget = { remaining: DEFAULT_WORK_BUDGET };
-        const computedCallRe = /\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\s*\()/y;
-        const bracketPairs = collectBracketPairsWithPrevToken(executable);
-        for (const { openIdx, closeIdx, prevType } of bracketPairs) {
-          if (closeIdx < 0) continue;
-          let nextNonWs = closeIdx + 1;
-          while (nextNonWs < executable.length && /\s/.test(executable[nextNonWs])) nextNonWs++;
-          const isPropertyAccess =
-            prevType === "ident" ||
-            prevType === "member" ||
-            prevType === "receiver-kw" ||
-            prevType === "optional-chain" ||
-            prevType === "close-paren" ||
-            prevType === "close-bracket" ||
-            prevType === "literal" ||
-            executable[nextNonWs] === ":";
-          if (!isPropertyAccess) continue;
-          const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);
-          if (resolved === BUDGET_EXHAUSTED) return true;
-          if (resolved.values?.has("dispatchEvent")) return true;
-          computedCallRe.lastIndex = closeIdx + 1;
-          const isComputedCall = prevType !== "literal" && computedCallRe.test(executable);
-          const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
-          if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
-        }
-        return false;
-      };
+      const hasSyntheticDispatch = () =>
+        hasSyntheticDispatchInScope({
+          executable,
+          literalSource,
+          rawSource,
+          functions,
+          blockPathAt,
+          isPathPrefix,
+          isBindingVisibleAt,
+          writeIndexes,
+          segments: selectedScript.segments,
+        });
       const isPostDispatchLifecycleRegistration = (startPos, endPos, isFnExpr = false) => {
         if (addEvent !== "DOMContentLoaded") return false;
         if (hasSyntheticDispatch()) return false;
@@ -8244,10 +8323,15 @@ function compare(source, page) {
   };
 }
 
+export { blankNonCodeText, collectBracketPairsWithPrevToken, hasSyntheticDispatchInScript };
+
 // --------------------------------------------------------------------------
 // エントリポイント
 // --------------------------------------------------------------------------
 
+const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMain) {
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith("--")));
 const positional = args.filter((a) => !a.startsWith("--"));
@@ -8447,4 +8531,5 @@ if (process.exitCode === undefined) {
       }
     }
   }
+}
 }

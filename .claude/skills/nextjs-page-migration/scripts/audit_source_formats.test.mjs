@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+	blankNonCodeText,
+	collectBracketPairsWithPrevToken,
+	hasSyntheticDispatchInScript,
+} from "./audit_source_parity.mjs";
 
 const script = fileURLToPath(new URL("./audit_source_parity.mjs", import.meta.url));
 function audit(source, page) {
@@ -4339,7 +4344,19 @@ test("handles let[id] member reads, untracked-condition timer ternaries, private
 
 	// 5. Line 5657: Computed property keys resolving to dispatchEvent and dynamic computed calls withhold the load exemption while ordinary load registrations remain eligible.
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['dispatch' + 'Event'](new Event('load'));`), 1);
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window[\`dispatch\${'Event'}\`](new Event('load'));`), 1);
+	const tplDispatch = `window[\`dispatch\${'Event'}\`](new Event('load'));`;
+	const tplUnrelated = `window[\`scroll\${'To'}\`](0, 0);`;
+	const tplDispatchPairs = collectBracketPairsWithPrevToken(blankNonCodeText(tplDispatch, false));
+	const tplUnrelatedPairs = collectBracketPairsWithPrevToken(blankNonCodeText(tplUnrelated, false));
+	assert.equal(tplDispatchPairs.length, 1);
+	assert.equal(tplDispatchPairs[0].prevType, "ident");
+	assert.equal(tplUnrelatedPairs.length, 1);
+	assert.equal(tplUnrelatedPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript(tplDispatch), true);
+	assert.equal(hasSyntheticDispatchInScript(tplUnrelated), false);
+	// CLI conservatively rejects renderer scopes containing template interpolations regardless of key.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${tplDispatch}`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${tplUnrelated}`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const key = 'dispatchEvent'; window[key](new Event('load'));`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window[getKey()](new Event('load'));`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const key = 'dispatch' + 'Event'; const fn = window[key]; fn.call(window, new Event('load'));`), 1);
@@ -4509,10 +4526,10 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${litBody} }, 0); const alias = other ?? id; clearTimeout(alias);`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id || 0; clearTimeout(alias);`), 1);
 	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id || other; clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = unknown || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const unknown = Number(0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = unknown || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let other = setTimeout(() => {}, 0); other = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
-	assert.equal(run(`let other; if (cond) other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
-	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = cond && other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = Boolean(0); let other; if (cond) other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = Boolean(0); const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = cond && other || id; clearTimeout(alias);`), 1);
 
 	// 3. Line 4203: DOM writes are allowed when the receiver is proven detached and unable to reach the document before queryAt, while document.body and unresolved receivers stay blocking.
 	assert.equal(run(`const scratch = document.createElement('div'); scratch.innerHTML = '<div id="c1"></div>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
@@ -4531,7 +4548,19 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`box.innerHTML = '<div id="c1"></div>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
 
 	// 4. Line 6531: One-pass bracket discovery handles template interpolations and continues withholding load exemption on budget exhaustion.
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'dispatch'; const b = 'Event'; const s = \`x\${window[a + b](new Event('load'))}\`;`), 1);
+	const interpDispatch = `const a = 'dispatch'; const b = 'Event'; const s = \`x\${window[a + b](new Event('load'))}\`;`;
+	const interpUnrelated = `const a = 'scroll'; const b = 'To'; const s = \`x\${window[a + b](0, 0)}\`;`;
+	const interpDispatchPairs = collectBracketPairsWithPrevToken(blankNonCodeText(interpDispatch, false));
+	const interpUnrelatedPairs = collectBracketPairsWithPrevToken(blankNonCodeText(interpUnrelated, false));
+	assert.equal(interpDispatchPairs.length, 1);
+	assert.equal(interpDispatchPairs[0].prevType, "ident");
+	assert.equal(interpUnrelatedPairs.length, 1);
+	assert.equal(interpUnrelatedPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript(interpDispatch), true);
+	assert.equal(hasSyntheticDispatchInScript(interpUnrelated), false);
+	// CLI conservatively rejects interpolated renderer scopes as unresolved.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${interpDispatch}`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${interpUnrelated}`), 1);
 	const manyPropBrackets = Array.from({ length: 1200 }, () => "o[0];").join(" ");
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const o = {}; ${manyPropBrackets}`), 1);
 
@@ -4541,7 +4570,62 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); while (false) { var alias = draw; } document.removeEventListener('DOMContentLoaded', alias);`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function init() { async function detach() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', alias); } detach(); return; var alias = draw; } init();`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) { var alias = draw; } else { document.removeEventListener('DOMContentLoaded', alias); }`), 0);
-	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
+	assert.equal(run(`const cond = true; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function init() { async function detach() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', alias); } detach(); var alias = draw; } init();`), 1);
+});
+
+test("handles U+2028/U+2029 arrow boundaries, strict-directive comment terminators, grouped reassignment targets, leading-decimal numeric tokens, and comma-separated object initializers", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 534: Expression-bodied arrow ends on U+2028/U+2029 while preserving next-line .bind(...) continuations.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const f = id => foo()\u2028clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const f = id => foo()\u2029clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\n.bind(null, clearTimeout(id));`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\u2028.bind(null, clearTimeout(id));`), 0);
+
+	// 2. Line 795: U+2028/U+2029/CR inside block comments terminate "use strict" directives without shifting offsets, while comments without line terminators do not.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2028*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2029*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\r*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); (function outer() { 'use strict'/* no newline */ + ''; { function id() {} } clearTimeout(id); })();`), 0);
+
+	// 3. Line 1095: isReassigned recognizes grouped assignment targets while keeping left-only proof when other is never reassigned.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other) = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ((other)) = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other)++; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other) of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; if (other) ++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); { let other = 1; (other) = 0; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 4. Lines 1639-1642 & 3059-3062: Leading-decimal literals (.5) preserve following member-access dots and for-of separator recognition in both scanners.
+	const htmlLeadDec = "<main><p>Leading decimal for-of test</p></main>";
+	const jsxLeadDecForOf = `export default function Page() { return <main><p data-a={(() => { for (.5.x of /}/g) {} return 1; })() || 2 > 1}>Leading decimal for-of test</p></main>; }`;
+	assert.equal(audit(htmlLeadDec, jsxLeadDecForOf).status, 0);
+	assert.equal(audit(htmlLeadDec, jsxLeadDecForOf.replace("Leading decimal for-of test", "Other")).status, 1);
+	const jsxLeadDecBin = `export default function Page() { return <main><p data-a={(() => { const of = 2; for (of + .5 / 2; false; ) {} return "/"; })()}>Leading decimal for-of test</p></main>; }`;
+	assert.equal(audit(htmlLeadDec, jsxLeadDecBin).status, 0);
+	assert.equal(audit(htmlLeadDec, jsxLeadDecBin.replace("Leading decimal for-of test", "Other")).status, 1);
+	const leadDecPairs = collectBracketPairsWithPrevToken(blankNonCodeText("for (.5.x of [0]) {}", false));
+	assert.equal(leadDecPairs.length, 1);
+	assert.equal(leadDecPairs[0].prevType, "for-of");
+	assert.equal(hasSyntheticDispatchInScript("for (.5.x of [window['dispatchEvent']]) {}"), true);
+	assert.equal(hasSyntheticDispatchInScript("for (.5.x of [window['scrollTo']]) {}"), false);
+	const ofIdentPairs = collectBracketPairsWithPrevToken(blankNonCodeText("const of = {}; of['dispatchEvent'];", false));
+	assert.equal(ofIdentPairs.length, 1);
+	assert.equal(ofIdentPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript("const of = {}; of['dispatchEvent'];"), true);
+
+	// 5. Line 3455: Initializer scan stops at top-level declarator commas while keeping commas inside objects and grouped expressions.
+	assert.equal(run(`const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {}, writeln() {} }, other = 1; logger.writeln('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write: (a, b) => {}, writeln() {} }, other = 1; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const msg = ('ready'), other = 1; const logger = { write() {} }; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const noop = (a, b) => {}, other = 1; const logger = { write: noop }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
 });
