@@ -336,7 +336,18 @@ for level in low medium high xhigh; do
     echo "$level HTTP $status_code: $body" >&2
     exit 1
   fi
-  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
+  interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
+    echo "$level invalid JSON response: $body" >&2
+    exit 1
+  }
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
+    echo "$level failed to parse usage: $body" >&2
+    exit 1
+  }
+  if [[ "$interaction_status" != "completed" ]]; then
+    echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
+    exit 1
+  fi
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
 ```
@@ -488,16 +499,26 @@ print(f"interaction_id={interaction_id}")
 
 # ポーリング(期限付き)
 deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
-while interaction.status in ("in_progress", "queued"):
+
+
+def check_deadline(status: str) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError(
-            f"polling timed out (status={interaction.status}, id={interaction_id}); "
+            f"polling timed out (status={status}, id={interaction_id}); "
             "同じ interaction_id で client.interactions.get(id=...) による再開や "
             "client.interactions.cancel(id=...) によるキャンセルを行ってください"
         )
+    return remaining
+
+
+while interaction.status in ("in_progress", "queued"):
+    remaining = check_deadline(interaction.status)
     time.sleep(min(5, remaining))
-    interaction = client.interactions.get(id=interaction_id)
+    remaining = check_deadline(interaction.status)
+    interaction = client.interactions.get(id=interaction_id, timeout=remaining)
+
+check_deadline(interaction.status)
 
 if interaction.status == "failed":
     raise RuntimeError(f"failed (id={interaction_id}): {interaction.errors}")  # クォータ枯渇など失敗詳細の判別
