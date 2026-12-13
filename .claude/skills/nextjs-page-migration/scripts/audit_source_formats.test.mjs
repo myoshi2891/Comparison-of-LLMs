@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -4584,8 +4584,9 @@ test("handles U+2028/U+2029 arrow boundaries, strict-directive comment terminato
 	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
 
 	// 1. Line 534: Expression-bodied arrow ends on U+2028/U+2029 while preserving next-line .bind(...) continuations.
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const f = id => foo()\u2028clearTimeout(id);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const f = id => foo()\u2029clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2028clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2029clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2028void 0;`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\n.bind(null, clearTimeout(id));`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\u2028.bind(null, clearTimeout(id));`), 0);
 
@@ -4628,4 +4629,68 @@ test("handles U+2028/U+2029 arrow boundaries, strict-directive comment terminato
 	assert.equal(run(`const logger = { write: (a, b) => {}, writeln() {} }, other = 1; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const msg = ('ready'), other = 1; const logger = { write() {} }; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
 	assert.equal(run(`const noop = (a, b) => {}, other = 1; const logger = { write: noop }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+});
+
+test("handles multiline grouped postfix updates, preceding-token prefix update checks, symlink CLI entrypoints, and throwing later declarators", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 920: Grouped postfix updates allow line breaks inside the parenthesized target while rejecting line breaks after it.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other\n)++; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ((other\n)\n)--; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (other)\n++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (other\n)\n++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 2. Line 933: Prefix-update scan checks the preceding token so postfix updates never bleed across lines into the next expression, while preserving genuine prefix updates.
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count++\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (count)++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); const arr = [0]; arr[0]++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count+++other; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); let count = 0; count\n++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); let count = 0; if (count) ++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); function bump() { return ++\n(other); } bump(); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+
+	// 3. Line 3865: Comma-separated declarations verify every later declarator; throwing later initializers block certification while non-throwing ones preserve it.
+	assert.equal(run(`const logger = { write() {} }, boom = fail(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, ok = 1, boom = fail(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = null.prop; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = (() => { throw new Error('boom'); })(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, { a } = null; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, bad = document.createElement('1bad'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const msg = ('ready'), boom = fail(); const logger = { write() {} }; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`let logger = { write() {} }, unused, note = document.createElement('span'), meta = { ok: true }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Line 8332: CLI execution through a symlink still runs argument validation and audits, while importing stays side-effect free.
+	const dir = mkdtempSync(join(tmpdir(), "audit-symlink-"));
+	try {
+		const linkPath = join(dir, "audit-link.mjs");
+		symlinkSync(script, linkPath);
+		const noArgs = spawnSync(process.execPath, [linkPath], { encoding: "utf8" });
+		assert.ifError(noArgs.error);
+		assert.equal(noArgs.status, 2);
+		assert.match(noArgs.stderr, /usage:/);
+
+		const srcPath = join(dir, "source.html");
+		const pagePath = join(dir, "page.tsx");
+		writeFileSync(srcPath, "<main><p>Symlink check</p></main>");
+		writeFileSync(pagePath, "export default function Page() { return <main><p>Symlink check</p></main>; }");
+		const okRun = spawnSync(process.execPath, [linkPath, srcPath, pagePath, "--json"], { encoding: "utf8" });
+		assert.ifError(okRun.error);
+		assert.equal(okRun.status, 0);
+		assert.equal(JSON.parse(okRun.stdout).blocking, false);
+
+		writeFileSync(pagePath, "export default function Page() { return <main><p>Different</p></main>; }");
+		const failRun = spawnSync(process.execPath, [linkPath, srcPath, pagePath, "--json"], { encoding: "utf8" });
+		assert.ifError(failRun.error);
+		assert.equal(failRun.status, 1);
+		assert.equal(JSON.parse(failRun.stdout).blocking, true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

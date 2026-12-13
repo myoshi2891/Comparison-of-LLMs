@@ -22,7 +22,7 @@
  *   2 = 引数エラー / ファイル未検出
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MERMAID_DIAGRAM_DECLARATION } from "../../fix-mermaid/scripts/mermaid-diagram-types.mjs";
@@ -917,7 +917,7 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     for (const w of executable.matchAll(postWriteRe)) {
       const at = w.index;
       if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
-      if (w[3] && /[\r\n\u2028\u2029]/.test(w[1] + w[2])) continue;
+      if (w[3] && /[\r\n\u2028\u2029]/.test(w[2])) continue;
       const closeCount = countClosingParens(w[1]);
       const outerOpen = findEnclosingOpenParen(executable, at, closeCount);
       if (outerOpen < 0) continue;
@@ -929,11 +929,35 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
       }
       if (resolveBindingKey(name, at) === scopeKey) return true;
     }
+    const isPostfixUpdateOp = opIndex => {
+      if (opIndex > 0 && executable[opIndex - 1] === executable[opIndex]) return true;
+      let j = opIndex - 1;
+      while (j >= 0 && /\s/.test(executable[j])) {
+        if (/[\r\n\u2028\u2029]/.test(executable[j])) return false;
+        j--;
+      }
+      if (j < 0) return false;
+      const prevCh = executable[j];
+      if (prevCh === "]") return true;
+      if (prevCh === ")") {
+        const open = findMatchingOpenParen(executable, j);
+        if (open < 0) return false;
+        return !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, open).trimEnd());
+      }
+      if (JS_IDENT_CONT_END_RE.test(prevCh) || prevCh === "}") {
+        const prevWord = /(?<![\p{ID_Continue}$\u200C\u200D])(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*$/u.exec(executable.slice(0, j + 1));
+        if (!prevWord) return false;
+        if (/\.\s*$/.test(executable.slice(0, prevWord.index))) return true;
+        return !/^(?:return|throw|case|default|else|do|typeof|void|delete|in|instanceof|new|await|yield)$/.test(prevWord[0]);
+      }
+      return false;
+    };
     const preWriteRe = new RegExp(
       String.raw`(?:\+\+|--)\s*((?:\(\s*)*)${esc}((?:\s*\))*)(?![\w$])`,
       "g"
     );
     for (const w of executable.matchAll(preWriteRe)) {
+      if (isPostfixUpdateOp(w.index)) continue;
       if (countOpeningParens(w[1]) !== countClosingParens(w[2])) continue;
       const at = w.index + w[0].length - w[2].length - name.length;
       if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
@@ -3837,6 +3861,133 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (!equals) return undefined;
       const start = d.index + d[0].length + equals[0].length;
       let end = -1;
+      let declEnd = -1;
+      const isProvenNonThrowingInit = (execExpr, rawExpr) => {
+        let lo = 0;
+        let hi = execExpr.length;
+        while (lo < hi && /\s/.test(execExpr[lo])) lo++;
+        while (hi > lo && /\s/.test(execExpr[hi - 1])) hi--;
+        while (hi - lo >= 2 && execExpr[lo] === "(" && execExpr[hi - 1] === ")") {
+          let pDepth = 0;
+          let wrapsAll = true;
+          for (let i = lo; i < hi - 1; i++) {
+            if (execExpr[i] === "(") pDepth++;
+            else if (execExpr[i] === ")" && --pDepth === 0) { wrapsAll = false; break; }
+          }
+          if (!wrapsAll || pDepth !== 1) break;
+          lo++;
+          hi--;
+          while (lo < hi && /\s/.test(execExpr[lo])) lo++;
+          while (hi > lo && /\s/.test(execExpr[hi - 1])) hi--;
+        }
+        const e = execExpr.slice(lo, hi);
+        const r = rawExpr.slice(lo, hi);
+        if (e === "") return false;
+        if (/^(?:true|false|null)$/.test(e)) return true;
+        if (e === "undefined") return isUnshadowedGlobalBinding("undefined");
+        if (/^(?:[+-]\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$/.test(e)) return true;
+        if (/^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(e)) return true;
+        if (/^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(e)) return true;
+        const voidMatch = /^void(?![\w$])\s*/.exec(e);
+        if (voidMatch) return isProvenNonThrowingInit(e.slice(voidMatch[0].length), r.slice(voidMatch[0].length));
+        const createElMatch = /^document\s*\.\s*createElement\s*\(\s*('(?:[ \t\r\n]*)'|"(?:[ \t\r\n]*)"|\x60(?:[ \t\r\n]*)\x60)\s*\)$/.exec(e);
+        if (createElMatch) {
+          if (!isUnshadowedGlobalBinding("document")) return false;
+          const argStart = e.indexOf(createElMatch[1], e.indexOf("(") + 1);
+          const tag = decodeStaticStringKey(r.slice(argStart, argStart + createElMatch[1].length));
+          return typeof tag === "string" && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag);
+        }
+        if (/^(?:async\s+)?function(?:\s*\*|\s+[A-Za-z_$][\w$]*)?\s*\(/.test(e) && e.endsWith("}")) {
+          const openP = e.indexOf("(");
+          const closeP = findMatchingClose(e, openP, "(", ")");
+          if (closeP > openP) {
+            const afterP = e.slice(closeP + 1).trimStart();
+            const openB = e.indexOf("{", closeP + 1);
+            if (afterP.startsWith("{") && openB >= 0 && findMatchingClose(e, openB, "{", "}") === e.length - 1) return true;
+          }
+        }
+        const arrowMatch = /^(?:async\s+)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/.exec(e);
+        if (arrowMatch && e.endsWith("}")) {
+          const openB = arrowMatch[0].length - 1;
+          if (findMatchingClose(e, openB, "{", "}") === e.length - 1) return true;
+        }
+        if (e.startsWith("[") && e.endsWith("]") && findMatchingClose(e, 0, "[", "]") === e.length - 1) {
+          const innerE = e.slice(1, -1);
+          const innerR = r.slice(1, -1);
+          let aDepth = 0;
+          let itemStart = 0;
+          const items = [];
+          for (let i = 0; i < innerE.length; i++) {
+            const ch = innerE[i];
+            if (ch === "(" || ch === "[" || ch === "{") aDepth++;
+            else if (ch === ")" || ch === "]" || ch === "}") { if (aDepth === 0) return false; aDepth--; }
+            else if (ch === "," && aDepth === 0) { items.push([itemStart, i]); itemStart = i + 1; }
+          }
+          if (aDepth !== 0) return false;
+          items.push([itemStart, innerE.length]);
+          return items.every(([s, t], idx) => {
+            const partE = innerE.slice(s, t).trim();
+            if (partE === "") return idx === items.length - 1 || items.length > 1;
+            if (partE.startsWith("...")) return false;
+            return isProvenNonThrowingInit(innerE.slice(s, t), innerR.slice(s, t));
+          });
+        }
+        if (e.startsWith("{") && e.endsWith("}") && findMatchingClose(e, 0, "{", "}") === e.length - 1) {
+          const innerE = e.slice(1, -1);
+          const innerR = r.slice(1, -1);
+          let oDepth = 0;
+          let entryStart = 0;
+          const entries = [];
+          for (let i = 0; i < innerE.length; i++) {
+            const ch = innerE[i];
+            if (ch === "(" || ch === "[" || ch === "{") oDepth++;
+            else if (ch === ")" || ch === "]" || ch === "}") { if (oDepth === 0) return false; oDepth--; }
+            else if (ch === "," && oDepth === 0) { entries.push([entryStart, i]); entryStart = i + 1; }
+          }
+          if (oDepth !== 0) return false;
+          entries.push([entryStart, innerE.length]);
+          return entries.every(([s, t]) => {
+            const partE = innerE.slice(s, t).trim();
+            if (partE === "") return true;
+            if (partE.startsWith("...") || partE.startsWith("[")) return false;
+            let colonIdx = -1;
+            let cDepth = 0;
+            for (let i = 0; i < partE.length; i++) {
+              const ch = partE[i];
+              if (ch === "(" || ch === "[" || ch === "{") cDepth++;
+              else if (ch === ")" || ch === "]" || ch === "}") { if (cDepth === 0) return false; cDepth--; }
+              else if (ch === ":" && cDepth === 0) { colonIdx = i; break; }
+            }
+            if (colonIdx >= 0) {
+              const keyE = partE.slice(0, colonIdx).trim();
+              if (!/^(?:[A-Za-z_$][\w$]*|'[ \t\r\n]*'|"[ \t\r\n]*"|\d+)$/.test(keyE)) return false;
+              const rawPart = innerR.slice(s, t);
+              const trimOffset = innerE.slice(s, t).indexOf(partE);
+              return isProvenNonThrowingInit(partE.slice(colonIdx + 1), rawPart.slice(trimOffset + colonIdx + 1));
+            }
+            const openP = partE.indexOf("(");
+            if (openP > 0 && partE.endsWith("}")) {
+              const closeP = findMatchingClose(partE, openP, "(", ")");
+              const openB = closeP > openP ? partE.indexOf("{", closeP + 1) : -1;
+              if (openB >= 0 && partE.slice(closeP + 1, openB).trim() === "" && findMatchingClose(partE, openB, "{", "}") === partE.length - 1) {
+                const head = partE.slice(0, openP).trim();
+                return /^(?:(?:async|get|set)\s+)?(?:\*\s*)?(?:[A-Za-z_$][\w$]*|'[ \t\r\n]*'|"[ \t\r\n]*")$/.test(head);
+              }
+            }
+            return false;
+          });
+        }
+        return false;
+      };
+      const isNonThrowingLaterDeclarator = (declStart, declLimit, isConstDecl) => {
+        const execDecl = executable.slice(declStart, declLimit);
+        const rawDecl = rawSource.slice(declStart, declLimit);
+        const idMatch = /^\s*([A-Za-z_$][\w$]*)\s*(?:(=)(?![=>])|$)/.exec(execDecl);
+        if (!idMatch) return false;
+        if (!idMatch[2]) return !isConstDecl && execDecl.slice(idMatch[0].length).trim() === "";
+        const initOffset = idMatch[0].length;
+        return isProvenNonThrowingInit(execDecl.slice(initOffset), rawDecl.slice(initOffset));
+      };
       if (allowBraceInit) {
         let depth = 0;
         let firstNonWs = start;
@@ -3867,11 +4018,58 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             break;
           }
         }
+        if (end >= 0 && executable[end] === ",") {
+          const isConstDecl = /^const\b/.test(d[0]);
+          let scanDepth = 0;
+          let itemStart = end + 1;
+          let restOk = true;
+          for (let k = end + 1; k <= executable.length; k++) {
+            const ch = k < executable.length ? executable[k] : "";
+            if (k === executable.length) {
+              if (scanDepth !== 0) { restOk = false; break; }
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              declEnd = k;
+              break;
+            }
+            if (ch === "(" || ch === "[" || ch === "{") scanDepth++;
+            else if (ch === ")" || ch === "]" || ch === "}") {
+              if (scanDepth === 0) {
+                if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+                declEnd = k;
+                break;
+              }
+              scanDepth--;
+            } else if (scanDepth === 0 && ch === ",") {
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              itemStart = k + 1;
+            } else if (scanDepth === 0 && ch === ";") {
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              declEnd = k;
+              break;
+            } else if (scanDepth === 0 && /[\r\n\u2028\u2029]/.test(ch)) {
+              const beforeNl = executable.slice(itemStart, k).trimEnd();
+              const afterNl = executable.slice(k + 1);
+              const continues =
+                beforeNl === "" ||
+                /(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.,]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await|yield))$/u.test(beforeNl) ||
+                /^\s*(?:[([`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(afterNl);
+              if (!continues) {
+                if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+                declEnd = k;
+                break;
+              }
+            }
+          }
+          if (!restOk) return undefined;
+        } else {
+          declEnd = end;
+        }
       } else {
         end = executable.indexOf(";", start);
+        declEnd = end;
       }
-      if (end < 0 || end > at) return undefined;
-      if (!initializerRunsBefore(executable, d.index, end, pathAt(d.index), [at])) return undefined;
+      if (end < 0 || declEnd < 0 || declEnd > at) return undefined;
+      if (!initializerRunsBefore(executable, d.index, declEnd, pathAt(d.index), [at])) return undefined;
       const execRaw = executable.slice(start, end);
       const lead = execRaw.length - execRaw.trimStart().length;
       const trail = execRaw.length - execRaw.trimEnd().length;
@@ -8329,7 +8527,17 @@ export { blankNonCodeText, collectBracketPairsWithPrevToken, hasSyntheticDispatc
 // エントリポイント
 // --------------------------------------------------------------------------
 
-const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  const selfPath = fileURLToPath(import.meta.url);
+  const entryPath = resolve(process.argv[1]);
+  if (entryPath === selfPath) return true;
+  try {
+    return realpathSync(entryPath) === realpathSync(selfPath);
+  } catch {
+    return false;
+  }
+})();
 
 if (isMain) {
 const args = process.argv.slice(2);
