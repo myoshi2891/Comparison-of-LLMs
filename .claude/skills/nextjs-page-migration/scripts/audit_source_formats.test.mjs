@@ -4594,6 +4594,14 @@ test("handles U+2028/U+2029 arrow boundaries, strict-directive comment terminato
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2028*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2029*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\r*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	const crBlockSrc = "'use strict'/*\r*/void 0;";
+	const crOffset = crBlockSrc.indexOf("\r");
+	const blankedCrExec = blankNonCodeText(crBlockSrc, false);
+	const blankedCrLit = blankNonCodeText(crBlockSrc, true);
+	assert.equal(blankedCrExec.length, crBlockSrc.length);
+	assert.equal(blankedCrExec[crOffset], "\r");
+	assert.equal(blankedCrLit.length, crBlockSrc.length);
+	assert.equal(blankedCrLit[crOffset], "\r");
 	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); (function outer() { 'use strict'/* no newline */ + ''; { function id() {} } clearTimeout(id); })();`), 0);
 
 	// 3. Line 1095: isReassigned recognizes grouped assignment targets while keeping left-only proof when other is never reassigned.
@@ -4693,4 +4701,57 @@ test("handles multiline grouped postfix updates, preceding-token prefix update c
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("handles grouped prefix member suffixes, call-enclosed prefix updates, unspaced grouped for-of targets, synthetic dispatch binding checks, and document.createElement mutations", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 956: Prefix increment/decrement rejects member-access suffixes (. or [) while preserving bare/grouped binding writes.
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++(other).value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++other.value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++(other)[0]; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); --((other)).value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+
+	// 2. Line 961: Prefix-update paren balancing ignores enclosing call parentheses while rejecting member updates inside calls.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); consume(--other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); consume(--(other)); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); if (--other) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); consume(--(other).value); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); consume(--(other)[0]); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 3. Line 967: For-of/in target matching recognizes unspaced grouped targets and balanced fallback headers while keeping otherof distinct.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (((other))of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other) of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)of[0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)in { a: 1 }) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([((other))] of [[0]]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let otherof of [0]) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 4. Line 3632: hasSyntheticDispatchInScript checks binding visibility and writes for identifier keys while preserving literal and template resolution.
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; key = getMethod(); window[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; consume(--key); window[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; function f(key) { window[key](new Event('load')); }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; try {} catch (key) { window[key](new Event('load')); }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`window['dispatchEvent'](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window['scrollTo'](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`dispatch\${'Event'}\`](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`scroll\${'To'}\`](0, 0);`), false);
+
+	// 5. Line 3895: document.createElement non-throwing proof rejects replaced/deleted/mutated createElement while accepting intact calls.
+	assert.equal(run(`document.createElement = () => { throw new Error('boom'); }; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document['createElement'] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document[\`createElement\`] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`Document.prototype.createElement = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`delete document.createElement; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`Object.defineProperty(document, 'createElement', { value: fn }); const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document['title'] = 'ok'; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
 });
