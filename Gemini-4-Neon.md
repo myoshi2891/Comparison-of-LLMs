@@ -479,10 +479,18 @@ flowchart TD
 
 ```python
 import os
+import queue
+import threading
 import time
 from google import genai
+from google.genai import types
 
 client = genai.Client()
+poll_client = genai.Client(
+    http_options=types.HttpOptions(
+        retry_options=types.HttpRetryOptions(attempts=1),  # ポーリング側の SDK リトライ / Retry-After 待機を無効化
+    ),
+)
 
 interaction = client.interactions.create(
     model="gemini-4-neon",
@@ -501,22 +509,47 @@ print(f"interaction_id={interaction_id}")
 deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
 
 
+def timeout_error(status: str) -> TimeoutError:
+    return TimeoutError(
+        f"polling timed out (status={status}, id={interaction_id}); "
+        "同じ interaction_id で client.interactions.get(id=...) による再開や "
+        "client.interactions.cancel(id=...) によるキャンセルを行ってください"
+    )
+
+
 def check_deadline(status: str) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError(
-            f"polling timed out (status={status}, id={interaction_id}); "
-            "同じ interaction_id で client.interactions.get(id=...) による再開や "
-            "client.interactions.cancel(id=...) によるキャンセルを行ってください"
-        )
+        raise timeout_error(status)
     return remaining
+
+
+def get_with_deadline(status: str):
+    remaining = check_deadline(status)
+    result: queue.Queue = queue.Queue(maxsize=1)
+
+    def fetch() -> None:
+        try:
+            result.put((True, poll_client.interactions.get(id=interaction_id, timeout=remaining)))
+        except Exception as exc:
+            result.put((False, exc))
+
+    # SDK リトライや Retry-After 待機が残る場合でも、残り時間を超えてブロックしないよう上限を強制
+    threading.Thread(target=fetch, daemon=True).start()
+    try:
+        ok, value = result.get(timeout=check_deadline(status))
+    except queue.Empty:
+        raise timeout_error(status) from None
+    if not ok:
+        check_deadline(status)
+        raise value
+    return value
 
 
 while interaction.status in ("in_progress", "queued"):
     remaining = check_deadline(interaction.status)
     time.sleep(min(5, remaining))
-    remaining = check_deadline(interaction.status)
-    interaction = client.interactions.get(id=interaction_id, timeout=remaining)
+    interaction = get_with_deadline(interaction.status)
 
 check_deadline(interaction.status)
 
