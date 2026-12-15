@@ -482,19 +482,12 @@ flowchart TD
 **[第三者]** Apidog が Google のガイドをもとに示した形です。`background` を指定しても `max_output_tokens` を指定しないと、65,536トークンで止まります。上限は 1,048,576 から入力トークンを引いた値までです。
 
 ```python
-import os
-import queue
-import threading
+import asyncio
 import time
 from google import genai
 from google.genai import errors, types
 
 client = genai.Client()
-poll_client = genai.Client(
-    http_options=types.HttpOptions(
-        retry_options=types.HttpRetryOptions(attempts=1),  # ポーリング側の SDK リトライ / Retry-After 待機を無効化
-    ),
-)
 
 interaction = client.interactions.create(
     model="gemini-4-neon",
@@ -547,48 +540,73 @@ def is_transient_poll_error(exc: Exception) -> bool:
     }
 
 
-def get_with_deadline(status: str):
-    remaining = check_deadline(status)
-    result: queue.Queue = queue.Queue(maxsize=1)
+async def poll_until_done(initial_interaction):
+    current = initial_interaction
+    poll_retries = 0
+    next_wait = POLL_INTERVAL_SECONDS
+    poll_client = genai.Client(
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=1),  # ポーリング側の SDK リトライ / Retry-After 待機を無効化
+        ),
+    )
 
-    def fetch() -> None:
-        try:
-            result.put((True, poll_client.interactions.get(id=interaction_id, timeout=remaining)))
-        except Exception as exc:
-            result.put((False, exc))
-
-    # SDK リトライや Retry-After 待機が残る場合でも、残り時間を超えてブロックしないよう上限を強制
-    threading.Thread(target=fetch, daemon=True).start()
     try:
-        ok, value = result.get(timeout=check_deadline(status))
-    except queue.Empty:
-        raise timeout_error(status) from None
-    if not ok:
-        check_deadline(status)
-        raise value
-    return value
+        async with poll_client.aio as poll_aio:
+            async def get_with_deadline(status: str):
+                remaining = check_deadline(status)
+                task = asyncio.create_task(
+                    poll_aio.interactions.get(id=interaction_id, timeout=remaining)
+                )
+                try:
+                    # 期限切れ時は進行中のリクエストと SDK リトライ待機をキャンセルし、ワーカー停止まで待機
+                    _, pending = await asyncio.wait({task}, timeout=check_deadline(status))
+                    if pending:
+                        task.cancel()
+                        try:
+                            await task
+                        except asyncio.CancelledError:
+                            if not task.cancelled():
+                                raise
+                        except Exception:
+                            pass
+                        raise timeout_error(status)
+                except BaseException:
+                    if not task.done():
+                        task.cancel()
+                        try:
+                            await task
+                        except BaseException:
+                            pass
+                    raise
+                try:
+                    return task.result()
+                except Exception:
+                    check_deadline(status)
+                    raise
+
+            while current.status in ("in_progress", "queued"):
+                remaining = check_deadline(current.status)
+                await asyncio.sleep(min(next_wait, remaining))
+                try:
+                    current = await get_with_deadline(current.status)
+                    next_wait = POLL_INTERVAL_SECONDS
+                except PollingTimeoutError:
+                    raise
+                except Exception as exc:
+                    if not is_transient_poll_error(exc):
+                        raise
+                    poll_retries += 1
+                    if poll_retries > MAX_POLL_RETRIES:
+                        raise
+                    check_deadline(current.status)
+                    next_wait = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
+    finally:
+        poll_client.close()
+
+    return current
 
 
-poll_retries = 0
-next_wait = POLL_INTERVAL_SECONDS
-
-while interaction.status in ("in_progress", "queued"):
-    remaining = check_deadline(interaction.status)
-    time.sleep(min(next_wait, remaining))
-    try:
-        interaction = get_with_deadline(interaction.status)
-        next_wait = POLL_INTERVAL_SECONDS
-    except PollingTimeoutError:
-        raise
-    except Exception as exc:
-        if not is_transient_poll_error(exc):
-            raise
-        poll_retries += 1
-        if poll_retries > MAX_POLL_RETRIES:
-            raise
-        check_deadline(interaction.status)
-        next_wait = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
-
+interaction = asyncio.run(poll_until_done(interaction))
 check_deadline(interaction.status)
 
 if interaction.status == "failed":
