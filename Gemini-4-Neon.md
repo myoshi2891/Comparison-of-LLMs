@@ -315,6 +315,7 @@ flowchart TD
 command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
 
 prompt='Find the race condition in this retry loop: ...'
+failed=0
 
 for level in low medium high xhigh; do
   start=$(date +%s)
@@ -346,10 +347,13 @@ for level in low medium high xhigh; do
   }
   if [[ "$interaction_status" != "completed" ]]; then
     echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
-    exit 1
+    failed=1
+    continue
   fi
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
+
+(( failed == 0 )) || exit 1
 ```
 
 **[開発者]** Simon Willison は、同じ「自転車に乗るペリカンをSVGで描く」プロンプトを Neon の3レベルで実行しています(11月18日)。この1回の例では、`low` が出力4,974トークン・約7.5セント・43秒、`medium` が7,846トークン・約11.8セント・54秒、`high` が9,691トークン・約14.6セント・1分11秒でした。絵の細部の作り込みはレベルが上がるほど増えますが、どのレベルでもペリカンと自転車として成立していたと述べています。**品質向上の価値はタスク次第**なので、自社の指標で測る必要があります。
@@ -483,7 +487,7 @@ import queue
 import threading
 import time
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 client = genai.Client()
 poll_client = genai.Client(
@@ -507,10 +511,17 @@ print(f"interaction_id={interaction_id}")
 
 # ポーリング(期限付き)
 deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
+TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+POLL_INTERVAL_SECONDS = 5.0
+MAX_POLL_RETRIES = 5  # 一時障害(503等)のリトライ予算
 
 
-def timeout_error(status: str) -> TimeoutError:
-    return TimeoutError(
+class PollingTimeoutError(TimeoutError):
+    pass
+
+
+def timeout_error(status: str) -> PollingTimeoutError:
+    return PollingTimeoutError(
         f"polling timed out (status={status}, id={interaction_id}); "
         "同じ interaction_id で client.interactions.get(id=...) による再開や "
         "client.interactions.cancel(id=...) によるキャンセルを行ってください"
@@ -522,6 +533,18 @@ def check_deadline(status: str) -> float:
     if remaining <= 0:
         raise timeout_error(status)
     return remaining
+
+
+def is_transient_poll_error(exc: Exception) -> bool:
+    if isinstance(exc, errors.APIError):
+        return exc.code in TRANSIENT_HTTP_CODES
+    return isinstance(exc, (ConnectionError, TimeoutError)) or exc.__class__.__name__ in {
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "RemoteProtocolError",
+        "TransportError",
+    }
 
 
 def get_with_deadline(status: str):
@@ -546,10 +569,25 @@ def get_with_deadline(status: str):
     return value
 
 
+poll_retries = 0
+next_wait = POLL_INTERVAL_SECONDS
+
 while interaction.status in ("in_progress", "queued"):
     remaining = check_deadline(interaction.status)
-    time.sleep(min(5, remaining))
-    interaction = get_with_deadline(interaction.status)
+    time.sleep(min(next_wait, remaining))
+    try:
+        interaction = get_with_deadline(interaction.status)
+        next_wait = POLL_INTERVAL_SECONDS
+    except PollingTimeoutError:
+        raise
+    except Exception as exc:
+        if not is_transient_poll_error(exc):
+            raise
+        poll_retries += 1
+        if poll_retries > MAX_POLL_RETRIES:
+            raise
+        check_deadline(interaction.status)
+        next_wait = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
 
 check_deadline(interaction.status)
 
