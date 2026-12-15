@@ -4777,7 +4777,7 @@ test("handles classic lexical write isolation, for-of prefix updates, dot-digit 
 	assert.equal(run(`let other = setTimeout(() => {}, 0); async function go() { for await (const x of ++other ? [1] : []) {} } const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let of of --other || [1]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let of = 1; const other = setTimeout(() => {}, 0); of--\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
-	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 1; of < 2; of--\nother) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 1; of < 2; of--) { of--\nother; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
 
 	// 3. Line 973 & 3661: Dot followed by a digit (ASI numeric literal `.5`) is not member access, while `.value` and `[0]` remain member access.
 	assert.equal(run(`let other = setTimeout(() => {}, 0); --other\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
@@ -4822,4 +4822,85 @@ test("handles classic lexical write isolation, for-of prefix updates, dot-digit 
 	assert.equal(run(detachedElBody(`Reflect.set(unknownTarget, 'createElement', fn);`)), 1);
 	assert.equal(run(detachedElBody(`const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
 	assert.equal(run(detachedElBody(`const obj = { a: 1 }; const alias = obj; Reflect.set(alias, 'title', 'ok');`)), 0);
+});
+
+test("handles void raw spans, multiline computed-key continuations, bounded paren stripping, prefix update boundaries, for-head LHS scans, and Object.create mutations", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+
+	// 1. Line 4152: voidMatch preserves raw operand tokens after `void`, rejecting `void /x/ - 1n` while accepting `void (-1n)`.
+	assert.equal(run(`const logger = { write() {} }, boom = void /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void (/x/ - 1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void void /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void (-1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = void /* c */ -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = void /* c */ document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 2. Line 3354: Multiline continued expressions in computed-key initializers do not terminate at the first newline.
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ? 'dispatchEvent'\n  : 'scrollTo'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  .replace('scrollTo', 'dispatchEvent')\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  && 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  || 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ?? 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ['replace']('scrollTo', 'dispatchEvent')\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\nwindow[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key =\n  'scrollTo'\nwindow[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scroll'\n  + 'To'\nwindow[key](0, 0);`), false);
+
+	// 3. Line 3387: Deeply nested grouping parens strip in one pass without quadratic rescans.
+	const depth = 12000;
+	const deepScroll = `${"(".repeat(depth)}'scrollTo'${")".repeat(depth)}`;
+	const deepDispatch = `${"(".repeat(depth)}'dispatchEvent'${")".repeat(depth)}`;
+	const deepSum = `${"(".repeat(depth)}('scroll') + ('To')${")".repeat(depth)}`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepScroll}](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepDispatch}](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepSum}](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[${"(".repeat(depth)}'scrollTo'${")".repeat(depth - 1)}](0, 0);`), true);
+	const elapsedMs = performance.now() - t0;
+	assert.ok(elapsedMs < 500, `expected bounded one-pass paren stripping, took ${elapsedMs.toFixed(1)}ms`);
+
+	// 4. Line 3738: Prefix ++/-- scans ignore postfix operators on preceding statements while keeping multiline prefix writes.
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; const key = 'scrollTo'; x++\nkey; window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; const key = 'scrollTo'; x--\n(key); window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; var key = 'scrollTo'; x++\nwindow.key; window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; var key = 'scrollTo'; x++\nwindow['key']; window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ++\nkey; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++\nwindow.key; window[key](0, 0);`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++\nwindow['key']; window[key](0, 0);`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; if (ready) ++key; window[key](0, 0);`), true);
+
+	// 5. Line 1225: For-head write scan inspects only header text before the first top-level of/in keyword.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of other in obj ? [1] : []) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of [other, obj.in]) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let i = 0; other in obj; i++) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (other of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([other] of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ({ a: other } of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([a = (b in c), other] of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let of = setTimeout(() => {}, 0); for (of of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = of || id; clearTimeout(alias);`), 1);
+
+	// 6. Line 6656: Object.create(null) exemption rejects sources that write, delete, or redefine Object.create while accepting literal targets and unmutated Object.create(null).
+	assert.equal(run(detachedElBody(`Object.create = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object['create'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object[\`create\`] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object['cre' + 'ate'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`delete Object.create; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`[Object.create] = [fn]; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`({ a: x = 1, b: Object.create } = { a: 1, b: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`for (Object.create of [fn]) {} const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const O = Object; O['cre' + 'ate'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object.defineProperty(Object, 'create', { value: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`window.Object.defineProperty(Object, 'create', { value: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.set(Object, 'create', fn); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.deleteProperty(Object, 'create'); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`Object.create = fn; const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`Object['title'] = 'ok'; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 0);
 });
