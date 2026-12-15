@@ -4739,8 +4739,9 @@ test("handles grouped prefix member suffixes, call-enclosed prefix updates, unsp
 	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; consume(--key); window[key](new Event('load'));`), true);
 	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; function f(key) { window[key](new Event('load')); }`), true);
 	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; try {} catch (key) { window[key](new Event('load')); }`), true);
-	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
-	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), false);
 	assert.equal(hasSyntheticDispatchInScript(`window['dispatchEvent'](new Event('load'));`), true);
 	assert.equal(hasSyntheticDispatchInScript(`window['scrollTo'](0, 0);`), false);
 	assert.equal(hasSyntheticDispatchInScript(`window[\`dispatch\${'Event'}\`](new Event('load'));`), true);
@@ -4754,4 +4755,71 @@ test("handles grouped prefix member suffixes, call-enclosed prefix updates, unsp
 	assert.equal(run(`delete document.createElement; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`Object.defineProperty(document, 'createElement', { value: fn }); const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
 	assert.equal(run(`document['title'] = 'ok'; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+});
+
+test("handles classic lexical write isolation, for-of prefix updates, dot-digit suffixes, uncertain lexer scans, raw BigInt regex subtraction, single-literal creator keys, and reflective target aliases", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 3678: Global-object property writes alias classic top-level var, not classic lexical bindings or function-local var.
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0); }`, false), false);
+
+	// 2. Line 951: `of` is an operand separator only as a for...of delimiter, while postfix updates on identifier `of` stay ignored.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of --other ? [1] : []) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); async function go() { for await (const x of ++other ? [1] : []) {} } const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let of of --other || [1]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let of = 1; const other = setTimeout(() => {}, 0); of--\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 1; of < 2; of--\nother) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 3. Line 973 & 3661: Dot followed by a digit (ASI numeric literal `.5`) is not member access, while `.value` and `[0]` remain member access.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); --other\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); --(other)\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; --key\n.5; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; --(key)\n.5; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; --key.value; window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; --(key)[0]; window[key](0, 0);`), false);
+
+	// 4. Line 3824: hasSyntheticDispatchInScript returns true when lexer scan is uncertain, while preserving certain template interpolation.
+	assert.equal(hasSyntheticDispatchInScript(`window.\\u0064ispatchEvent(new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; \\u006bey = 'dispatchEvent'; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`function f() { yield /1/; }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`scroll\${'To'}\`](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`dispatch\${'Event'}\`](new Event('load'));`), true);
+
+	// 5. Line 4042: Raw BigInt literal check rejects `/x/ - 1n` while allowing `-1n`.
+	assert.equal(run(`const logger = { write() {} }, boom = /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = (/x/ - 1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = /* c */ -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 6. Line 6502: Computed bracket keys stay unresolved for both createElement and createDocumentFragment detached-node checks, while literal 'title' passes.
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedFragBody = (prefix) =>
+		`${prefix} const frag = document.createDocumentFragment(); frag.append(document.createDocumentFragment()); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	assert.equal(run(`document['create' + 'Element'] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(detachedElBody(`document['create' + 'Element'] = fn;`)), 1);
+	assert.equal(run(`document['create' + 'Element'] = fn; const box = document.createElement('div'); box.innerHTML = '<b>hi</b>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(detachedElBody(`document['a', 'createElement'] = fn;`)), 1);
+	assert.equal(run(detachedElBody(`document['title'] = 'ok';`)), 0);
+	assert.equal(run(`document['title'] = 'ok'; const box = document.createElement('div'); box.innerHTML = '<b>hi</b>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(detachedFragBody(`document['create' + 'DocumentFragment'] = fn;`)), 1);
+	assert.equal(run(detachedFragBody(`document['title'] = 'ok';`)), 0);
+
+	// 7. Line 6511: Reflective writes resolve aliases and reject targets that may be document, while allowing proven unrelated receivers.
+	assert.equal(run(detachedElBody(`const doc = document; Reflect.set(doc, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const d = document; const doc = d; Reflect.set(doc, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const doc = document; Reflect.set({}, 'createElement', fn, doc);`)), 1);
+	assert.equal(run(detachedElBody(`const doc = document; Object.defineProperty(doc, 'createElement', { value: fn });`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.set(unknownTarget, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`const obj = { a: 1 }; const alias = obj; Reflect.set(alias, 'title', 'ok');`)), 0);
 });
