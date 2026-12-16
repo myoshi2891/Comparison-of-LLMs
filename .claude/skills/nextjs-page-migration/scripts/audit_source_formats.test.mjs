@@ -4904,3 +4904,95 @@ test("handles void raw spans, multiline computed-key continuations, bounded pare
 	assert.equal(run(detachedElBody(`Object.create = fn; const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
 	assert.equal(run(detachedElBody(`Object['title'] = 'ok'; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 0);
 });
+
+test("handles complete postfix targets, bracket-form global targets, concise method scopes, grouped document receivers, and bracket-form reflective calls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); ${tail}`;
+	const use = "window[key](0, 0);";
+
+	// 1. Postfix updates need the operator on the target's line, and a control-header paren is not grouping.
+	for (const target of ["key", "window.key", "window['key']"]) {
+		const decl = "let x = 0; var key = 'scrollTo';";
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}\n++x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} (${target})\n--x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} if (${target}) ++x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}++; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} (${target}\n)++; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} if (x) (${target})--; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}\n= pick(); ${use}`), true, target);
+	}
+
+	// 2. Bracket-form for-in/of and destructuring targets write classic global aliases only.
+	for (const write of [
+		"for (window['key'] of names) {}",
+		'for (self["key"] in names) {}',
+		"for ((window['key']) of names) {}",
+		"for ([window['key']] of names) {}",
+		"for ({ a: window['key'] } of names) {}",
+		"[window['key']] = names;",
+		"({ a: globalThis['key'] } = names);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`), true, write);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`), false, write);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, write);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (const n of [window['key']]) {} ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (window['other'] of names) {} ${use}`), false);
+
+	// 3. Concise method parameters and method-scoped vars shadow an outer key.
+	for (const method of [
+		`run(key) { ${use} }`,
+		`async run(key) { ${use} }`,
+		`['run'](key) { ${use} }`,
+		`set run(key) { ${use} }`,
+		`run({ key }) { ${use} }`,
+		`run(a, key = pick()) { if (a) { ${use} } }`,
+		`if(key) { ${use} }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { ${method} };`), true, method);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`{ const key = 'scrollTo'; const o = { run() { var key = pick(); ${use} } }; }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const f = ({ key }) => { ${use} };`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run(name) { ${use} } };`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run({ key: name }) { ${use} } };`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run(key) { use(key); } }; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; if (key) { ${use} }`), false);
+
+	// 4. Grouped document and prototype receivers are checked; call results are not receivers.
+	for (const receiver of ["(document)", "((document))", "(window.document)", "(window).document", "(Document.prototype)", "(HTMLDocument).prototype"]) {
+		assert.equal(run(detachedElBody(`${receiver}['create' + 'Element'] = fn;`)), 1, receiver);
+		assert.equal(run(detachedElBody(`${receiver}['title'] = 'ok';`)), 0, receiver);
+	}
+	assert.equal(run(detachedElBody(`if (ready) (document)['create' + 'Element'] = fn;`)), 1);
+	assert.equal(run(detachedElBody(`delete (document)['create' + 'Element'];`)), 1);
+	assert.equal(run(detachedElBody(`const key = 'a'; pick(document)[key] = 1;`)), 0);
+
+	// 5. Bracket-form reflective calls follow the same target checks as dotted calls.
+	for (const call of [
+		"Object['defineProperty'](document, 'createElement', { value: fn });",
+		"Object[`assign`](document, { createElement: fn });",
+		"Object['define' + 'Property'](document, 'createElement', { value: fn });",
+		"Reflect['set'](document, 'createElement', fn);",
+		"Reflect['set']({}, 'createElement', fn, document);",
+		"window.Reflect['deleteProperty'](document, 'createElement');",
+	]) {
+		assert.equal(run(detachedElBody(call)), 1, call);
+	}
+	assert.equal(run(detachedElBody(`Reflect['set']({}, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`const obj = {}; Object['defineProperty'](obj, 'createElement', { value: fn });`)), 0);
+	assert.equal(run(detachedElBody(`Object['keys'](document);`)), 0);
+
+	// 6. A later declarator calling a replaced creator can throw, so it is no longer exempted.
+	const laterDeclarator = (prefix, init) =>
+		`${prefix} const logger = { write() {} }, note = ${init}; logger.write('ready'); ${tail}`;
+	const createSpan = "document.createElement('span')";
+	assert.equal(run(laterDeclarator("", createSpan)), 0);
+	assert.equal(run(laterDeclarator("", "fail()")), 1);
+	assert.equal(run(laterDeclarator("Object['defineProperty'](document, 'createElement', { value: fn });", createSpan)), 1);
+	assert.equal(run(laterDeclarator("(document)['create' + 'Element'] = fn;", createSpan)), 1);
+});
