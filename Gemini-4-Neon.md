@@ -339,11 +339,13 @@ for level in low medium high xhigh; do
   fi
   interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
     echo "$level invalid JSON response: $body" >&2
-    exit 1
+    failed=1
+    continue
   }
   usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
     echo "$level failed to parse usage: $body" >&2
-    exit 1
+    failed=1
+    continue
   }
   if [[ "$interaction_status" != "completed" ]]; then
     echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
@@ -531,7 +533,13 @@ def check_deadline(status: str) -> float:
 def is_transient_poll_error(exc: Exception) -> bool:
     if isinstance(exc, errors.APIError):
         return exc.code in TRANSIENT_HTTP_CODES
+    # interactions.get の例外は errors.APIError を継承せず、HTTP エラーなら status_code を持つ
+    status_code = getattr(exc, "status_code", None)
+    if status_code is not None:
+        return status_code in TRANSIENT_HTTP_CODES
     return isinstance(exc, (ConnectionError, TimeoutError)) or exc.__class__.__name__ in {
+        "APIConnectionError",
+        "APITimeoutError",
         "ConnectError",
         "ConnectTimeout",
         "ReadTimeout",
@@ -606,8 +614,7 @@ async def poll_until_done(initial_interaction):
     return current
 
 
-interaction = asyncio.run(poll_until_done(interaction))
-check_deadline(interaction.status)
+interaction = asyncio.run(poll_until_done(interaction))  # 期限はポーリング中だけ適用し、受信済みの終端結果は捨てない
 
 if interaction.status == "failed":
     raise RuntimeError(f"failed (id={interaction_id}): {interaction.errors}")  # クォータ枯渇など失敗詳細の判別
