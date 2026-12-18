@@ -4996,3 +4996,100 @@ test("handles complete postfix targets, bracket-form global targets, concise met
 	assert.equal(run(laterDeclarator("Object['defineProperty'](document, 'createElement', { value: fn });", createSpan)), 1);
 	assert.equal(run(laterDeclarator("(document)['create' + 'Element'] = fn;", createSpan)), 1);
 });
+
+test("handles optional dotted reflective calls, decoded classic global bracket writes, budgeted assignment indexing, and deeply nested initializers", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); ${tail}`;
+	const use = "window[key](0, 0);";
+
+	// 1. Optional calls on dotted reflective methods route through target-mutation checks.
+	for (const call of [
+		"Object.defineProperty?.(document, 'createElement', { value: fn });",
+		"Object?.defineProperty?.(document, 'createElement', { value: fn });",
+		"Object.defineProperties?.(document, { createElement: { value: fn } });",
+		"Object.assign?.(document, { createElement: fn });",
+		"Object.setPrototypeOf?.(document, proto);",
+		"window.Object.defineProperty?.(document, 'createElement', { value: fn });",
+		"window?.Object?.defineProperty?.(document, 'createElement', { value: fn });",
+		"Reflect.set?.(document, 'createElement', fn);",
+		"Reflect.set?.({}, 'createElement', fn, document);",
+		"Reflect.deleteProperty?.(document, 'createElement');",
+		"Object?.['defineProperty']?.(document, 'createElement', { value: fn });",
+	]) {
+		assert.equal(run(detachedElBody(call)).status, 1, call);
+	}
+	for (const safeCall of [
+		"const obj = {}; Object.defineProperty?.(obj, 'createElement', { value: fn });",
+		"Reflect.set?.({}, 'createElement', fn);",
+		"Object.keys?.(document);",
+		"Object?.assign?.({}, { createElement: fn });",
+	]) {
+		assert.equal(run(detachedElBody(safeCall)).status, 0, safeCall);
+	}
+
+	// 2. Classic global write scans decode escaped string and template bracket keys while preserving the classic-global gate.
+	for (const write of [
+		"window['\\x6bey'] = pick();",
+		'globalThis["\\u006bey"] += "x";',
+		"self[`key`] = pick();",
+		"window['\\u{6b}ey']++;",
+		"++window['\\x6bey'];",
+		"--(globalThis[`\\x6bey`]);",
+		"window['\\153ey'] = pick();",
+		"window['k\\\ney'] = pick();",
+		"for (window['\\x6bey'] of names) {}",
+		'for ((self["\\u006bey"]) in names) {}',
+		"for (globalThis[`key`] of names) {}",
+		"[window['\\x6bey']] = names;",
+		'({ a: globalThis["\\u006bey"] } = names);',
+		"for ([window[`key`]] of names) {}",
+		"for ({ a: self['\\x6bey'] } of names) {}",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`), true, write);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`), false, write);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, write);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6fther'] = pick(); ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6bey']\n++x; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; if (window['\\x6bey']) ++x; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (const n of [window['\\x6bey']]) {} ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++window['\\x6bey'].prop; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; [window['\\x6bey'].prop] = names; ${use}`), false);
+
+	// 3. Assignment-index scanning and scanExprEnd share the work budget while preserving small ordinary initializers.
+	const manyAssigns = Array.from({ length: 1200 }, (_, i) => `v${i} = 0;`).join(" ");
+	assert.equal(hasSyntheticDispatchInScript(`${manyAssigns} const key = 'scrollTo'; ${use}`), true);
+	const nestedAssigns = `${Array.from({ length: 200 }, (_, i) => `v${i} = (`).join("")}0${")".repeat(200)}; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(nestedAssigns), true);
+	const multilineAssigns = `${Array.from({ length: 150 }, (_, i) => `v${i} = x +`).join("\n")}\n0; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(multilineAssigns), true);
+	const oversizedAssign = `const big = "${"a".repeat(2000)}"; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(oversizedAssign), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'scroll'; const b = 'To'; const key = a + b; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'scroll'\n  + 'To'; window[a](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'dispatch'; const b = 'Event'; window[a + b](new Event('load'));`), true);
+
+	// 4. Deeply nested initializers never overflow the stack and return valid parity or conservative unresolved results.
+	const laterDeclarator = (init) =>
+		`const logger = { write() {} }, note = ${init}; logger.write('ready'); ${tail}`;
+	for (const deepInit of [
+		`${"[".repeat(12000)}0${"]".repeat(12000)}`,
+		`${"{a:".repeat(12000)}0${"}".repeat(12000)}`,
+		`${"void ".repeat(12000)}0`,
+		`${"[".repeat(12000)}boom()${"]".repeat(12000)}`,
+	]) {
+		const res = run(laterDeclarator(deepInit));
+		assert.equal(res.status, 1, deepInit.slice(0, 20));
+		assert.ok(res.data.unresolvedMermaidSources.length > 0, deepInit.slice(0, 20));
+	}
+	assert.equal(run(laterDeclarator(`${"(".repeat(12000)}0${")".repeat(12000)}`)).status, 0);
+	assert.equal(run(laterDeclarator(`[{ a: [1, { b: void 0 }] }]`)).status, 0);
+	assert.equal(run(laterDeclarator(`void void 0`)).status, 0);
+	assert.equal(run(laterDeclarator(`[{ a: [1, { b: boom() }] }]`)).status, 1);
+});
