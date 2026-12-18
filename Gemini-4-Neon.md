@@ -554,7 +554,7 @@ async def poll_until_done(initial_interaction):
     next_wait = POLL_INTERVAL_SECONDS
     poll_client = genai.Client(
         http_options=types.HttpOptions(
-            retry_options=types.HttpRetryOptions(attempts=1),  # ポーリング側の SDK リトライ / Retry-After 待機を無効化
+            retry_options=types.HttpRetryOptions(attempts=1),  # 2.34.0 の interactions では SDK 内部リトライ / Retry-After 待機は無効化されないため、期限超過時は下でキャンセルする
         ),
     )
 
