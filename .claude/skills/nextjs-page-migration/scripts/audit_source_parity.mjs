@@ -3754,13 +3754,12 @@ function hasSyntheticDispatchInScope({
     assignmentIndexCache = map;
     return map;
   };
-  const stripParensSpan = (start, end, budget = null) => {
+  const stripParensSpan = (start, end) => {
     let lo = start;
     let hi = end;
     while (lo < hi && /\s/.test(literalSource[lo])) lo++;
     while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
     while (hi - lo >= 2 && executable[lo] === "(" && resolvedDelimiters.parenClose.get(lo) === hi - 1) {
-      if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
       lo++;
       hi--;
       while (lo < hi && /\s/.test(literalSource[lo])) lo++;
@@ -3805,9 +3804,7 @@ function hasSyntheticDispatchInScope({
   };
   const resolveStaticStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
     if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-    const span = stripParensSpan(start, end, budget);
-    if (span === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-    const { lo, hi } = span;
+    const { lo, hi } = stripParensSpan(start, end);
     if (lo >= hi) return { values: null, hitCycle: false };
     const execSlice = executable.slice(lo, hi);
     const litSlice = literalSource.slice(lo, hi);
@@ -3908,9 +3905,7 @@ function hasSyntheticDispatchInScope({
   };
   const resolveProvenStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
     if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-    const span = stripParensSpan(start, end, budget);
-    if (span === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-    const { lo, hi } = span;
+    const { lo, hi } = stripParensSpan(start, end);
     if (lo >= hi) return undefined;
     const execSlice = executable.slice(lo, hi);
     const litSlice = literalSource.slice(lo, hi);
@@ -3977,9 +3972,7 @@ function hasSyntheticDispatchInScope({
       let val;
       try {
         const resolveComputedKey = (keyLo, keyHi) => {
-          const kSpan = stripParensSpan(keyLo, keyHi, budget);
-          if (kSpan === BUDGET_EXHAUSTED) return undefined;
-          const { lo: kLo, hi: kHi } = kSpan;
+          const { lo: kLo, hi: kHi } = stripParensSpan(keyLo, keyHi);
           const kExec = executable.slice(kLo, kHi);
           if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(kExec)) {
             return "0";
@@ -4025,9 +4018,7 @@ function hasSyntheticDispatchInScope({
     return undefined;
   };
   const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
-    const span = stripParensSpan(start, end, budget);
-    if (span === BUDGET_EXHAUSTED) return false;
-    const { lo, hi } = span;
+    const { lo, hi } = stripParensSpan(start, end);
     const execSlice = executable.slice(lo, hi);
     if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
       return true;
