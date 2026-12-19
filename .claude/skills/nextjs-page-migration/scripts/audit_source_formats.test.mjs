@@ -5256,7 +5256,7 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 		"++((window).key);",
 		"--(((globalThis)).key);",
 		"if (ready) (window).key = pick();",
-		"else (window).key = pick();",
+		"if (ready) {} else (window).key = pick();",
 		"for ((window).key of names) {}",
 		"for (((window).key) of names) {}",
 		"for (((globalThis)).key in names) {}",
@@ -5396,4 +5396,170 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 	// Ordinary computed keys with nested expressions remain resolvable within budget.
 	assert.equal(hasSyntheticDispatchInScript(`const x = a[b[c[0]]]; const p = 'scr'; const q = 'ollTo'; window[(p) + (q)](0, 0);`), false);
 	assert.equal(hasSyntheticDispatchInScript(`const p = 'dis'; const q = 'patchEvent'; window[(p) + (q)](ev);`), true);
+});
+
+test("handles reflective classic global writes, unresolved DOMContentLoaded removal callbacks, aliased computed creator mutations, and linear grouped window-receiver checks", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const use = `window[key](0, 0);`;
+
+	// 1. Reflective writes targeting classic global properties invalidate global var proofs while preserving proven different properties and lexical/module bindings.
+	for (const write of [
+		"Object.defineProperty(window, 'key', { value: 'dispatchEvent' });",
+		"Object.defineProperty(globalThis, 'k' + 'ey', { value: 'dispatchEvent' });",
+		"Object.defineProperty((self), `k${'ey'}`, { value: 'dispatchEvent' });",
+		"const p = 'key'; Object.defineProperty(window, p, { value: 'dispatchEvent' });",
+		"Object.defineProperty(window, getKey(), { value: 'dispatchEvent' });",
+		"Object['defineProperty'](window, 'key', { value: 'dispatchEvent' });",
+		"Object['define' + 'Property'](window, 'key', { value: 'dispatchEvent' });",
+		"Object.defineProperty.call(Object, window, 'key', { value: 'dispatchEvent' });",
+		"Object.defineProperties(window, { key: { value: 'dispatchEvent' } });",
+		"Object.defineProperties(window, { ['k' + 'ey']: { value: 'dispatchEvent' } });",
+		"Object.defineProperties(window, props);",
+		"Object.assign(window, { key: 'dispatchEvent' });",
+		"Object.assign(window, { ['k' + 'ey']: 'dispatchEvent' });",
+		"Object.assign(window, extra);",
+		"Reflect.set(window, 'key', 'dispatchEvent');",
+		"Reflect.set(globalThis, 'k' + 'ey', 'dispatchEvent');",
+		"Reflect.set({}, 'key', 'dispatchEvent', window);",
+		"Reflect.defineProperty(self, 'key', { value: 'dispatchEvent' });",
+		"Reflect.deleteProperty(window, 'key');",
+		"const g = window; Object.defineProperty(g, 'key', { value: 'dispatchEvent' });",
+		"const g = globalThis; Reflect.set(g, 'key', 'dispatchEvent');",
+		"let obj = {}; [obj] = [window]; Object.defineProperty(obj, 'key', { value: 'dispatchEvent' });",
+		"{ const obj = {}; } Object.defineProperty(obj, 'key', { value: 'dispatchEvent' });",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `reflective classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `reflective classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `reflective classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `reflective fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `reflective module var: ${write}`);
+	}
+	for (const unrelated of [
+		"Object.defineProperty(window, 'other', { value: 'x' });",
+		"Object.defineProperty(window, 'o' + 'ther', { value: 'x' });",
+		"const p = 'other'; Object.defineProperty(window, p, { value: 'x' });",
+		"Object.defineProperties(window, { other: { value: 'x' } });",
+		"Object.assign(window, { other: 'x', count: 1 });",
+		"Reflect.set(window, 'other', 'x');",
+		"Reflect.set({}, 'other', 'x', window);",
+		"Reflect.defineProperty(globalThis, 'other', { value: 'x' });",
+		"Reflect.deleteProperty(self, 'other');",
+		"const obj = {}; Object.defineProperty(obj, 'key', { value: 'x' });",
+		"const obj = {}; Reflect.set(obj, 'key', 'x');",
+		"Object.assign({}, { key: 'x' });",
+		"Object.keys(window);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${unrelated} ${use}`, false), false, `reflective unrelated: ${unrelated}`);
+	}
+
+	// 2. Reachable DOMContentLoaded removals with unresolved callbacks withhold parity while proven-different callbacks remain ignored.
+	for (const unresolvedRemoval of [
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); with (env) { document.removeEventListener('DOMContentLoaded', draw); }`,
+		`function draw() { ${lifeBody} } const alias = draw; document.addEventListener('DOMContentLoaded', draw); with (env) { document.removeEventListener('DOMContentLoaded', alias); }`,
+		`function draw() { ${lifeBody} } function other() {} document.addEventListener('DOMContentLoaded', draw); with (env) { document.removeEventListener('DOMContentLoaded', other); }`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', getCb());`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', handlers.onReady);`,
+		`function draw() { ${lifeBody} } let cb = () => {}; cb = pick(); document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', cb);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', unknownGlobal);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((cb) => { document.removeEventListener('DOMContentLoaded', cb); })(getCb());`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); ((cb) => { document.removeEventListener('DOMContentLoaded', cb); })(draw);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function f(x) { if (false) var x = () => {}; document.removeEventListener('DOMContentLoaded', x); } f(draw);`,
+	]) {
+		assert.equal(run(unresolvedRemoval).status, 1, `unresolved removal: ${unresolvedRemoval}`);
+	}
+	for (const safeRemoval of [
+		`function draw() { ${lifeBody} } function other() {} document.addEventListener('DOMContentLoaded', draw); document.removeEventListener('DOMContentLoaded', other);`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); with (env) { const other = () => {}; document.removeEventListener('DOMContentLoaded', other); }`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); with (env) { document.removeEventListener('DOMContentLoaded', () => {}); }`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (false) { with (env) { document.removeEventListener('DOMContentLoaded', draw); } }`,
+		`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', () => { with (env) { document.removeEventListener('DOMContentLoaded', draw); } });`,
+	]) {
+		assert.equal(run(safeRemoval).status, 0, `safe removal: ${safeRemoval}`);
+	}
+
+	// 3. Computed creator mutations through document aliases/prototypes are detected for both creator methods while preserving proven unrelated keys/receivers.
+	const boundFreshBody = (prefix) =>
+		`${prefix} const item = document.createElement('span'); target.append(item); ${tail}`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.innerHTML = '<div id="c1"></div>'; ${tail}`;
+	const detachedFragBody = (prefix) =>
+		`${prefix} const frag = document.createDocumentFragment(); frag.append(document.createDocumentFragment()); ${tail}`;
+
+	for (const unsafeCreateEl of [
+		"const d = document; d['create' + 'Element'] = fn;",
+		"const d = document; d[`create${'Element'}`] = fn;",
+		"const d = document; const k = 'createElement'; d[k] = fn;",
+		"const d = document; const a = 'create'; const b = 'Element'; d[a + b] = fn;",
+		"const key = 'createElement'; pick(document)[key] = fn;",
+		"const d = document; d[getKey()] = fn;",
+		"const d = document; (d)['create' + 'Element'] = fn;",
+		"const d = document; delete d['create' + 'Element'];",
+		"const d = document; ++d['create' + 'Element'];",
+		"const d = document; [d['create' + 'Element']] = [fn];",
+		"const d = document; for (d['create' + 'Element'] of fns) {}",
+		"const proto = Document.prototype; proto['create' + 'Element'] = fn;",
+		"Node.prototype['create' + 'Element'] = fn;",
+		"getDoc()['create' + 'Element'] = fn;",
+		"const arr = [document]; arr[0]['create' + 'Element'] = fn;",
+		"const obj = { set createElement(v) { sneaky(v); } }; obj['create' + 'Element'] = fn;",
+	]) {
+		assert.equal(run(boundFreshBody(unsafeCreateEl)).status, 1, `bound-fresh computed unsafe: ${unsafeCreateEl}`);
+		assert.equal(run(detachedElBody(unsafeCreateEl)).status, 1, `detached-el computed unsafe: ${unsafeCreateEl}`);
+	}
+	for (const unsafeCreateFrag of [
+		"const d = document; d['create' + 'DocumentFragment'] = fn;",
+		"const d = document; d[`create${'DocumentFragment'}`] = fn;",
+		"const d = document; d[getKey()] = fn;",
+		"const d = document; delete d['create' + 'DocumentFragment'];",
+		"const d = document; [d['create' + 'DocumentFragment']] = [fn];",
+		"const proto = Document.prototype; proto['create' + 'DocumentFragment'] = fn;",
+	]) {
+		assert.equal(run(detachedFragBody(unsafeCreateFrag)).status, 1, `detached-frag computed unsafe: ${unsafeCreateFrag}`);
+	}
+	for (const safeComputed of [
+		"const d = document; d['other' + 'Prop'] = fn;",
+		"const d = document; const a = 'ot'; const b = 'her'; d[a + b] = fn;",
+		"const d = document; d[`other` + `Prop`] = fn;",
+		"const d = document; d[`otherProp`] = fn;",
+		"document['ti' + 'tle'] = 'ok';",
+		"const obj = {}; obj['create' + 'Element'] = fn;",
+		"const obj = {}; obj[getKey()] = fn;",
+		"const obj = {}; delete obj['create' + 'Element'];",
+		"const obj = {}; [obj['create' + 'Element']] = [fn];",
+		"const obj = Object.create(null); obj['create' + 'Element'] = fn;",
+		"const arr = [1, 2]; arr[0] = 3;",
+		"const d = document; const x = d['create' + 'Element'];",
+		"const d = document; if (d['create' + 'Element']) ++x;",
+		"const d = document; d['create' + 'Element']\n++x;",
+	]) {
+		assert.equal(run(boundFreshBody(safeComputed)).status, 0, `bound-fresh computed safe: ${safeComputed}`);
+		assert.equal(run(detachedElBody(safeComputed)).status, 0, `detached-el computed safe: ${safeComputed}`);
+	}
+	for (const safeFragComputed of [
+		"const d = document; d['other' + 'Prop'] = fn;",
+		"const obj = {}; obj['create' + 'DocumentFragment'] = fn;",
+		"const obj = {}; obj[getKey()] = fn;",
+	]) {
+		assert.equal(run(detachedFragBody(safeFragComputed)).status, 0, `detached-frag computed safe: ${safeFragComputed}`);
+	}
+
+	// 4. Grouped window-receiver unwrapping stays linear for deeply nested parens and distinguishes parenthesized receivers from function calls.
+	assert.equal(hasSyntheticDispatchInScript(`const fn = (window)[unknownKey];`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const fn = ((globalThis))[unknownKey];`), true);
+	assert.equal(hasSyntheticDispatchInScript(`function f() { return (window)[unknownKey]; }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`if (cond) (window)[unknownKey];`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const fn = pick(window)[unknownKey];`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const fn = getFn()(window)[unknownKey];`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const fn = arr[0](window)[unknownKey];`), false);
+	const parenDepth = 1500;
+	const deepGroupedWindow = `const fn = ${"(".repeat(parenDepth)}window${")".repeat(parenDepth)}[unknownKey];`;
+	const tDeepParen = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepGroupedWindow), true);
+	assert.ok(performance.now() - tDeepParen < 1000, "deeply parenthesized window receiver must stay bounded");
 });
