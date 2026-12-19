@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Updated 2026-11-19
+Updated 2026-12-19
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -72,6 +72,10 @@ registryのClaudeカテゴリから導線を導出し、追加・確認日は202
 カード内text/plainと実行時CLASSDEFSを読む監査を4つのRedから追加し、監査71テスト成功。
 HTML／Markdownは内容無変更保存。配信HTMLの3477個の意味的要素が原本と一致し、174 IDに重複なし。
 npm・ビルド未実行、依存・設定・ロックは無変更。目視はユーザー担当（localhost:3000）。分離履歴はdocs/PROGRESS.mdを参照。
+
+価格データ更新（2026-12-19）: 公式の料金・非推奨ページで確認した変更だけを反映。Gemini Helium／4 Neon・GPT-6.3／6.2 Astra・6.2 Sol・6.1 Terra・GLM-5.4・Muse Ember 1.1／1.0を追加（API 107件／ツール34件）。
+Carbon／Argonは$4/$20、GPT-5.6 Solを$5/$30へ訂正。Argon・2.5 Pro・2.5 Flash・Omni 1.1は後継へルーティング、提供終了・終了予定はtag-legと終了日で表示。
+Homeの公開日・確認日を2026-12-19へ。ライブ取得はPlaywright未導入でAWS以外フォールバック。2027-01-01以降に再生成が必要。詳細はdocs/PROGRESS.md。
 
 価格データ更新（2026-11-13）: 公式料金表に基づきFable 5.2・利用制限付きMythos 5.2・Gemini 4 Carbon／Hydrogen・Omni 1.2 Flashを追加。
 API 98件／ツール34件。Carbonは11月末まで$2/$10、12月から$4/$20へ生成時に切替。Homeの公開日・確認日を更新。
@@ -685,7 +689,7 @@ Build:     cd web-next && bun run build
 以下を全て確認してからコミットすること：
 
 1. `cd web-next && bun run build` が成功（※Antigravityサンドボックス環境では実行禁止。他環境やCIでは必須）
-2. `cd web-next && bun run test` が完全に成功（241 files / 3098 tests pass、2026-11-19追加レビュー22件修正後の実測。`NODE_OPTIONS=--no-experimental-webstorage` と `--maxWorkers=1 --testTimeout=30000` を使用。収集失敗もブロッキング失敗として原因を調査する）
+2. `cd web-next && bun run test` が完全に成功（241 files / 3112 tests pass、2026-12-19価格データ更新後の実測。`NODE_OPTIONS=--no-experimental-webstorage` と `--maxWorkers=1 --testTimeout=30000` を使用。収集失敗もブロッキング失敗として原因を調査する）
 3. `cd web-next && bun run typecheck` が成功
 4. `cd web-next && bun run lint` が成功
 5. `cd scraper && uv run pytest` が成功
