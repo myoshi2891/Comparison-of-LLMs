@@ -276,6 +276,12 @@
       pre.mermaid {
         box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
       }
+      .hl:focus-visible,
+      .tw:focus-visible,
+      pre.mermaid:focus-visible {
+        outline: 3px solid var(--indigo);
+        outline-offset: 2px;
+      }
       @media (max-width: 860px) {
         main {
           padding: 24px 16px 60px;
@@ -891,7 +897,7 @@
           </blockquote>
           <hr />
           <h2 id="s1">Step 0. 11月版からの主な更新(2026-12-13 時点)</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 0: 11月版からの主な更新一覧">
             <table>
               <thead>
                 <tr>
@@ -961,7 +967,7 @@
             は、<strong>固定の選択肢(クローズドセット)に対する判断</strong>に特化した新しいエンドポイントです。文章を生成せず、候補の選択肢を
             <strong>1回の forward pass でスコアリング</strong> し、確率と信頼度を返します。
           </p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 1: Decisions API の基本仕様">
             <table>
               <thead>
                 <tr>
@@ -1020,7 +1026,7 @@
             </table>
           </div>
           <h3 id="s3">1-1. 生成 API との本質的な違い</h3>
-          <pre class="mermaid">
+          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Decisions API と生成 API の使い分けフロー">
 flowchart TD
     S[&quot;判断したいタスク&quot;] --&gt; Q{&quot;答えは固定の選択肢に収まる?&quot;}
     Q --&gt;|&quot;はい: ルーティング・ポリシー判定・採点・ツール選択&quot;| D[&quot;Decisions API を使う&quot;]
@@ -1053,16 +1059,17 @@ flowchart TD
             </li>
             <li>SDK を使わない場合は REST(<code>x-goog-api-key</code> ヘッダ)</li>
             <li>
-              Step 6 の REST クライアントで使う <code>httpx</code> と、Step 13
-              の契約テストを実行する <code>pytest</code>(どちらもこの環境に入れる)
+              Step 6 の REST クライアントで使う <code>httpx</code>、Step 10-1b の ECE 計算で使う
+              <code>numpy</code>、Step 13 の契約テストを実行する
+              <code>pytest</code>(いずれもこの環境に入れる)
             </li>
           </ol>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 2 Python 仮想環境の作成と依存パッケージのインストール">
             <pre><span></span><code><span class="nv">PYTHON</span><span class="o">=</span>python3<span class="w">  </span><span class="c1"># 3.11 以降のインタープリタを指定(例: python3.12)</span>
 <span class="s2">"</span><span class="nv">$PYTHON</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span><span class="s1">'import sys; assert sys.version_info &gt;= (3, 11), sys.version'</span>
 <span class="s2">"</span><span class="nv">$PYTHON</span><span class="s2">"</span><span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv
 <span class="nb">source</span><span class="w"> </span>.venv/bin/activate
-pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </span><span class="s2">"google-genai&gt;=3.2"</span><span class="w"> </span>httpx<span class="w"> </span>pytest
+pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </span><span class="s2">"google-genai&gt;=3.2"</span><span class="w"> </span>httpx<span class="w"> </span>numpy<span class="w"> </span>pytest
 <span class="nb">export</span><span class="w"> </span><span class="nv">GEMINI_API_KEY</span><span class="o">=</span><span class="s2">"あなたのAPIキー"</span>
 </code></pre>
           </div>
@@ -1077,7 +1084,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           </blockquote>
           <h3 id="s6">2-2. まずは公式サンプルで疎通確認</h3>
           <p>Google 公式ブログのサンプル(休憩室カウンターの画像 + テキストに3種類の質問)です。</p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 2-2 公式サンプルによる疎通確認">
             <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">google</span><span class="w"> </span><span class="kn">import</span> <span class="n">genai</span>
 
 <span class="n">client</span> <span class="o">=</span> <span class="n">genai</span><span class="o">.</span><span class="n">Client</span><span class="p">(</span><span class="n">http_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"api_version"</span><span class="p">:</span> <span class="s2">"v1beta"</span><span class="p">})</span>
@@ -1125,7 +1132,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
 
           <hr />
           <h2 id="s7">Step 3. 3つの質問タイプを使い分ける</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 3: 3つの質問タイプの比較">
             <table>
               <thead>
                 <tr>
@@ -1167,7 +1174,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             </table>
           </div>
           <h3 id="s8">3-1. 型ごとの挙動(落とし穴になりやすい点)</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 3-1: 質問タイプ別の挙動と落とし穴">
             <table>
               <thead>
                 <tr>
@@ -1223,7 +1230,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             </table>
           </div>
           <h3 id="s9">3-2. <code>confidence</code> の定義</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 3-2: 質問タイプ別の confidence 定義">
             <table>
               <thead>
                 <tr>
@@ -1249,7 +1256,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           </div>
           <hr />
           <h2 id="s10">Step 4. REST でレスポンスを読む</h2>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 4 REST API の curl リクエスト例">
             <pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s2">"https://generativelanguage.googleapis.com/v1beta/decisions"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-H<span class="w"> </span><span class="s2">"x-goog-api-key: </span><span class="nv">$GEMINI_API_KEY</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
@@ -1277,7 +1284,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           </div>
 
           <p>レスポンスの形(数値は説明用の例です):</p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 4 REST API のレスポンス JSON 例">
             <pre><span></span><code><span class="p">{</span>
 <span class="w">  </span><span class="nt">"answers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">"is_defect"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"noul"</span><span class="p">,</span><span class="w"> </span><span class="nt">"noul"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.94</span><span class="p">,</span><span class="w"> </span><span class="nt">"confidence"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.94</span><span class="w"> </span><span class="p">},</span>
@@ -1302,7 +1309,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           <hr />
           <h2 id="s11">Step 5. 質問設計のベストプラクティス</h2>
           <h3 id="s12">5-1. 原則</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 5-1: 質問設計の原則一覧">
             <table>
               <thead>
                 <tr>
@@ -1364,7 +1371,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             </table>
           </div>
           <h3 id="s13">5-2. 悪い例と良い例</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 5-2: 質問設計の悪い例と良い例">
             <table>
               <thead>
                 <tr>
@@ -1403,7 +1410,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             </table>
           </div>
           <h3 id="s14">5-3. 数値で意思決定する(<code>noul</code> の閾値例)</h3>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 5-3 noul の閾値による意思決定ルーティング">
             <pre><span></span><code><span class="c1"># 高リスク操作は Step 11 の基準(金銭の移動・取り消しにくい変更)で明示的に分類する。</span>
 <span class="n">HIGH_RISK_OPERATIONS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"refund"</span><span class="p">,</span> <span class="s2">"payment"</span><span class="p">}</span>
 
@@ -1429,7 +1436,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             >です。生成モデルの JSON 出力には信頼度がありませんが、このAPIは全回答に
             <code>confidence</code> が付きます。
           </p>
-          <pre class="mermaid">
+          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 6 信頼度ゲートの処理フロー">
 flowchart LR
     IN[&quot;入力 + 質問セット&quot;] --&gt; API[&quot;Decisions API&lt;br/&gt;150〜250 ms&quot;]
     API --&gt; RISK{&quot;高リスクの操作?&quot;}
@@ -1449,7 +1456,7 @@ flowchart LR
             でインストール済み。Step 9 の ADK 用の別環境に入れた
             <code>httpx</code> はこの環境では使えません)。
           </p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 6-1 REST と httpx による信頼度ゲート実装">
             <pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
 
@@ -1491,7 +1498,7 @@ flowchart LR
 
           <h3 id="s17">6-2. 第三者検証での実測(GDE xbill、48件のサポートチケット)</h3>
           <p>しきい値 0.7 で分割した結果です(出典: 補足ソース S4)。</p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 6-2: GDE xbill による48件サポートチケットの実測結果">
             <table>
               <thead>
                 <tr>
@@ -1529,7 +1536,7 @@ flowchart LR
             Google Developer Expert の Aashi Dutt による検証(2026-11-16 公開、12
             種類の紛らわしいインテント、出典: S20)です。
           </p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 6-3: DataCamp 銀行インテント分類の閾値別正解率">
             <table>
               <thead>
                 <tr>
@@ -1572,7 +1579,7 @@ flowchart LR
               </tbody>
             </table>
           </div>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 6-3: Decision 1 と Flash-Lite のキャリブレーション比較">
             <table>
               <thead>
                 <tr>
@@ -1632,7 +1639,7 @@ flowchart LR
             ブロック形式です。<strong>複数モダリティを1つの共有入力にまとめられます</strong>(例:
             通話録音 + アカウントメタデータ、スキャン済みPDFの請求書 + 損傷写真)。
           </p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 7: マルチモーダル入力のブロック種別">
             <table>
               <thead>
                 <tr>
@@ -1660,7 +1667,7 @@ flowchart LR
               </tbody>
             </table>
           </div>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 7: マルチモーダル入力方法ごとの上限">
             <table>
               <thead>
                 <tr>
@@ -1694,7 +1701,7 @@ flowchart LR
               </tbody>
             </table>
           </div>
-          <pre class="mermaid">
+          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 7 複数モダリティの共有入力と質問の並列評価">
 flowchart LR
     T[&quot;通話録音 audio&quot;] --&gt; IN[&quot;共有 input&quot;]
     M[&quot;アカウント情報 text/JSON&quot;] --&gt; IN
@@ -1723,7 +1730,7 @@ flowchart LR
           <hr />
           <h2 id="s21">Step 8. コストとレイテンシの最適化</h2>
           <h3 id="s22">8-1. 課金モデルを理解する</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 8-1: Decisions API の課金モデル">
             <table>
               <thead>
                 <tr>
@@ -1758,7 +1765,7 @@ flowchart LR
             ≒ <strong>約 $0.00028 / 回</strong>(有料枠)。
           </p>
           <h3 id="s23">8-2. 最適化の方針</h3>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 8-2: コストとレイテンシの最適化方針">
             <table>
               <thead>
                 <tr>
@@ -1807,7 +1814,7 @@ flowchart LR
           </div>
           <h3 id="s24">8-3. レート制限(2026-12-08 の引き上げ後)</h3>
           <p>The New Stack が 2026-12-08 に確認した、Decision 1 の更新後の値です(出典: S18)。</p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 8-3: 利用枠別のレート制限一覧">
             <table>
               <thead>
                 <tr>
@@ -1845,7 +1852,7 @@ flowchart LR
               </tbody>
             </table>
           </div>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 8-3: レート制限の運用上の留意点">
             <table>
               <thead>
                 <tr>
@@ -1904,7 +1911,7 @@ flowchart LR
           <hr />
           <h2 id="s25">Step 9. ユースケース別パターン</h2>
           <p>Google が公開している社内事例と、開発者コミュニティの提案を整理します。</p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 9: ユースケース別パターン一覧">
             <table>
               <thead>
                 <tr>
@@ -1971,7 +1978,7 @@ flowchart LR
             <strong>同じセッションでは 1 ターンずつ処理する</strong>
             前提です(前のターンのイベントを読み終えてから次のメッセージを渡す)。並行して届くメッセージは、アプリ側のキューなどでセッションごとに順番に渡してください。
           </p>
-          <pre class="mermaid">
+          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 9-1 ADK Runner 呼び出し前の入力ガードレールシーケンス">
 sequenceDiagram
     participant U as ユーザー
     participant G as Decisions API
@@ -1995,7 +2002,7 @@ sequenceDiagram
             SDK ではなく REST(<code>decisions_client.py</code> の
             <code>httpx</code>)で呼びます。Step 2 の環境はそのまま残してください。
           </p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 9-1 ADK 用の別仮想環境の構築">
             <pre><span></span><code><span class="c1"># Step 2 とは別の環境を作る(Step 2 の環境には google-adk を入れない)</span>
 <span class="nv">PYTHON</span><span class="o">=</span>python3<span class="w">  </span><span class="c1"># Step 2 と同じく 3.11 以降のインタープリタを指定</span>
 <span class="s2">"</span><span class="nv">$PYTHON</span><span class="s2">"</span><span class="w"> </span>-c<span class="w"> </span><span class="s1">'import sys; assert sys.version_info &gt;= (3, 11), sys.version'</span>
@@ -2005,7 +2012,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
 </code></pre>
           </div>
 
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 9-1 ADK 向け入力ガードレール実装">
             <pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">httpx</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">google.adk.events</span><span class="w"> </span><span class="kn">import</span> <span class="n">Event</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">google.genai</span><span class="w"> </span><span class="kn">import</span> <span class="n">types</span>
@@ -2122,7 +2129,7 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           <hr />
           <h2 id="s28">Step 10. 評価とキャリブレーション</h2>
           <h3 id="s29">10-1. 評価の手順</h3>
-          <pre class="mermaid">
+          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 10-1 評価とキャリブレーションの手順">
 flowchart TD
     A[&quot;正解付きデータを用意&lt;br/&gt;難問・多言語・曖昧ケースを含める&quot;] --&gt; B[&quot;全質問を投げて&lt;br/&gt;value と confidence を保存&quot;]
     B --&gt; C[&quot;confidence の帯域ごとに正解率を集計&quot;]
@@ -2134,7 +2141,7 @@ flowchart TD
 </pre
           >
 
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 10-1: 評価データの設計と運用観点">
             <table>
               <thead>
                 <tr>
@@ -2181,7 +2188,7 @@ flowchart TD
             の信頼性を測っています。confidence を 10 個の帯に分け、各帯の平均 confidence
             と実際の正解率の差を件数で重み付けして平均した指標です(小さいほど良い)。
           </p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 10-1b NumPy による ECE 計算関数">
             <pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 
@@ -2211,7 +2218,7 @@ flowchart TD
             <strong>31/48</strong>
             と比較対象5バックエンドのうち最低でした。誤りはすべて「1段階高すぎる」方向でした。
           </p>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 10-2: 順序尺度 score の弱点への対策">
             <table>
               <thead>
                 <tr>
@@ -2247,7 +2254,7 @@ flowchart TD
           </blockquote>
           <hr />
           <h2 id="s32">Step 11. セキュリティと安全性</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 11: セキュリティと安全性のリスクと対策">
             <table>
               <thead>
                 <tr>
@@ -2311,7 +2318,7 @@ flowchart TD
           </div>
           <hr />
           <h2 id="s33">Step 12. 制限と落とし穴</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 12: 制限と落とし穴の一覧">
             <table>
               <thead>
                 <tr>
@@ -2383,7 +2390,7 @@ flowchart TD
             <code>decisions_client.py</code> と同じディレクトリの
             <code>test_decisions.py</code> に保存します。
           </p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 13 pytest による契約テスト実装">
             <pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pytest</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">decisions_client</span><span class="w"> </span><span class="kn">import</span> <span class="n">decide</span>
@@ -2418,14 +2425,14 @@ flowchart TD
             Step 2 の環境で、2 つのファイルがあるディレクトリから実行します。テストは実際の API
             を呼ぶため、<code>GEMINI_API_KEY</code> が必要です(入力トークン分が課金されます)。
           </p>
-          <div class="hl">
+          <div class="hl" role="region" tabindex="0" aria-label="コード例: Step 13 pytest 実行コマンド">
             <pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>test_decisions.py<span class="w"> </span>-q
 </code></pre>
           </div>
 
           <hr />
           <h2 id="s35">Step 14. 他社の決定系 API との比較</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 14: 他社の決定系 API との比較">
             <table>
               <thead>
                 <tr>
@@ -2484,7 +2491,7 @@ flowchart TD
           </blockquote>
           <hr />
           <h2 id="s36">Step 15. 本番投入チェックリスト</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="Step 15: 本番投入チェックリスト">
             <table>
               <thead>
                 <tr>
@@ -2570,7 +2577,7 @@ flowchart TD
           <hr />
           <h1>補足: その他のベストプラクティスと根拠ソース</h1>
           <h2 id="s37">A. ソース別の要点</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="付録 A: ソース別の要点一覧">
             <table>
               <thead>
                 <tr>
@@ -2747,7 +2754,7 @@ flowchart TD
             </p>
           </blockquote>
           <h2 id="s38">B. ソースから導いた追加のベストプラクティス</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="付録 B: ソースから導いた追加のベストプラクティス">
             <table>
               <thead>
                 <tr>
@@ -2839,7 +2846,7 @@ flowchart TD
             </table>
           </div>
           <h2 id="s39">C. 情報の確からしさについて</h2>
-          <div class="tw">
+          <div class="tw" role="region" tabindex="0" aria-label="付録 C: 情報の確からしさの区分と扱い">
             <table>
               <thead>
                 <tr>
