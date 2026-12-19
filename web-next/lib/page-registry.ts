@@ -757,6 +757,18 @@ const entries: PageEntry[] = [
     lastReviewed: "2026-07-26",
   },
   {
+    slug: "/google/carbon-guide",
+    title: "Gemini 4 Carbon 完全ガイド",
+    group: "Providers",
+    category: "Google",
+    provider: "google",
+    topics: ["google", "gemini", "carbon", "agent", "api", "cost", "security"],
+    summary:
+      "Gemini 4 Carbon の位置づけ・仕様・料金・モデル選定・thinking_level・long decode・Argon/3.xからの移行・マルチエージェント・セキュリティと評価を学ぶ中級〜上級ガイド。",
+    addedAt: "2026-12-20",
+    lastReviewed: "2026-12-20",
+  },
+  {
     slug: "/google/argon-best-practices",
     title: "Gemini 4 Argon ベストプラクティス",
     group: "Providers",
