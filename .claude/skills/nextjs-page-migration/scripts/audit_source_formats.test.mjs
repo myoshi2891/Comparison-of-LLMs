@@ -4777,7 +4777,7 @@ test("handles classic lexical write isolation, for-of prefix updates, dot-digit 
 	assert.equal(run(`let other = setTimeout(() => {}, 0); async function go() { for await (const x of ++other ? [1] : []) {} } const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let of of --other || [1]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let of = 1; const other = setTimeout(() => {}, 0); of--\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
-	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 1; of < 2; of--) { of--\nother; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 2; of > 0; of--) { of--\nother; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
 
 	// 3. Line 973 & 3661: Dot followed by a digit (ASI numeric literal `.5`) is not member access, while `.value` and `[0]` remain member access.
 	assert.equal(run(`let other = setTimeout(() => {}, 0); --other\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
@@ -5040,7 +5040,6 @@ test("handles optional dotted reflective calls, decoded classic global bracket w
 		"window['\\u{6b}ey']++;",
 		"++window['\\x6bey'];",
 		"--(globalThis[`\\x6bey`]);",
-		"window['\\153ey'] = pick();",
 		"window['k\\\ney'] = pick();",
 		"for (window['\\x6bey'] of names) {}",
 		'for ((self["\\u006bey"]) in names) {}',
@@ -5054,6 +5053,8 @@ test("handles optional dotted reflective calls, decoded classic global bracket w
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`), false, write);
 		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, write);
 	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\153ey'] = pick(); ${use}`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window['\\153ey'] = pick(); ${use}`), false);
 	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6fther'] = pick(); ${use}`), false);
 	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6bey']\n++x; ${use}`), false);
 	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; if (window['\\x6bey']) ++x; ${use}`), false);
@@ -5092,4 +5093,112 @@ test("handles optional dotted reflective calls, decoded classic global bracket w
 	assert.equal(run(laterDeclarator(`[{ a: [1, { b: void 0 }] }]`)).status, 0);
 	assert.equal(run(laterDeclarator(`void void 0`)).status, 0);
 	assert.equal(run(laterDeclarator(`[{ a: [1, { b: boom() }] }]`)).status, 1);
+});
+
+test("handles nested control-keyword method scopes, computed classic global bracket writes, lifecycle dispatch propagation, and linear-pass callable inventory", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const use = `window[key](0, 0);`;
+
+	// 1. Control-keyword method names in nested object-literal and class member positions shadow outer bindings.
+	for (const snippet of [
+		`const key = 'scrollTo'; const o = { nested: { if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { b: { while(key) { ${use} } } } };`,
+		`const key = 'scrollTo'; const o = { a: { for(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { switch(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { catch(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { with(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { async if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { set if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { *if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { [k]: { if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = cond ? a : { if(key) { ${use} } };`,
+		`const key = 'scrollTo'; class C { if(key) { ${use} } }`,
+		`const key = 'scrollTo'; class C { static if(key) { ${use} } }`,
+		`const key = 'scrollTo'; const C = class extends getBase() { if(key) { ${use} } };`,
+		`const key = 'scrollTo'; const s = \`\${ { if(key) { ${use} } } }\`;`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, snippet);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; export default { if(key) { ${use} } };`, true), true);
+
+	// Preserve existing non-shadowing behavior for control statements and unrelated method parameter names.
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; if (key) { ${use} }`,
+		`const key = 'scrollTo'; function f() { if (key) { ${use} } } f();`,
+		`function f() { const key = 'scrollTo'; if (key) { ${use} } }`,
+		`const key = 'scrollTo'; const f = () => { if (key) { ${use} } };`,
+		`const key = 'scrollTo'; const o = { run() { if (key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { nested: { run() { if (key) { ${use} } } } };`,
+		`const key = 'scrollTo'; const o = { nested: { if(name) { ${use} } } };`,
+		`const key = 'scrollTo'; label: { if (key) { ${use} } }`,
+		`const key = 'scrollTo'; switch (x) { case 1: { if (key) { ${use} } } }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, safeSnippet);
+	}
+
+	// 2. Computed classic global bracket writes invalidate classic global var proofs while preserving unrelated, lexical, and module proofs.
+	for (const write of [
+		"window['k' + 'ey'] = pick();",
+		'globalThis["k" + "e" + "y"] += "x";',
+		"self[`k${'ey'}`] = pick();",
+		"window[('k') + ('e' + 'y')]++;",
+		"++window['k' + 'ey'];",
+		"(window)['k' + 'ey'] = pick();",
+		"for (window['k' + 'ey'] of names) {}",
+		"[window['k' + 'ey']] = names;",
+		"({ a: globalThis['k' + 'ey'] } = names);",
+		"const p = 'key'; window[p] = pick();",
+		"const a = 'k'; const b = 'ey'; window[a + b] = pick();",
+		"const p = 'key'; [window[p]] = names;",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `module var: ${write}`);
+	}
+	for (const unrelated of [
+		"window['o' + 'ther'] = pick();",
+		"self[`o${'ther'}`] = pick();",
+		"window[0] = pick();",
+		"window[1 + 2] = pick();",
+		"const p = 'other'; window[p] = pick();",
+		"const a = 'ot'; const b = 'her'; window[a + b] = pick();",
+		"const p = 'other'; [window[p]] = names;",
+		"const x = window['k' + 'ey'];",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${unrelated} ${use}`, false), false, `unrelated: ${unrelated}`);
+	}
+
+	// End-to-end lifecycle audit receives the correct synthetic-dispatch result for classic global vs lexical/module/unrelated writes.
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const lifecycleBody = (decl, write) => `
+		function draw() { ${lifeBody} }
+		document.addEventListener('DOMContentLoaded', draw);
+		window.addEventListener('load', () => {
+			document.removeEventListener('DOMContentLoaded', draw);
+		});
+		${decl};
+		${write}
+		window[key](0, 0);
+	`;
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['k' + 'ey'] = pick();"), false).status, 1);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "const p = 'key'; window[p] = pick();"), false).status, 1);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['o' + 'ther'] = pick();"), false).status, 0);
+	assert.equal(run(lifecycleBody("let key = 'scrollTo'", "window['k' + 'ey'] = pick();"), false).status, 0);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['k' + 'ey'] = pick();"), true).status, 0);
+
+	// 3. Deeply nested concise method bodies construct callable inventory in linear time without pre-budget quadratic rescans.
+	const depth = 1500;
+	const deepShadow = `const key = 'scrollTo'; void (${"{ m() { return ".repeat(depth)}{ if(key) { ${use} } }${"; } }".repeat(depth)});`;
+	const deepUnshadowed = `const key = 'scrollTo'; void (${"{ m() { return ".repeat(depth)}{ if(name) { ${use} } }${"; } }".repeat(depth)});`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepShadow), true);
+	assert.equal(hasSyntheticDispatchInScript(deepUnshadowed), false);
+	const elapsedMs = performance.now() - t0;
+	assert.ok(elapsedMs < 2000, `expected linear-time nested method scan, took ${elapsedMs.toFixed(1)}ms`);
 });
