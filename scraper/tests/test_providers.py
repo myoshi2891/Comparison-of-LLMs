@@ -332,17 +332,17 @@ class TestGoogle:
             assert (alias.price_in, alias.price_out) == (target.price_in, target.price_out)
 
     def test_omni_flash_ga_and_deprecated_preview(self):
-        """Omni Flash は GA 版を追加し、Preview は提供終了予告付きの非推奨エントリとして残す。"""
+        """Omni 1.1 Flash は 2026-12-10 に停止して 1.2 Flash へルーティングされ、Preview の後継も 1.2 Flash になる。"""
         expected = {
             "Gemini Omni 1.1 Flash": (
-                1.50, 9.00, "Multimodal", "tag-bal",
-                "GA / マルチモーダル生成 / テキスト出力 (動画出力は $17.5)",
-                "GA / Multimodal generation / text output (video output $17.5)",
+                1.50, 9.00, "Deprecated", "tag-leg",
+                "非推奨 / 2026-12-10 停止 / Gemini Omni 1.2 Flash へ自動ルーティング",
+                "Deprecated / shut down 2026-12-10 / auto-routes to Gemini Omni 1.2 Flash",
             ),
             "Gemini Omni Flash Preview": (
                 1.50, 9.00, "Deprecated", "tag-leg",
-                "非推奨 Preview / 2026-10-22以降に提供終了 / 後継は Gemini Omni 1.1 Flash",
-                "Deprecated preview / shutdown on or after 2026-10-22 / replaced by Gemini Omni 1.1 Flash",
+                "非推奨 Preview / 2026-10-22以降に提供終了 / 後継は Gemini Omni 1.2 Flash",
+                "Deprecated preview / shutdown on or after 2026-10-22 / replaced by Gemini Omni 1.2 Flash",
             ),
         }
         models = google.scrape()
@@ -1158,12 +1158,14 @@ def test_partial_extraction_falls_back_as_pair():
 # Meta / Microsoft（Google と同じくライブ抽出なし。公式確認値の _FALLBACKS を固定採用）
 # --------------------------------------------------------------------------- #
 class TestMeta:
-    # dev.meta.ai/docs/pricing-rate-limits（2026-10-21 確認。Standard モード）
+    # dev.meta.ai/docs/pricing-rate-limits（2026-12-19 確認。Standard モード）
     _EXPECTED = [
         ("Muse Wonder 1.0", 4.00, 20.00),
         ("Muse Spark 1.3", 1.25, 4.25),
         ("Muse Spark 1.2", 1.25, 4.25),
         ("Muse Spark 1.1", 1.25, 4.25),
+        ("Muse Ember 1.1", 0.07, 0.35),
+        ("Muse Ember 1.0", 0.10, 0.50),
     ]
 
     def test_returns_official_prices_in_order(self):
