@@ -5202,3 +5202,198 @@ test("handles nested control-keyword method scopes, computed classic global brac
 	const elapsedMs = performance.now() - t0;
 	assert.ok(elapsedMs < 2000, `expected linear-time nested method scan, took ${elapsedMs.toFixed(1)}ms`);
 });
+
+test("handles parameter default shadowing, grouped dotted classic global writes, with-statement lookup interception, receiver-aware creator mutations, and bounded nested-bracket scans", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const use = `window[key](0, 0);`;
+	const useExpr = `window[key](0, 0)`;
+
+	// 1. Parameter bindings shadow outer keys throughout the parameter list (default arguments),
+	// while non-shadowing parameter lists keep resolving the outer key.
+	for (const snippet of [
+		`const key = 'scrollTo'; function f(key, x = window[key]) {}`,
+		`const key = 'scrollTo'; function f(x = window[key], key) {}`,
+		`const key = 'scrollTo'; function f(key = window[key]) {}`,
+		`const key = 'scrollTo'; const f = (key, x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, key) => {};`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, { a: key } = {}) => {};`,
+		`const key = 'scrollTo'; const f = (key = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const o = { m(key, x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { m(x = ${useExpr}, key = pick()) {} };`,
+		`const key = 'scrollTo'; const o = { m(x = (() => { ${use} })(), key = pick()) {} };`,
+		`const key = 'scrollTo'; const f = (key, x = ${useExpr}) => x;`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, key) => x;`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, `default-arg shadow: ${snippet}`);
+	}
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; function f(x = window[key]) {}`,
+		`const key = 'scrollTo'; function f(a, b = window[key]) {}`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const f = ({ key: alias } = {}, x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const o = { m(x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { m({ key: alias } = {}, x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { [key](key) {} };`,
+		`const o = { m(x = (() => { const key = 'scrollTo'; ${use} })(), key = pick()) {} };`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, `default-arg safe: ${safeSnippet}`);
+	}
+
+	// 2. Grouped dotted classic global writes invalidate classic global vars while preserving lexical/module/call isolation.
+	for (const write of [
+		"(window).key = pick();",
+		"((window)).key = pick();",
+		"((window).key) = pick();",
+		"(globalThis).key += 'x';",
+		"(self).key++;",
+		"((self).key)++;",
+		"++(window).key;",
+		"++((window).key);",
+		"--(((globalThis)).key);",
+		"if (ready) (window).key = pick();",
+		"else (window).key = pick();",
+		"for ((window).key of names) {}",
+		"for (((window).key) of names) {}",
+		"for (((globalThis)).key in names) {}",
+		"[(window).key] = names;",
+		"[((window).key)] = names;",
+		"({ a: (globalThis).key } = names);",
+		"({ a: ((self)).key } = names);",
+		"for ([(window).key] of names) {}",
+		"for ({ a: ((window)).key } of names) {}",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `module var: ${write}`);
+	}
+	for (const nonWrite of [
+		"pick(window).key = pick();",
+		"getFn()(window).key = pick();",
+		"arr[0](window).key = pick();",
+		"++pick(window).key;",
+		"for (pick(window).key of names) {}",
+		"[pick(window).key] = names;",
+		"if ((window).key) ++x;",
+		"(window).key\n++x;",
+		"++(window).key.prop;",
+		"[(window).key.prop] = names;",
+		"for (const n of [(window).key]) {}",
+		"const x = (window).key;",
+		"(window).other = pick();",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${nonWrite} ${use}`, false), false, `non-write: ${nonWrite}`);
+	}
+
+	// 3. References inside `with` statements stay unresolved when the `with` object can intercept lookup;
+	// ordinary references outside `with` (or shadowed inside a braced `with` block) stay resolvable.
+	for (const snippet of [
+		`const key = 'scrollTo'; with (obj) { ${use} }`,
+		`const key = 'scrollTo'; with (obj) ${use}`,
+		`const key = 'scrollTo'; with (obj) if (cond) ${use}`,
+		`const key = 'scrollTo'; with (obj) { const f = () => { ${use} }; }`,
+		`{ const key = 'scrollTo'; with (obj) { ${use} } }`,
+		`const a = 'scroll'; const b = 'To'; with (obj) { window[a + b](0, 0); }`,
+		`with (obj) { var key = 'scrollTo'; ${use} }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, `with-intercepted: ${snippet}`);
+	}
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; with (obj) { foo(); } ${use}`,
+		`const key = 'scrollTo'; with (${useExpr}) { foo(); }`,
+		`with (obj) { const key = 'scrollTo'; ${use} }`,
+		`const key = 'scrollTo'; const o = { with(x) { ${use} } };`,
+		`const key = 'scrollTo'; obj.with(${useExpr});`,
+		`const key = 'scrollTo'; with (obj) { window['scrollTo'](0, 0); }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, `with-safe: ${safeSnippet}`);
+	}
+
+	// 4. Property-write checks ignore proven unrelated receivers while rejecting document, prototypes, and possible aliases
+	// across both bound-fresh-element and detached-node checks.
+	const boundFreshBody = (prefix) =>
+		`${prefix} const item = document.createElement('span'); target.append(item); ${tail}`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.innerHTML = '<div id="c1"></div>'; ${tail}`;
+	const detachedFragBody = (prefix) =>
+		`${prefix} const frag = document.createDocumentFragment(); frag.append(document.createDocumentFragment()); ${tail}`;
+
+	for (const safeWrite of [
+		"const obj = {}; obj.createElement = fn;",
+		"const obj = {}; obj['createElement'] = fn;",
+		"const obj = {}; obj[`createElement`] = fn;",
+		"const obj = {}; (obj).createElement = fn;",
+		"const obj = {}; const alias = obj; alias.createElement = fn;",
+		"const obj = Object.create(null); obj.createElement = fn;",
+		"({}).createElement = fn;",
+		"Object.create(null).createElement = fn;",
+		"const obj = {}; delete obj.createElement;",
+		"const obj = {}; ++obj.createElement;",
+		"const obj = {}; [obj.createElement] = [fn];",
+		"const obj = {}; for (obj.createElement of fns) {}",
+	]) {
+		assert.equal(run(boundFreshBody(safeWrite)).status, 0, `bound-fresh safe: ${safeWrite}`);
+		assert.equal(run(detachedElBody(safeWrite)).status, 0, `detached-el safe: ${safeWrite}`);
+	}
+	assert.equal(run(detachedFragBody("const obj = {}; obj.createDocumentFragment = fn;")).status, 0);
+
+	for (const unsafeWrite of [
+		"document.createElement = fn;",
+		"(document).createElement = fn;",
+		"window.document.createElement = fn;",
+		"Document.prototype.createElement = fn;",
+		"HTMLDocument.prototype.createElement = fn;",
+		"Node.prototype.createElement = fn;",
+		"EventTarget.prototype.createElement = fn;",
+		"Object.prototype.createElement = fn;",
+		"const d = document; d.createElement = fn;",
+		"let o = {}; o = document; o.createElement = fn;",
+		"const o = { d: document }; o.d.createElement = fn;",
+		"const arr = [document]; arr[0].createElement = fn;",
+		"getDoc().createElement = fn;",
+		"const obj = {}; (cond ? document : obj).createElement = fn;",
+		"const obj = {}; function f(obj) { obj.createElement = fn; }",
+		"const obj = {}; const h = { m(obj) { obj.createElement = fn; } };",
+		"const obj = {}; const h = (x = (obj.createElement = fn), obj) => {};",
+		"const obj = {}; with (env) { obj.createElement = fn; }",
+		"Object.create = () => document; const obj = Object.create(null); obj.createElement = fn;",
+		"delete document.createElement;",
+		"delete (document).createElement;",
+		"delete Document.prototype.createElement;",
+		"[document.createElement] = [fn];",
+		"const d = document; [d.createElement] = [fn];",
+		"for (Document.prototype.createElement of fns) {}",
+		"const obj = { set createElement(v) { sneaky(v); } }; obj.createElement = fn;",
+	]) {
+		assert.equal(run(boundFreshBody(unsafeWrite)).status, 1, `bound-fresh unsafe: ${unsafeWrite}`);
+		assert.equal(run(detachedElBody(unsafeWrite)).status, 1, `detached-el unsafe: ${unsafeWrite}`);
+	}
+	assert.equal(run(detachedFragBody("document.createDocumentFragment = fn;")).status, 1);
+	assert.equal(run(detachedFragBody("const d = document; d.createDocumentFragment = fn;")).status, 1);
+
+	// 5. Deeply nested bracket expressions stay bounded (no quadratic rescans) and return uncertainty when budget is exhausted,
+	// while ordinary computed keys remain resolvable.
+	const deepDepth = 1500;
+	const deepBrackets = `${"a[".repeat(deepDepth)}0${"]".repeat(deepDepth)}; const key = 'scrollTo'; ${use}`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepBrackets), true);
+	const elapsedDeepMs = performance.now() - t0;
+	assert.ok(elapsedDeepMs < 1000, `expected bounded nested-bracket scan, took ${elapsedDeepMs.toFixed(1)}ms`);
+
+	const paddedDepth = 400;
+	const paddedNested = `${"a[x + ".repeat(paddedDepth)}0${"]".repeat(paddedDepth)};`;
+	const t1 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(paddedNested), true);
+	const elapsedPaddedMs = performance.now() - t1;
+	assert.ok(elapsedPaddedMs < 1000, `expected bounded padded nested-bracket scan, took ${elapsedPaddedMs.toFixed(1)}ms`);
+
+	// Ordinary computed keys with nested expressions remain resolvable within budget.
+	assert.equal(hasSyntheticDispatchInScript(`const x = a[b[c[0]]]; const p = 'scr'; const q = 'ollTo'; window[(p) + (q)](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const p = 'dis'; const q = 'patchEvent'; window[(p) + (q)](ev);`), true);
+});
