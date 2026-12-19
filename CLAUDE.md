@@ -75,7 +75,7 @@ npm・ビルド未実行、依存・設定・ロックは無変更。目視は�
 
 価格データ更新（2026-12-19）: 公式の料金・非推奨ページで確認した変更だけを反映。Gemini Helium／4 Neon・GPT-6.3／6.2 Astra・6.2 Sol・6.1 Terra・GLM-5.4・Muse Ember 1.1／1.0を追加（API 107件／ツール34件）。
 Carbon／Argonは$4/$20、GPT-5.6 Solを$5/$30へ訂正。Argon・2.5 Pro・2.5 Flash・Omni 1.1は後継へルーティング、提供終了・終了予定はtag-legと終了日で表示。
-Homeの公開日・確認日を2026-12-19へ。ライブ取得はPlaywright未導入でAWS以外フォールバック。2027-01-01以降に再生成が必要。詳細はdocs/PROGRESS.md。
+Homeの公開日・確認日を2026-12-19へ。AWSはライブ取得成功、Google・Meta・MicrosoftはChromium有無にかかわらずライブ抽出無効のハードコードfallback、ライブ抽出を試行する他API 6社とツール34件はPlaywright未導入で取得失敗しfallback（Vertex AI・Microsoft・Kimi K3.1 Pro等・ツール34件は今回未確認のため要手動確認、Google AI・Metaも常時手動確認対象）。2027-01-01以降に再生成が必要。詳細はdocs/PROGRESS.md。
 
 価格データ更新（2026-11-13）: 公式料金表に基づきFable 5.2・利用制限付きMythos 5.2・Gemini 4 Carbon／Hydrogen・Omni 1.2 Flashを追加。
 API 98件／ツール34件。Carbonは11月末まで$2/$10、12月から$4/$20へ生成時に切替。Homeの公開日・確認日を更新。
