@@ -264,13 +264,17 @@
   .root .sidebar {
     transform: translateX(-100%);
     visibility: hidden;
-    transition: transform 0.25s, visibility 0s linear 0.25s;
+    transition:
+      transform 0.25s,
+      visibility 0s linear 0.25s;
     width: min(320px, 86vw);
   }
   .root.open .sidebar {
     transform: none;
     visibility: visible;
-    transition: transform 0.25s, visibility 0s;
+    transition:
+      transform 0.25s,
+      visibility 0s;
   }
   .root.open .overlay {
     display: block;
@@ -382,7 +386,11 @@
   scroll-margin-top: calc(var(--header-height, 60px) + 80px);
 }
 .root .sidebar {
-  top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px) + var(--mobile-bar-height, 0px));
+  top: calc(
+    var(--ch-height, 60px) +
+    var(--ch-disclaimer-height, 0px) +
+    var(--mobile-bar-height, 0px)
+  );
   z-index: 61;
 }
 .root .mobile-bar {
@@ -442,10 +450,22 @@
   .root :global(h1),
   .root :global(h2),
   .root :global(h3) {
-    scroll-margin-top: max(calc(var(--header-height, 60px) + 80px), calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px) + var(--mobile-bar-height, 0px) + 16px));
+    scroll-margin-top: max(
+      calc(var(--header-height, 60px) + 80px),
+      calc(
+        var(--ch-height, 60px) +
+        var(--ch-disclaimer-height, 0px) +
+        var(--mobile-bar-height, 0px) +
+        16px
+      )
+    );
   }
   .root.open .overlay {
-    top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px) + var(--mobile-bar-height, 0px));
+    top: calc(
+      var(--ch-height, 60px) +
+      var(--ch-disclaimer-height, 0px) +
+      var(--mobile-bar-height, 0px)
+    );
     border: 0;
     z-index: 60;
   }

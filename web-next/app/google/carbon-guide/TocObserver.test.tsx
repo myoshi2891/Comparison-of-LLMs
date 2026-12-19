@@ -225,12 +225,12 @@ it("目次の選択リンクが可視範囲外なら目次内をスクロール�
 it("ResizeObserverでモバイルバーの高さを監視し、unmount時にdisconnectと変数削除を行う", () => {
   const observe = vi.fn();
   const disconnect = vi.fn();
-  let callback: (() => void) | null = null;
+  const callbacks: Array<() => void> = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(cb: () => void) {
-        callback = cb;
+        callbacks.push(cb);
       }
       observe = observe;
       disconnect = disconnect;
@@ -244,7 +244,7 @@ it("ResizeObserverでモバイルバーの高さを監視し、unmount時にdisc
     if (this.id === "carbon-mobile-bar") return { top: 0, bottom: 64, height: 64 } as DOMRect;
     return { top: 100, bottom: 200, height: 600 } as DOMRect;
   });
-  callback?.();
+  callbacks[0]?.();
   expect(root().style.getPropertyValue("--mobile-bar-height")).toBe("64px");
   const r = root();
   unmount();

@@ -275,7 +275,8 @@ it("pageRegistry登録とヒーロー内の確認日・公開日表示を保持"
   ]);
 });
 
-const normalized = (s: string) => s.replace(/\s+/g, " ").trim().replace(/'/g, '"');
+const normalized = (s: string) =>
+  s.replace(/\s+/g, " ").trim().replace(/'/g, '"').replace(/\(\s+/g, "(").replace(/\s+\)/g, ")");
 const scoped = (selector: string) =>
   selector
     .split(",")
