@@ -72,8 +72,8 @@ const CARDS: readonly RefCard[] = [
       {
         href: "https://ai.google.dev/pricing",
         label: "ai.google.dev/pricing",
-        desc_ja: "Gemini API料金 (4 Argon / 3.8 Flash / Flash-Lite 等)",
-        desc_en: "Gemini API pricing (4 Argon / 3.8 Flash / Flash-Lite, etc.)",
+        desc_ja: "Gemini API料金 (4 Carbon / Helium / 3.8 Flash / Flash-Lite 等)",
+        desc_en: "Gemini API pricing (4 Carbon / Helium / 3.8 Flash / Flash-Lite, etc.)",
       },
       {
         href: "https://ai.google.dev/gemini-api/docs/models/gemini",

@@ -67,7 +67,7 @@ describe("pageRegistry", () => {
   it("Homeの公開日と確認日を価格データの公開日に揃える", () => {
     // 為替のみの更新などで generated_at が動いても落ちないよう、価格公開日は明示的に固定する。
     // 価格を再公開するときは、この定数と page-registry.ts のHome日付を同時に更新する。
-    const PRICING_PUBLICATION_DATE = "2026-11-13";
+    const PRICING_PUBLICATION_DATE = "2026-12-19";
     const expectValidUtcDate = (value: string | undefined) => {
       expect(value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       // Date.parse は 2026-02-31 のような存在しない日付を繰り上げるため、往復して厳密に検証する。

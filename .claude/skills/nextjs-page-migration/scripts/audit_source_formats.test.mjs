@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+	blankNonCodeText,
+	collectBracketPairsWithPrevToken,
+	hasSyntheticDispatchInScript,
+} from "./audit_source_parity.mjs";
 
 const script = fileURLToPath(new URL("./audit_source_parity.mjs", import.meta.url));
 function audit(source, page) {
@@ -4339,7 +4344,19 @@ test("handles let[id] member reads, untracked-condition timer ternaries, private
 
 	// 5. Line 5657: Computed property keys resolving to dispatchEvent and dynamic computed calls withhold the load exemption while ordinary load registrations remain eligible.
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window['dispatch' + 'Event'](new Event('load'));`), 1);
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window[\`dispatch\${'Event'}\`](new Event('load'));`), 1);
+	const tplDispatch = `window[\`dispatch\${'Event'}\`](new Event('load'));`;
+	const tplUnrelated = `window[\`scroll\${'To'}\`](0, 0);`;
+	const tplDispatchPairs = collectBracketPairsWithPrevToken(blankNonCodeText(tplDispatch, false));
+	const tplUnrelatedPairs = collectBracketPairsWithPrevToken(blankNonCodeText(tplUnrelated, false));
+	assert.equal(tplDispatchPairs.length, 1);
+	assert.equal(tplDispatchPairs[0].prevType, "ident");
+	assert.equal(tplUnrelatedPairs.length, 1);
+	assert.equal(tplUnrelatedPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript(tplDispatch), true);
+	assert.equal(hasSyntheticDispatchInScript(tplUnrelated), false);
+	// CLI conservatively rejects renderer scopes containing template interpolations regardless of key.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${tplDispatch}`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${tplUnrelated}`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const key = 'dispatchEvent'; window[key](new Event('load'));`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); window[getKey()](new Event('load'));`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const key = 'dispatch' + 'Event'; const fn = window[key]; fn.call(window, new Event('load'));`), 1);
@@ -4509,10 +4526,10 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${litBody} }, 0); const alias = other ?? id; clearTimeout(alias);`), 0);
 	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id || 0; clearTimeout(alias);`), 1);
 	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = id || other; clearTimeout(alias);`), 1);
-	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); const alias = unknown || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const unknown = Number(0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = unknown || id; clearTimeout(alias);`), 1);
 	assert.equal(run(`let other = setTimeout(() => {}, 0); other = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
-	assert.equal(run(`let other; if (cond) other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
-	assert.equal(run(`const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = cond && other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = Boolean(0); let other; if (cond) other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const cond = Boolean(0); const other = setTimeout(() => {}, 0); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = cond && other || id; clearTimeout(alias);`), 1);
 
 	// 3. Line 4203: DOM writes are allowed when the receiver is proven detached and unable to reach the document before queryAt, while document.body and unresolved receivers stay blocking.
 	assert.equal(run(`const scratch = document.createElement('div'); scratch.innerHTML = '<div id="c1"></div>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
@@ -4531,7 +4548,19 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`box.innerHTML = '<div id="c1"></div>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
 
 	// 4. Line 6531: One-pass bracket discovery handles template interpolations and continues withholding load exemption on budget exhaustion.
-	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const a = 'dispatch'; const b = 'Event'; const s = \`x\${window[a + b](new Event('load'))}\`;`), 1);
+	const interpDispatch = `const a = 'dispatch'; const b = 'Event'; const s = \`x\${window[a + b](new Event('load'))}\`;`;
+	const interpUnrelated = `const a = 'scroll'; const b = 'To'; const s = \`x\${window[a + b](0, 0)}\`;`;
+	const interpDispatchPairs = collectBracketPairsWithPrevToken(blankNonCodeText(interpDispatch, false));
+	const interpUnrelatedPairs = collectBracketPairsWithPrevToken(blankNonCodeText(interpUnrelated, false));
+	assert.equal(interpDispatchPairs.length, 1);
+	assert.equal(interpDispatchPairs[0].prevType, "ident");
+	assert.equal(interpUnrelatedPairs.length, 1);
+	assert.equal(interpUnrelatedPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript(interpDispatch), true);
+	assert.equal(hasSyntheticDispatchInScript(interpUnrelated), false);
+	// CLI conservatively rejects interpolated renderer scopes as unresolved.
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${interpDispatch}`), 1);
+	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); ${interpUnrelated}`), 1);
 	const manyPropBrackets = Array.from({ length: 1200 }, () => "o[0];").join(" ");
 	assert.equal(run(`function draw() { ${lifeBody} } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach); const o = {}; ${manyPropBrackets}`), 1);
 
@@ -4541,7 +4570,830 @@ test("handles debugger ASI boundaries, proven timer handles on ||, detached-rece
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); while (false) { var alias = draw; } document.removeEventListener('DOMContentLoaded', alias);`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function init() { async function detach() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', alias); } detach(); return; var alias = draw; } init();`), 0);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) { var alias = draw; } else { document.removeEventListener('DOMContentLoaded', alias); }`), 0);
-	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
+	assert.equal(run(`const cond = true; function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); if (cond) var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); var alias = draw; document.removeEventListener('DOMContentLoaded', alias);`), 1);
 	assert.equal(run(`function draw() { ${lifeBody} } document.addEventListener('DOMContentLoaded', draw); function init() { async function detach() { await Promise.resolve(); document.removeEventListener('DOMContentLoaded', alias); } detach(); var alias = draw; } init();`), 1);
+});
+
+test("handles U+2028/U+2029 arrow boundaries, strict-directive comment terminators, grouped reassignment targets, leading-decimal numeric tokens, and comma-separated object initializers", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 534: Expression-bodied arrow ends on U+2028/U+2029 while preserving next-line .bind(...) continuations.
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2028clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2029clearTimeout(id);`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => foo()\u2028void 0;`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\n.bind(null, clearTimeout(id));`), 0);
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); const f = id => fn\u2028.bind(null, clearTimeout(id));`), 0);
+
+	// 2. Line 795: U+2028/U+2029/CR inside block comments terminate "use strict" directives without shifting offsets, while comments without line terminators do not.
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2028*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\u2029*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	assert.equal(run(`const id = setTimeout(() => { ${lifeBody} }, 0); (function outer() { 'use strict'/*\r*/void 0; { function id() {} } clearTimeout(id); })();`), 1);
+	const crBlockSrc = "'use strict'/*\r*/void 0;";
+	const crOffset = crBlockSrc.indexOf("\r");
+	const blankedCrExec = blankNonCodeText(crBlockSrc, false);
+	const blankedCrLit = blankNonCodeText(crBlockSrc, true);
+	assert.equal(blankedCrExec.length, crBlockSrc.length);
+	assert.equal(blankedCrExec[crOffset], "\r");
+	assert.equal(blankedCrLit.length, crBlockSrc.length);
+	assert.equal(blankedCrLit[crOffset], "\r");
+	assert.equal(run(`const id = setTimeout(() => { ${litBody} }, 0); (function outer() { 'use strict'/* no newline */ + ''; { function id() {} } clearTimeout(id); })();`), 0);
+
+	// 3. Line 1095: isReassigned recognizes grouped assignment targets while keeping left-only proof when other is never reassigned.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other) = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ((other)) = 0; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other)++; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other) of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; if (other) ++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); { let other = 1; (other) = 0; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 4. Lines 1639-1642 & 3059-3062: Leading-decimal literals (.5) preserve following member-access dots and for-of separator recognition in both scanners.
+	const htmlLeadDec = "<main><p>Leading decimal for-of test</p></main>";
+	const jsxLeadDecForOf = `export default function Page() { return <main><p data-a={(() => { for (.5.x of /}/g) {} return 1; })() || 2 > 1}>Leading decimal for-of test</p></main>; }`;
+	assert.equal(audit(htmlLeadDec, jsxLeadDecForOf).status, 0);
+	assert.equal(audit(htmlLeadDec, jsxLeadDecForOf.replace("Leading decimal for-of test", "Other")).status, 1);
+	const jsxLeadDecBin = `export default function Page() { return <main><p data-a={(() => { const of = 2; for (of + .5 / 2; false; ) {} return "/"; })()}>Leading decimal for-of test</p></main>; }`;
+	assert.equal(audit(htmlLeadDec, jsxLeadDecBin).status, 0);
+	assert.equal(audit(htmlLeadDec, jsxLeadDecBin.replace("Leading decimal for-of test", "Other")).status, 1);
+	const leadDecPairs = collectBracketPairsWithPrevToken(blankNonCodeText("for (.5.x of [0]) {}", false));
+	assert.equal(leadDecPairs.length, 1);
+	assert.equal(leadDecPairs[0].prevType, "for-of");
+	assert.equal(hasSyntheticDispatchInScript("for (.5.x of [window['dispatchEvent']]) {}"), true);
+	assert.equal(hasSyntheticDispatchInScript("for (.5.x of [window['scrollTo']]) {}"), false);
+	const ofIdentPairs = collectBracketPairsWithPrevToken(blankNonCodeText("const of = {}; of['dispatchEvent'];", false));
+	assert.equal(ofIdentPairs.length, 1);
+	assert.equal(ofIdentPairs[0].prevType, "ident");
+	assert.equal(hasSyntheticDispatchInScript("const of = {}; of['dispatchEvent'];"), true);
+
+	// 5. Line 3455: Initializer scan stops at top-level declarator commas while keeping commas inside objects and grouped expressions.
+	assert.equal(run(`const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {}, writeln() {} }, other = 1; logger.writeln('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write: (a, b) => {}, writeln() {} }, other = 1; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const msg = ('ready'), other = 1; const logger = { write() {} }; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const noop = (a, b) => {}, other = 1; const logger = { write: noop }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+});
+
+test("handles multiline grouped postfix updates, preceding-token prefix update checks, symlink CLI entrypoints, and throwing later declarators", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 920: Grouped postfix updates allow line breaks inside the parenthesized target while rejecting line breaks after it.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); (other\n)++; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ((other\n)\n)--; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (other)\n++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (other\n)\n++count; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 2. Line 933: Prefix-update scan checks the preceding token so postfix updates never bleed across lines into the next expression, while preserving genuine prefix updates.
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count++\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; (count)++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); const arr = [0]; arr[0]++\n(other); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); let count = 0; count+++other; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); let count = 0; count\n++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); let count = 0; if (count) ++\n(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); function bump() { return ++\n(other); } bump(); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+
+	// 3. Line 3865: Comma-separated declarations verify every later declarator; throwing later initializers block certification while non-throwing ones preserve it.
+	assert.equal(run(`const logger = { write() {} }, boom = fail(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, ok = 1, boom = fail(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = null.prop; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = (() => { throw new Error('boom'); })(); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, { a } = null; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, bad = document.createElement('1bad'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const msg = ('ready'), boom = fail(); const logger = { write() {} }; logger.write(msg); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`let logger = { write() {} }, unused, note = document.createElement('span'), meta = { ok: true }; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 4. Line 8332: CLI execution through a symlink still runs argument validation and audits, while importing stays side-effect free.
+	const dir = mkdtempSync(join(tmpdir(), "audit-symlink-"));
+	try {
+		const linkPath = join(dir, "audit-link.mjs");
+		symlinkSync(script, linkPath);
+		const noArgs = spawnSync(process.execPath, [linkPath], { encoding: "utf8" });
+		assert.ifError(noArgs.error);
+		assert.equal(noArgs.status, 2);
+		assert.match(noArgs.stderr, /usage:/);
+
+		const srcPath = join(dir, "source.html");
+		const pagePath = join(dir, "page.tsx");
+		writeFileSync(srcPath, "<main><p>Symlink check</p></main>");
+		writeFileSync(pagePath, "export default function Page() { return <main><p>Symlink check</p></main>; }");
+		const okRun = spawnSync(process.execPath, [linkPath, srcPath, pagePath, "--json"], { encoding: "utf8" });
+		assert.ifError(okRun.error);
+		assert.equal(okRun.status, 0);
+		assert.equal(JSON.parse(okRun.stdout).blocking, false);
+
+		writeFileSync(pagePath, "export default function Page() { return <main><p>Different</p></main>; }");
+		const failRun = spawnSync(process.execPath, [linkPath, srcPath, pagePath, "--json"], { encoding: "utf8" });
+		assert.ifError(failRun.error);
+		assert.equal(failRun.status, 1);
+		assert.equal(JSON.parse(failRun.stdout).blocking, true);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("handles grouped prefix member suffixes, call-enclosed prefix updates, unspaced grouped for-of targets, synthetic dispatch binding checks, and document.createElement mutations", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 956: Prefix increment/decrement rejects member-access suffixes (. or [) while preserving bare/grouped binding writes.
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++(other).value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++other.value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); ++(other)[0]; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); --((other)).value; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); ++(other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+
+	// 2. Line 961: Prefix-update paren balancing ignores enclosing call parentheses while rejecting member updates inside calls.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); consume(--other); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); consume(--(other)); const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); if (--other) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); consume(--(other).value); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); consume(--(other)[0]); const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 3. Line 967: For-of/in target matching recognizes unspaced grouped targets and balanced fallback headers while keeping otherof distinct.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (((other))of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other) of [0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)of[0]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ((other)in { a: 1 }) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([((other))] of [[0]]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let otherof of [0]) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 4. Line 3632: hasSyntheticDispatchInScript checks binding visibility and writes for identifier keys while preserving literal and template resolution.
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; key = getMethod(); window[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; consume(--key); window[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; function f(key) { window[key](new Event('load')); }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; try {} catch (key) { window[key](new Event('load')); }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`window['dispatchEvent'](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window['scrollTo'](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`dispatch\${'Event'}\`](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`scroll\${'To'}\`](0, 0);`), false);
+
+	// 5. Line 3895: document.createElement non-throwing proof rejects replaced/deleted/mutated createElement while accepting intact calls.
+	assert.equal(run(`document.createElement = () => { throw new Error('boom'); }; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document['createElement'] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document[\`createElement\`] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`Document.prototype.createElement = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`delete document.createElement; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`Object.defineProperty(document, 'createElement', { value: fn }); const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`document['title'] = 'ok'; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+});
+
+test("handles classic lexical write isolation, for-of prefix updates, dot-digit suffixes, uncertain lexer scans, raw BigInt regex subtraction, single-literal creator keys, and reflective target aliases", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+
+	// 1. Line 3678: Global-object property writes alias classic top-level var, not classic lexical bindings or function-local var.
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, true), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window.key = getMethod(); window[key](new Event('load'));`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; window.key = getMethod(); window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; window.key = getMethod(); window[key](0, 0); }`, false), false);
+
+	// 2. Line 951: `of` is an operand separator only as a for...of delimiter, while postfix updates on identifier `of` stay ignored.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of --other ? [1] : []) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); async function go() { for await (const x of ++other ? [1] : []) {} } const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let of of --other || [1]) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let of = 1; const other = setTimeout(() => {}, 0); of--\nother; const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`const other = setTimeout(() => {}, 0); for (let of = 2; of > 0; of--) { of--\nother; } const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+
+	// 3. Line 973 & 3661: Dot followed by a digit (ASI numeric literal `.5`) is not member access, while `.value` and `[0]` remain member access.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); --other\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); --(other)\n.5; const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; --key\n.5; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; --(key)\n.5; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; --key.value; window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; --(key)[0]; window[key](0, 0);`), false);
+
+	// 4. Line 3824: hasSyntheticDispatchInScript returns true when lexer scan is uncertain, while preserving certain template interpolation.
+	assert.equal(hasSyntheticDispatchInScript(`window.\\u0064ispatchEvent(new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; \\u006bey = 'dispatchEvent'; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`function f() { yield /1/; }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`scroll\${'To'}\`](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[\`dispatch\${'Event'}\`](new Event('load'));`), true);
+
+	// 5. Line 4042: Raw BigInt literal check rejects `/x/ - 1n` while allowing `-1n`.
+	assert.equal(run(`const logger = { write() {} }, boom = /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = (/x/ - 1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = /* c */ -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 6. Line 6502: Computed bracket keys stay unresolved for both createElement and createDocumentFragment detached-node checks, while literal 'title' passes.
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedFragBody = (prefix) =>
+		`${prefix} const frag = document.createDocumentFragment(); frag.append(document.createDocumentFragment()); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	assert.equal(run(`document['create' + 'Element'] = fn; const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(detachedElBody(`document['create' + 'Element'] = fn;`)), 1);
+	assert.equal(run(`document['create' + 'Element'] = fn; const box = document.createElement('div'); box.innerHTML = '<b>hi</b>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(detachedElBody(`document['a', 'createElement'] = fn;`)), 1);
+	assert.equal(run(detachedElBody(`document['title'] = 'ok';`)), 0);
+	assert.equal(run(`document['title'] = 'ok'; const box = document.createElement('div'); box.innerHTML = '<b>hi</b>'; const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(detachedFragBody(`document['create' + 'DocumentFragment'] = fn;`)), 1);
+	assert.equal(run(detachedFragBody(`document['title'] = 'ok';`)), 0);
+
+	// 7. Line 6511: Reflective writes resolve aliases and reject targets that may be document, while allowing proven unrelated receivers.
+	assert.equal(run(detachedElBody(`const doc = document; Reflect.set(doc, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const d = document; const doc = d; Reflect.set(doc, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const doc = document; Reflect.set({}, 'createElement', fn, doc);`)), 1);
+	assert.equal(run(detachedElBody(`const doc = document; Object.defineProperty(doc, 'createElement', { value: fn });`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.set(unknownTarget, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`const obj = { a: 1 }; const alias = obj; Reflect.set(alias, 'title', 'ok');`)), 0);
+});
+
+test("handles void raw spans, multiline computed-key continuations, bounded paren stripping, prefix update boundaries, for-head LHS scans, and Object.create mutations", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const litBody = `mermaid.render('x', ${JSON.stringify(chart)});`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+
+	// 1. Line 4152: voidMatch preserves raw operand tokens after `void`, rejecting `void /x/ - 1n` while accepting `void (-1n)`.
+	assert.equal(run(`const logger = { write() {} }, boom = void /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void (/x/ - 1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void void /x/ - 1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 1);
+	assert.equal(run(`const logger = { write() {} }, boom = void (-1n); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = void /* c */ -1n; logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+	assert.equal(run(`const logger = { write() {} }, boom = void /* c */ document.createElement('span'); logger.write('ready'); const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`), 0);
+
+	// 2. Line 3354: Multiline continued expressions in computed-key initializers do not terminate at the first newline.
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ? 'dispatchEvent'\n  : 'scrollTo'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  .replace('scrollTo', 'dispatchEvent')\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  && 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  || 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ?? 'dispatchEvent'\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\n  ['replace']('scrollTo', 'dispatchEvent')\nwindow[key](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'\nwindow[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key =\n  'scrollTo'\nwindow[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scroll'\n  + 'To'\nwindow[key](0, 0);`), false);
+
+	// 3. Line 3387: Deeply nested grouping parens strip in one pass without quadratic rescans.
+	const depth = 12000;
+	const deepScroll = `${"(".repeat(depth)}'scrollTo'${")".repeat(depth)}`;
+	const deepDispatch = `${"(".repeat(depth)}'dispatchEvent'${")".repeat(depth)}`;
+	const deepSum = `${"(".repeat(depth)}('scroll') + ('To')${")".repeat(depth)}`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepScroll}](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepDispatch}](new Event('load'));`), true);
+	assert.equal(hasSyntheticDispatchInScript(`window[${deepSum}](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`window[${"(".repeat(depth)}'scrollTo'${")".repeat(depth - 1)}](0, 0);`), true);
+	const elapsedMs = performance.now() - t0;
+	assert.ok(elapsedMs < 500, `expected bounded one-pass paren stripping, took ${elapsedMs.toFixed(1)}ms`);
+
+	// 4. Line 3738: Prefix ++/-- scans ignore postfix operators on preceding statements while keeping multiline prefix writes.
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; const key = 'scrollTo'; x++\nkey; window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; const key = 'scrollTo'; x--\n(key); window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; var key = 'scrollTo'; x++\nwindow.key; window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`let x = 0; var key = 'scrollTo'; x++\nwindow['key']; window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ++\nkey; window[key](0, 0);`), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++\nwindow.key; window[key](0, 0);`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++\nwindow['key']; window[key](0, 0);`, false), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; if (ready) ++key; window[key](0, 0);`), true);
+
+	// 5. Line 1225: For-head write scan inspects only header text before the first top-level of/in keyword.
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of other in obj ? [1] : []) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (const x of [other, obj.in]) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (let i = 0; other in obj; i++) {} const id = setTimeout(() => { ${litBody} }, 0); const alias = other || id; clearTimeout(alias);`), 0);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for (other of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([other] of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ({ a: other } of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let other = setTimeout(() => {}, 0); for ([a = (b in c), other] of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = other || id; clearTimeout(alias);`), 1);
+	assert.equal(run(`let of = setTimeout(() => {}, 0); for (of of rows) {} const id = setTimeout(() => { ${lifeBody} }, 0); const alias = of || id; clearTimeout(alias);`), 1);
+
+	// 6. Line 6656: Object.create(null) exemption rejects sources that write, delete, or redefine Object.create while accepting literal targets and unmutated Object.create(null).
+	assert.equal(run(detachedElBody(`Object.create = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object['create'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object[\`create\`] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object['cre' + 'ate'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`delete Object.create; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`[Object.create] = [fn]; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`({ a: x = 1, b: Object.create } = { a: 1, b: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`for (Object.create of [fn]) {} const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const O = Object; O['cre' + 'ate'] = fn; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Object.defineProperty(Object, 'create', { value: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`window.Object.defineProperty(Object, 'create', { value: fn }); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.set(Object, 'create', fn); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`Reflect.deleteProperty(Object, 'create'); const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 1);
+	assert.equal(run(detachedElBody(`const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`Object.create = fn; const obj = {}; Reflect.set(obj, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`Object['title'] = 'ok'; const obj = Object.create(null); Reflect.set(obj, 'createElement', fn);`)), 0);
+});
+
+test("handles complete postfix targets, bracket-form global targets, concise method scopes, grouped document receivers, and bracket-form reflective calls", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page).status;
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); ${tail}`;
+	const use = "window[key](0, 0);";
+
+	// 1. Postfix updates need the operator on the target's line, and a control-header paren is not grouping.
+	for (const target of ["key", "window.key", "window['key']"]) {
+		const decl = "let x = 0; var key = 'scrollTo';";
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}\n++x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} (${target})\n--x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} if (${target}) ++x; ${use}`), false, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}++; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} (${target}\n)++; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} if (x) (${target})--; ${use}`), true, target);
+		assert.equal(hasSyntheticDispatchInScript(`${decl} ${target}\n= pick(); ${use}`), true, target);
+	}
+
+	// 2. Bracket-form for-in/of and destructuring targets write classic global aliases only.
+	for (const write of [
+		"for (window['key'] of names) {}",
+		'for (self["key"] in names) {}',
+		"for ((window['key']) of names) {}",
+		"for ([window['key']] of names) {}",
+		"for ({ a: window['key'] } of names) {}",
+		"[window['key']] = names;",
+		"({ a: globalThis['key'] } = names);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`), true, write);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`), false, write);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, write);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (const n of [window['key']]) {} ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (window['other'] of names) {} ${use}`), false);
+
+	// 3. Concise method parameters and method-scoped vars shadow an outer key.
+	for (const method of [
+		`run(key) { ${use} }`,
+		`async run(key) { ${use} }`,
+		`['run'](key) { ${use} }`,
+		`set run(key) { ${use} }`,
+		`run({ key }) { ${use} }`,
+		`run(a, key = pick()) { if (a) { ${use} } }`,
+		`if(key) { ${use} }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { ${method} };`), true, method);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`{ const key = 'scrollTo'; const o = { run() { var key = pick(); ${use} } }; }`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const f = ({ key }) => { ${use} };`), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run(name) { ${use} } };`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run({ key: name }) { ${use} } };`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; const o = { run(key) { use(key); } }; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; if (key) { ${use} }`), false);
+
+	// 4. Grouped document and prototype receivers are checked; call results are not receivers.
+	for (const receiver of ["(document)", "((document))", "(window.document)", "(window).document", "(Document.prototype)", "(HTMLDocument).prototype"]) {
+		assert.equal(run(detachedElBody(`${receiver}['create' + 'Element'] = fn;`)), 1, receiver);
+		assert.equal(run(detachedElBody(`${receiver}['title'] = 'ok';`)), 0, receiver);
+	}
+	assert.equal(run(detachedElBody(`if (ready) (document)['create' + 'Element'] = fn;`)), 1);
+	assert.equal(run(detachedElBody(`delete (document)['create' + 'Element'];`)), 1);
+	assert.equal(run(detachedElBody(`const key = 'a'; pick(document)[key] = 1;`)), 0);
+
+	// 5. Bracket-form reflective calls follow the same target checks as dotted calls.
+	for (const call of [
+		"Object['defineProperty'](document, 'createElement', { value: fn });",
+		"Object[`assign`](document, { createElement: fn });",
+		"Object['define' + 'Property'](document, 'createElement', { value: fn });",
+		"Reflect['set'](document, 'createElement', fn);",
+		"Reflect['set']({}, 'createElement', fn, document);",
+		"window.Reflect['deleteProperty'](document, 'createElement');",
+	]) {
+		assert.equal(run(detachedElBody(call)), 1, call);
+	}
+	assert.equal(run(detachedElBody(`Reflect['set']({}, 'createElement', fn);`)), 0);
+	assert.equal(run(detachedElBody(`const obj = {}; Object['defineProperty'](obj, 'createElement', { value: fn });`)), 0);
+	assert.equal(run(detachedElBody(`Object['keys'](document);`)), 0);
+
+	// 6. A later declarator calling a replaced creator can throw, so it is no longer exempted.
+	const laterDeclarator = (prefix, init) =>
+		`${prefix} const logger = { write() {} }, note = ${init}; logger.write('ready'); ${tail}`;
+	const createSpan = "document.createElement('span')";
+	assert.equal(run(laterDeclarator("", createSpan)), 0);
+	assert.equal(run(laterDeclarator("", "fail()")), 1);
+	assert.equal(run(laterDeclarator("Object['defineProperty'](document, 'createElement', { value: fn });", createSpan)), 1);
+	assert.equal(run(laterDeclarator("(document)['create' + 'Element'] = fn;", createSpan)), 1);
+});
+
+test("handles optional dotted reflective calls, decoded classic global bracket writes, budgeted assignment indexing, and deeply nested initializers", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.append(document.createElement('span')); ${tail}`;
+	const use = "window[key](0, 0);";
+
+	// 1. Optional calls on dotted reflective methods route through target-mutation checks.
+	for (const call of [
+		"Object.defineProperty?.(document, 'createElement', { value: fn });",
+		"Object?.defineProperty?.(document, 'createElement', { value: fn });",
+		"Object.defineProperties?.(document, { createElement: { value: fn } });",
+		"Object.assign?.(document, { createElement: fn });",
+		"Object.setPrototypeOf?.(document, proto);",
+		"window.Object.defineProperty?.(document, 'createElement', { value: fn });",
+		"window?.Object?.defineProperty?.(document, 'createElement', { value: fn });",
+		"Reflect.set?.(document, 'createElement', fn);",
+		"Reflect.set?.({}, 'createElement', fn, document);",
+		"Reflect.deleteProperty?.(document, 'createElement');",
+		"Object?.['defineProperty']?.(document, 'createElement', { value: fn });",
+	]) {
+		assert.equal(run(detachedElBody(call)).status, 1, call);
+	}
+	for (const safeCall of [
+		"const obj = {}; Object.defineProperty?.(obj, 'createElement', { value: fn });",
+		"Reflect.set?.({}, 'createElement', fn);",
+		"Object.keys?.(document);",
+		"Object?.assign?.({}, { createElement: fn });",
+	]) {
+		assert.equal(run(detachedElBody(safeCall)).status, 0, safeCall);
+	}
+
+	// 2. Classic global write scans decode escaped string and template bracket keys while preserving the classic-global gate.
+	for (const write of [
+		"window['\\x6bey'] = pick();",
+		'globalThis["\\u006bey"] += "x";',
+		"self[`key`] = pick();",
+		"window['\\u{6b}ey']++;",
+		"++window['\\x6bey'];",
+		"--(globalThis[`\\x6bey`]);",
+		"window['k\\\ney'] = pick();",
+		"for (window['\\x6bey'] of names) {}",
+		'for ((self["\\u006bey"]) in names) {}',
+		"for (globalThis[`key`] of names) {}",
+		"[window['\\x6bey']] = names;",
+		'({ a: globalThis["\\u006bey"] } = names);',
+		"for ([window[`key`]] of names) {}",
+		"for ({ a: self['\\x6bey'] } of names) {}",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`), true, write);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`), false, write);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, write);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\153ey'] = pick(); ${use}`), true);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; window['\\153ey'] = pick(); ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6fther'] = pick(); ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window['\\x6bey']\n++x; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; if (window['\\x6bey']) ++x; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; for (const n of [window['\\x6bey']]) {} ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ++window['\\x6bey'].prop; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; [window['\\x6bey'].prop] = names; ${use}`), false);
+
+	// 3. Assignment-index scanning and scanExprEnd share the work budget while preserving small ordinary initializers.
+	const manyAssigns = Array.from({ length: 1200 }, (_, i) => `v${i} = 0;`).join(" ");
+	assert.equal(hasSyntheticDispatchInScript(`${manyAssigns} const key = 'scrollTo'; ${use}`), true);
+	const nestedAssigns = `${Array.from({ length: 200 }, (_, i) => `v${i} = (`).join("")}0${")".repeat(200)}; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(nestedAssigns), true);
+	const multilineAssigns = `${Array.from({ length: 150 }, (_, i) => `v${i} = x +`).join("\n")}\n0; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(multilineAssigns), true);
+	const oversizedAssign = `const big = "${"a".repeat(2000)}"; const key = 'scrollTo'; ${use}`;
+	assert.equal(hasSyntheticDispatchInScript(oversizedAssign), true);
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'scroll'; const b = 'To'; const key = a + b; ${use}`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'scroll'\n  + 'To'; window[a](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const a = 'dispatch'; const b = 'Event'; window[a + b](new Event('load'));`), true);
+
+	// 4. Deeply nested initializers never overflow the stack and return valid parity or conservative unresolved results.
+	const laterDeclarator = (init) =>
+		`const logger = { write() {} }, note = ${init}; logger.write('ready'); ${tail}`;
+	for (const deepInit of [
+		`${"[".repeat(12000)}0${"]".repeat(12000)}`,
+		`${"{a:".repeat(12000)}0${"}".repeat(12000)}`,
+		`${"void ".repeat(12000)}0`,
+		`${"[".repeat(12000)}boom()${"]".repeat(12000)}`,
+	]) {
+		const res = run(laterDeclarator(deepInit));
+		assert.equal(res.status, 1, deepInit.slice(0, 20));
+		assert.ok(res.data.unresolvedMermaidSources.length > 0, deepInit.slice(0, 20));
+	}
+	assert.equal(run(laterDeclarator(`${"(".repeat(12000)}0${")".repeat(12000)}`)).status, 0);
+	assert.equal(run(laterDeclarator(`[{ a: [1, { b: void 0 }] }]`)).status, 0);
+	assert.equal(run(laterDeclarator(`void void 0`)).status, 0);
+	assert.equal(run(laterDeclarator(`[{ a: [1, { b: boom() }] }]`)).status, 1);
+});
+
+test("handles nested control-keyword method scopes, computed classic global bracket writes, lifecycle dispatch propagation, and linear-pass callable inventory", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const use = `window[key](0, 0);`;
+
+	// 1. Control-keyword method names in nested object-literal and class member positions shadow outer bindings.
+	for (const snippet of [
+		`const key = 'scrollTo'; const o = { nested: { if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { b: { while(key) { ${use} } } } };`,
+		`const key = 'scrollTo'; const o = { a: { for(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { switch(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { catch(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { with(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { async if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { set if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { a: { *if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { [k]: { if(key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = cond ? a : { if(key) { ${use} } };`,
+		`const key = 'scrollTo'; class C { if(key) { ${use} } }`,
+		`const key = 'scrollTo'; class C { static if(key) { ${use} } }`,
+		`const key = 'scrollTo'; const C = class extends getBase() { if(key) { ${use} } };`,
+		`const key = 'scrollTo'; const s = \`\${ { if(key) { ${use} } } }\`;`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, snippet);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; export default { if(key) { ${use} } };`, true), true);
+
+	// Preserve existing non-shadowing behavior for control statements and unrelated method parameter names.
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; if (key) { ${use} }`,
+		`const key = 'scrollTo'; function f() { if (key) { ${use} } } f();`,
+		`function f() { const key = 'scrollTo'; if (key) { ${use} } }`,
+		`const key = 'scrollTo'; const f = () => { if (key) { ${use} } };`,
+		`const key = 'scrollTo'; const o = { run() { if (key) { ${use} } } };`,
+		`const key = 'scrollTo'; const o = { nested: { run() { if (key) { ${use} } } } };`,
+		`const key = 'scrollTo'; const o = { nested: { if(name) { ${use} } } };`,
+		`const key = 'scrollTo'; label: { if (key) { ${use} } }`,
+		`const key = 'scrollTo'; switch (x) { case 1: { if (key) { ${use} } } }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, safeSnippet);
+	}
+
+	// 2. Computed classic global bracket writes invalidate classic global var proofs while preserving unrelated, lexical, and module proofs.
+	for (const write of [
+		"window['k' + 'ey'] = pick();",
+		'globalThis["k" + "e" + "y"] += "x";',
+		"self[`k${'ey'}`] = pick();",
+		"window[('k') + ('e' + 'y')]++;",
+		"++window['k' + 'ey'];",
+		"(window)['k' + 'ey'] = pick();",
+		"for (window['k' + 'ey'] of names) {}",
+		"[window['k' + 'ey']] = names;",
+		"({ a: globalThis['k' + 'ey'] } = names);",
+		"const p = 'key'; window[p] = pick();",
+		"const a = 'k'; const b = 'ey'; window[a + b] = pick();",
+		"const p = 'key'; [window[p]] = names;",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `module var: ${write}`);
+	}
+	for (const unrelated of [
+		"window['o' + 'ther'] = pick();",
+		"self[`o${'ther'}`] = pick();",
+		"window[0] = pick();",
+		"window[1 + 2] = pick();",
+		"const p = 'other'; window[p] = pick();",
+		"const a = 'ot'; const b = 'her'; window[a + b] = pick();",
+		"const p = 'other'; [window[p]] = names;",
+		"const x = window['k' + 'ey'];",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${unrelated} ${use}`, false), false, `unrelated: ${unrelated}`);
+	}
+
+	// End-to-end lifecycle audit receives the correct synthetic-dispatch result for classic global vs lexical/module/unrelated writes.
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const lifecycleBody = (decl, write) => `
+		function draw() { ${lifeBody} }
+		document.addEventListener('DOMContentLoaded', draw);
+		window.addEventListener('load', () => {
+			document.removeEventListener('DOMContentLoaded', draw);
+		});
+		${decl};
+		${write}
+		window[key](0, 0);
+	`;
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['k' + 'ey'] = pick();"), false).status, 1);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "const p = 'key'; window[p] = pick();"), false).status, 1);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['o' + 'ther'] = pick();"), false).status, 0);
+	assert.equal(run(lifecycleBody("let key = 'scrollTo'", "window['k' + 'ey'] = pick();"), false).status, 0);
+	assert.equal(run(lifecycleBody("var key = 'scrollTo'", "window['k' + 'ey'] = pick();"), true).status, 0);
+
+	// 3. Deeply nested concise method bodies construct callable inventory in linear time without pre-budget quadratic rescans.
+	const depth = 1500;
+	const deepShadow = `const key = 'scrollTo'; void (${"{ m() { return ".repeat(depth)}{ if(key) { ${use} } }${"; } }".repeat(depth)});`;
+	const deepUnshadowed = `const key = 'scrollTo'; void (${"{ m() { return ".repeat(depth)}{ if(name) { ${use} } }${"; } }".repeat(depth)});`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepShadow), true);
+	assert.equal(hasSyntheticDispatchInScript(deepUnshadowed), false);
+	const elapsedMs = performance.now() - t0;
+	assert.ok(elapsedMs < 2000, `expected linear-time nested method scan, took ${elapsedMs.toFixed(1)}ms`);
+});
+
+test("handles parameter default shadowing, grouped dotted classic global writes, with-statement lookup interception, receiver-aware creator mutations, and bounded nested-bracket scans", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const use = `window[key](0, 0);`;
+	const useExpr = `window[key](0, 0)`;
+
+	// 1. Parameter bindings shadow outer keys throughout the parameter list (default arguments),
+	// while non-shadowing parameter lists keep resolving the outer key.
+	for (const snippet of [
+		`const key = 'scrollTo'; function f(key, x = window[key]) {}`,
+		`const key = 'scrollTo'; function f(x = window[key], key) {}`,
+		`const key = 'scrollTo'; function f(key = window[key]) {}`,
+		`const key = 'scrollTo'; const f = (key, x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, key) => {};`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, { a: key } = {}) => {};`,
+		`const key = 'scrollTo'; const f = (key = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const o = { m(key, x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { m(x = ${useExpr}, key = pick()) {} };`,
+		`const key = 'scrollTo'; const o = { m(x = (() => { ${use} })(), key = pick()) {} };`,
+		`const key = 'scrollTo'; const f = (key, x = ${useExpr}) => x;`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}, key) => x;`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, `default-arg shadow: ${snippet}`);
+	}
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; function f(x = window[key]) {}`,
+		`const key = 'scrollTo'; function f(a, b = window[key]) {}`,
+		`const key = 'scrollTo'; const f = (x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const f = ({ key: alias } = {}, x = ${useExpr}) => {};`,
+		`const key = 'scrollTo'; const o = { m(x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { m({ key: alias } = {}, x = ${useExpr}) {} };`,
+		`const key = 'scrollTo'; const o = { [key](key) {} };`,
+		`const o = { m(x = (() => { const key = 'scrollTo'; ${use} })(), key = pick()) {} };`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, `default-arg safe: ${safeSnippet}`);
+	}
+
+	// 2. Grouped dotted classic global writes invalidate classic global vars while preserving lexical/module/call isolation.
+	for (const write of [
+		"(window).key = pick();",
+		"((window)).key = pick();",
+		"((window).key) = pick();",
+		"(globalThis).key += 'x';",
+		"(self).key++;",
+		"((self).key)++;",
+		"++(window).key;",
+		"++((window).key);",
+		"--(((globalThis)).key);",
+		"if (ready) (window).key = pick();",
+		"else (window).key = pick();",
+		"for ((window).key of names) {}",
+		"for (((window).key) of names) {}",
+		"for (((globalThis)).key in names) {}",
+		"[(window).key] = names;",
+		"[((window).key)] = names;",
+		"({ a: (globalThis).key } = names);",
+		"({ a: ((self)).key } = names);",
+		"for ([(window).key] of names) {}",
+		"for ({ a: ((window)).key } of names) {}",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `module var: ${write}`);
+	}
+	for (const nonWrite of [
+		"pick(window).key = pick();",
+		"getFn()(window).key = pick();",
+		"arr[0](window).key = pick();",
+		"++pick(window).key;",
+		"for (pick(window).key of names) {}",
+		"[pick(window).key] = names;",
+		"if ((window).key) ++x;",
+		"(window).key\n++x;",
+		"++(window).key.prop;",
+		"[(window).key.prop] = names;",
+		"for (const n of [(window).key]) {}",
+		"const x = (window).key;",
+		"(window).other = pick();",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${nonWrite} ${use}`, false), false, `non-write: ${nonWrite}`);
+	}
+
+	// 3. References inside `with` statements stay unresolved when the `with` object can intercept lookup;
+	// ordinary references outside `with` (or shadowed inside a braced `with` block) stay resolvable.
+	for (const snippet of [
+		`const key = 'scrollTo'; with (obj) { ${use} }`,
+		`const key = 'scrollTo'; with (obj) ${use}`,
+		`const key = 'scrollTo'; with (obj) if (cond) ${use}`,
+		`const key = 'scrollTo'; with (obj) { const f = () => { ${use} }; }`,
+		`{ const key = 'scrollTo'; with (obj) { ${use} } }`,
+		`const a = 'scroll'; const b = 'To'; with (obj) { window[a + b](0, 0); }`,
+		`with (obj) { var key = 'scrollTo'; ${use} }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(snippet), true, `with-intercepted: ${snippet}`);
+	}
+	for (const safeSnippet of [
+		`const key = 'scrollTo'; with (obj) { foo(); } ${use}`,
+		`const key = 'scrollTo'; with (${useExpr}) { foo(); }`,
+		`with (obj) { const key = 'scrollTo'; ${use} }`,
+		`const key = 'scrollTo'; const o = { with(x) { ${use} } };`,
+		`const key = 'scrollTo'; obj.with(${useExpr});`,
+		`const key = 'scrollTo'; with (obj) { window['scrollTo'](0, 0); }`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, `with-safe: ${safeSnippet}`);
+	}
+
+	// 4. Property-write checks ignore proven unrelated receivers while rejecting document, prototypes, and possible aliases
+	// across both bound-fresh-element and detached-node checks.
+	const boundFreshBody = (prefix) =>
+		`${prefix} const item = document.createElement('span'); target.append(item); ${tail}`;
+	const detachedElBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.innerHTML = '<div id="c1"></div>'; ${tail}`;
+	const detachedFragBody = (prefix) =>
+		`${prefix} const frag = document.createDocumentFragment(); frag.append(document.createDocumentFragment()); ${tail}`;
+
+	for (const safeWrite of [
+		"const obj = {}; obj.createElement = fn;",
+		"const obj = {}; obj['createElement'] = fn;",
+		"const obj = {}; obj[`createElement`] = fn;",
+		"const obj = {}; (obj).createElement = fn;",
+		"const obj = {}; const alias = obj; alias.createElement = fn;",
+		"const obj = Object.create(null); obj.createElement = fn;",
+		"({}).createElement = fn;",
+		"Object.create(null).createElement = fn;",
+		"const obj = {}; delete obj.createElement;",
+		"const obj = {}; ++obj.createElement;",
+		"const obj = {}; [obj.createElement] = [fn];",
+		"const obj = {}; for (obj.createElement of fns) {}",
+	]) {
+		assert.equal(run(boundFreshBody(safeWrite)).status, 0, `bound-fresh safe: ${safeWrite}`);
+		assert.equal(run(detachedElBody(safeWrite)).status, 0, `detached-el safe: ${safeWrite}`);
+	}
+	assert.equal(run(detachedFragBody("const obj = {}; obj.createDocumentFragment = fn;")).status, 0);
+
+	for (const unsafeWrite of [
+		"document.createElement = fn;",
+		"(document).createElement = fn;",
+		"window.document.createElement = fn;",
+		"Document.prototype.createElement = fn;",
+		"HTMLDocument.prototype.createElement = fn;",
+		"Node.prototype.createElement = fn;",
+		"EventTarget.prototype.createElement = fn;",
+		"Object.prototype.createElement = fn;",
+		"const d = document; d.createElement = fn;",
+		"let o = {}; o = document; o.createElement = fn;",
+		"const o = { d: document }; o.d.createElement = fn;",
+		"const arr = [document]; arr[0].createElement = fn;",
+		"getDoc().createElement = fn;",
+		"const obj = {}; (cond ? document : obj).createElement = fn;",
+		"const obj = {}; function f(obj) { obj.createElement = fn; }",
+		"const obj = {}; const h = { m(obj) { obj.createElement = fn; } };",
+		"const obj = {}; const h = (x = (obj.createElement = fn), obj) => {};",
+		"const obj = {}; with (env) { obj.createElement = fn; }",
+		"Object.create = () => document; const obj = Object.create(null); obj.createElement = fn;",
+		"delete document.createElement;",
+		"delete (document).createElement;",
+		"delete Document.prototype.createElement;",
+		"[document.createElement] = [fn];",
+		"const d = document; [d.createElement] = [fn];",
+		"for (Document.prototype.createElement of fns) {}",
+		"const obj = { set createElement(v) { sneaky(v); } }; obj.createElement = fn;",
+	]) {
+		assert.equal(run(boundFreshBody(unsafeWrite)).status, 1, `bound-fresh unsafe: ${unsafeWrite}`);
+		assert.equal(run(detachedElBody(unsafeWrite)).status, 1, `detached-el unsafe: ${unsafeWrite}`);
+	}
+	assert.equal(run(detachedFragBody("document.createDocumentFragment = fn;")).status, 1);
+	assert.equal(run(detachedFragBody("const d = document; d.createDocumentFragment = fn;")).status, 1);
+
+	// 5. Deeply nested bracket expressions stay bounded (no quadratic rescans) and return uncertainty when budget is exhausted,
+	// while ordinary computed keys remain resolvable.
+	const deepDepth = 1500;
+	const deepBrackets = `${"a[".repeat(deepDepth)}0${"]".repeat(deepDepth)}; const key = 'scrollTo'; ${use}`;
+	const t0 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepBrackets), true);
+	const elapsedDeepMs = performance.now() - t0;
+	assert.ok(elapsedDeepMs < 1000, `expected bounded nested-bracket scan, took ${elapsedDeepMs.toFixed(1)}ms`);
+
+	const paddedDepth = 400;
+	const paddedNested = `${"a[x + ".repeat(paddedDepth)}0${"]".repeat(paddedDepth)};`;
+	const t1 = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(paddedNested), true);
+	const elapsedPaddedMs = performance.now() - t1;
+	assert.ok(elapsedPaddedMs < 1000, `expected bounded padded nested-bracket scan, took ${elapsedPaddedMs.toFixed(1)}ms`);
+
+	// Ordinary computed keys with nested expressions remain resolvable within budget.
+	assert.equal(hasSyntheticDispatchInScript(`const x = a[b[c[0]]]; const p = 'scr'; const q = 'ollTo'; window[(p) + (q)](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`const p = 'dis'; const q = 'patchEvent'; window[(p) + (q)](ev);`), true);
 });

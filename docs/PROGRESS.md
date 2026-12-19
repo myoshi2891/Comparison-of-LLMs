@@ -2,9 +2,23 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-11-19**
+> - 最終更新日: **Updated 2026-12-19**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## Home 月次価格更新（2026-12-19）
+
+- 公式の料金・非推奨ページ（Google AI Studio、OpenAI developers、Claude、Z.ai、Meta、Kimi、Grok、DeepSeek）を2026-12-19に確認し、確認できた変更だけを`_FALLBACKS`へTDDで反映（Red `c8cb72ba` → Green `8344e806`）。
+- 追加9件: Gemini Helium・Gemini 4 Neon・GPT-6.3 Astra・GPT-6.2 Astra・GPT-6.2 Sol・GPT-6.1 Terra・GLM-5.4・Muse Ember 1.1／1.0。API 98→107件、ツール34件は不変。
+- 価格: Carbon／Argonは日付判定で$4/$20へ切り替わり、Carbonの特価注記を標準価格へ修正。GPT-5.6 Solを公式Standardの$5/$30へ訂正（従来の$4/$20は公式表のStandard行と一致しない）。
+- ルーティング: Argon→Carbon（12/15）、2.5 Pro→3.8 Flash（12/1）、2.5 Flash→3.5 Flash-Lite（12/1）、Omni 1.1→1.2 Flash（12/10）は`_FLASH_ALIAS_TARGETS`で後継の価格（期限切替を含む）を導出し、Deprecated表示。
+- 提供終了は削除せずtag-legと終了日・後継で表示: OpenAIのRetired 10件・Deprecated 7件、Claude Opus 4.5（2027-01-22予定）・Sonnet 4.5（11/30終了）、Kimi K2系（12月末予定）、Gemini 3.1 Flash-Lite（2027-05-07予定）。Vertex 2.5 Proの「Google AIと同額」表記を修正。
+- 既存テストの期待値変更: Omni 1.1／Previewの固定タプル（プラン承認済み）と、Metaの全モデル一覧の完全一致テスト（`TestMeta._EXPECTED`）へのEmber 2件の追加。いずれもRed時に公式値で更新。
+- データ: AWSはPricing APIでライブ取得成功（`success`）。Google（Google AI／Vertex AI）・Meta・Microsoftはライブ抽出を設計上無効としており、Chromiumの有無にかかわらず常にハードコードのフォールバック値を使用。Playwrightのchromium headless shell（1208）未導入による取得失敗はライブ抽出を試行するソース（OpenAI・Anthropic・DeepSeek・Moonshot・xAI・ZhipuのAPI 6社、およびサブスクリプションツール全34プラン）のみに適用され、これらもフォールバック値へ退避した。要手動確認は、常時手動保守が必要なGoogle AI・Meta（今回確認済み）・Vertex AI（今回未確認）・Microsoft（今回未確認）、今回見送ったKimi K3.1 Pro等、およびライブ取得失敗かつ今回未確認のサブスクリプションツール全34プラン（更新前のスナップショットもAWS以外はfallback。差分はすべて上記の変更で説明でき、想定外の`success`値なし）。為替161.50（2026-12-18）。
+- Home: `addedAt`・`lastReviewed`・`PRICING_PUBLICATION_DATE`を2026-12-19へ（Red `a8f65752` → Green）。RefLinksのGemini料金の説明からArgonを除き、Carbon／Heliumへ。
+- 見送り: Kimi K3.1 Proの価格（公式表が空で取得できない）、Grok Build 0.1／Grok 4.1 Fastの提供終了、Vertexの価格、一覧にない旧モデル。
+- 今後: 2027-01-01以降に再生成する（3.8／3.6 Flashの特価終了）。スクレイパーの`_URL`（OpenAI・Moonshot・xAI・Z.ai）が古いため別途向け直す。
+- 検証: pytest 231件＋39 subtests、全体Vitest 241 files／3112 tests（`--maxWorkers=1 --testTimeout=30000`）、型検査、変更パスのBiomeが成功。全体の`bun run lint`は既存の`web-next/tests/setup.ts`の空ブロック4件（`64f50eb4`由来、今回の変更外）で失敗。ビルドは未実行（Antigravity環境）。
 
 ## カード走査の全反復実行・モジュール書き込み順・Fable図の判断分岐等の追加レビュー22件（2026-11-19）
 

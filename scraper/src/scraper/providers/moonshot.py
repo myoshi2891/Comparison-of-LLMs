@@ -132,15 +132,15 @@ _CLS = {
 }
 _SUB_JA = {
     "Kimi K3":                   "2.8T MoE / 1M ctx / OSS / 最新旗艦",
-    _KIMI_K2_7_CODE_HIGHSPEED:   "コーディング特化 / 高速版",
-    _KIMI_K2_7_CODE:             "コーディング特化 / 標準速度",
-    "Kimi K2.6":                 "前世代フラッグシップ / OSS / 1M ctx",
+    _KIMI_K2_7_CODE_HIGHSPEED:   "コーディング特化 / 高速版 / 2026年12月末までに提供終了予定",
+    _KIMI_K2_7_CODE:             "コーディング特化 / 標準速度 / 2026年12月末までに提供終了予定",
+    "Kimi K2.6":                 "前世代フラッグシップ / OSS / 1M ctx / 2026年12月末までに提供終了予定",
 }
 _SUB_EN = {
     "Kimi K3":                   "2.8T MoE / 1M ctx / OSS / latest flagship",
-    _KIMI_K2_7_CODE_HIGHSPEED:   "Coding-specialized / high-speed variant",
-    _KIMI_K2_7_CODE:             "Coding-specialized / standard speed",
-    "Kimi K2.6":                 "Prev flagship / OSS / 1M ctx",
+    _KIMI_K2_7_CODE_HIGHSPEED:   "Coding-specialized / high-speed / retiring by end of December 2026",
+    _KIMI_K2_7_CODE:             "Coding-specialized / standard speed / retiring by end of December 2026",
+    "Kimi K2.6":                 "Prev flagship / OSS / 1M ctx / retiring by end of December 2026",
 }
 
 

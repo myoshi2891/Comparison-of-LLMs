@@ -315,6 +315,7 @@ flowchart TD
 command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
 
 prompt='Find the race condition in this retry loop: ...'
+failed=0
 
 for level in low medium high xhigh; do
   start=$(date +%s)
@@ -336,9 +337,25 @@ for level in low medium high xhigh; do
     echo "$level HTTP $status_code: $body" >&2
     exit 1
   fi
-  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
+  interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
+    echo "$level invalid JSON response: $body" >&2
+    failed=1
+    continue
+  }
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
+    echo "$level failed to parse usage: $body" >&2
+    failed=1
+    continue
+  }
+  if [[ "$interaction_status" != "completed" ]]; then
+    echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
+    failed=1
+    continue
+  fi
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
+
+(( failed == 0 )) || exit 1
 ```
 
 **[開発者]** Simon Willison は、同じ「自転車に乗るペリカンをSVGで描く」プロンプトを Neon の3レベルで実行しています(11月18日)。この1回の例では、`low` が出力4,974トークン・約7.5セント・43秒、`medium` が7,846トークン・約11.8セント・54秒、`high` が9,691トークン・約14.6セント・1分11秒でした。絵の細部の作り込みはレベルが上がるほど増えますが、どのレベルでもペリカンと自転車として成立していたと述べています。**品質向上の価値はタスク次第**なので、自社の指標で測る必要があります。
@@ -467,9 +484,10 @@ flowchart TD
 **[第三者]** Apidog が Google のガイドをもとに示した形です。`background` を指定しても `max_output_tokens` を指定しないと、65,536トークンで止まります。上限は 1,048,576 から入力トークンを引いた値までです。
 
 ```python
-import os
+import asyncio
 import time
 from google import genai
+from google.genai import errors, types
 
 client = genai.Client()
 
@@ -488,16 +506,115 @@ print(f"interaction_id={interaction_id}")
 
 # ポーリング(期限付き)
 deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
-while interaction.status in ("in_progress", "queued"):
+TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+POLL_INTERVAL_SECONDS = 5.0
+MAX_POLL_RETRIES = 5  # 一時障害(503等)のリトライ予算
+
+
+class PollingTimeoutError(TimeoutError):
+    pass
+
+
+def timeout_error(status: str) -> PollingTimeoutError:
+    return PollingTimeoutError(
+        f"polling timed out (status={status}, id={interaction_id}); "
+        "同じ interaction_id で client.interactions.get(id=...) による再開や "
+        "client.interactions.cancel(id=...) によるキャンセルを行ってください"
+    )
+
+
+def check_deadline(status: str) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError(
-            f"polling timed out (status={interaction.status}, id={interaction_id}); "
-            "同じ interaction_id で client.interactions.get(id=...) による再開や "
-            "client.interactions.cancel(id=...) によるキャンセルを行ってください"
-        )
-    time.sleep(min(5, remaining))
-    interaction = client.interactions.get(id=interaction_id)
+        raise timeout_error(status)
+    return remaining
+
+
+def is_transient_poll_error(exc: Exception) -> bool:
+    if isinstance(exc, errors.APIError):
+        return exc.code in TRANSIENT_HTTP_CODES
+    # interactions.get の例外は errors.APIError を継承せず、HTTP エラーなら status_code を持つ
+    status_code = getattr(exc, "status_code", None)
+    if status_code is not None:
+        return status_code in TRANSIENT_HTTP_CODES
+    return isinstance(exc, (ConnectionError, TimeoutError)) or exc.__class__.__name__ in {
+        "APIConnectionError",
+        "APITimeoutError",
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "RemoteProtocolError",
+        "TransportError",
+    }
+
+
+async def poll_until_done(initial_interaction):
+    current = initial_interaction
+    poll_retries = 0
+    next_wait = POLL_INTERVAL_SECONDS
+    poll_client = genai.Client(
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=1),  # 2.34.0 の interactions では SDK 内部リトライ / Retry-After 待機は無効化されないため、期限超過時は下でキャンセルする
+        ),
+    )
+
+    try:
+        async with poll_client.aio as poll_aio:
+            async def get_with_deadline(status: str):
+                remaining = check_deadline(status)
+                task = asyncio.create_task(
+                    poll_aio.interactions.get(id=interaction_id, timeout=remaining)
+                )
+                try:
+                    # 期限切れ時は進行中のリクエストと SDK リトライ待機をキャンセルし、ワーカー停止まで待機
+                    _, pending = await asyncio.wait({task}, timeout=check_deadline(status))
+                    if pending:
+                        task.cancel()
+                        try:
+                            await task
+                        except asyncio.CancelledError:
+                            if not task.cancelled():
+                                raise
+                        except Exception:
+                            pass
+                        raise timeout_error(status)
+                except BaseException:
+                    if not task.done():
+                        task.cancel()
+                        try:
+                            await task
+                        except BaseException:
+                            pass
+                    raise
+                try:
+                    return task.result()
+                except Exception:
+                    check_deadline(status)
+                    raise
+
+            while current.status in ("in_progress", "queued"):
+                remaining = check_deadline(current.status)
+                await asyncio.sleep(min(next_wait, remaining))
+                try:
+                    current = await get_with_deadline(current.status)
+                    next_wait = POLL_INTERVAL_SECONDS
+                except PollingTimeoutError:
+                    raise
+                except Exception as exc:
+                    if not is_transient_poll_error(exc):
+                        raise
+                    poll_retries += 1
+                    if poll_retries > MAX_POLL_RETRIES:
+                        raise
+                    check_deadline(current.status)
+                    next_wait = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
+    finally:
+        poll_client.close()
+
+    return current
+
+
+interaction = asyncio.run(poll_until_done(interaction))  # 期限はポーリング中だけ適用し、受信済みの終端結果は捨てない
 
 if interaction.status == "failed":
     raise RuntimeError(f"failed (id={interaction_id}): {interaction.errors}")  # クォータ枯渇など失敗詳細の判別

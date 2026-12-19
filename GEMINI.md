@@ -1,9 +1,11 @@
 # GEMINI.md
 
-Updated 2026-11-17
+Updated 2026-12-19
 
 GEMINI.md は Gemini CLI / Gemini Code Assist 向けの入り口。
 本リポジトリでは **CLAUDE.md が正本** とし、GEMINI.md はその委譲 pointer として機能する。
+
+2026-12-19価格データ更新: 公式確認分の新モデル9件・価格訂正・ルーティング・提供終了表示を反映し、HomeのaddedAt／lastReviewedを2026-12-19へ。詳細はCLAUDE.md／docs/PROGRESS.mdを参照。
 
 2026-11-17レビュー14件: 監査のループ添字・ASI改行、Moonshotのbatch output、Gemini 4ガイド例、README前提条件jqを修正。詳細はCLAUDE.md／docs/PROGRESS.mdを参照。
 
