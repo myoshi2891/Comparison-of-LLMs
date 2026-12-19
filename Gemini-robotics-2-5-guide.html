@@ -407,11 +407,15 @@
         }
         .sidebar {
           transform: translateX(-100%);
+          visibility: hidden;
+          pointer-events: none;
           transition: transform 0.2s;
           width: min(320px, 86vw);
         }
         .sidebar.open {
           transform: none;
+          visibility: visible;
+          pointer-events: auto;
         }
         .scrim.show {
           display: block;
@@ -437,7 +441,13 @@
   </head>
   <body>
     <div class="mobile-bar">
-      <button id="menuBtn" type="button" aria-label="メニューを開く">☰ メニュー</button
+      <button
+        id="menuBtn"
+        type="button"
+        aria-controls="sidebar"
+        aria-expanded="false"
+        aria-label="メニューを開く"
+      >☰ メニュー</button
       ><span class="mb-title">Gemini Robotics 2.5 ガイド</span>
     </div>
     <div class="scrim" id="scrim"></div>
@@ -3452,16 +3462,38 @@
       );
       secs.forEach((s) => s && io.observe(s));
       const sb = document.getElementById('sidebar'),
-        scrim = document.getElementById('scrim');
-      const setMenu = (o) => {
-        sb.classList.toggle('open', o);
-        scrim.classList.toggle('show', o);
+        scrim = document.getElementById('scrim'),
+        menuBtn = document.getElementById('menuBtn');
+      const setMenu = (o, focusTarget = null) => {
+        const open = Boolean(o);
+        const wasOpen = sb.classList.contains('open');
+        sb.classList.toggle('open', open);
+        scrim.classList.toggle('show', open);
+        menuBtn.setAttribute('aria-expanded', String(open));
+        menuBtn.setAttribute('aria-label', open ? 'メニューを閉じる' : 'メニューを開く');
+        if (!open && wasOpen) {
+          const target = focusTarget || menuBtn;
+          if (target !== menuBtn && !target.hasAttribute('tabindex')) {
+            target.setAttribute('tabindex', '-1');
+            target.addEventListener('blur', () => target.removeAttribute('tabindex'), {
+              once: true,
+            });
+          }
+          target.focus({ preventScroll: target !== menuBtn });
+        }
       };
-      document
-        .getElementById('menuBtn')
-        .addEventListener('click', () => setMenu(!sb.classList.contains('open')));
+      menuBtn.addEventListener('click', () => setMenu(!sb.classList.contains('open')));
       scrim.addEventListener('click', () => setMenu(false));
-      links.forEach((l) => l.addEventListener('click', () => setMenu(false)));
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && sb.classList.contains('open')) setMenu(false);
+      });
+      links.forEach((l) =>
+        l.addEventListener('click', () => {
+          const href = l.getAttribute('href');
+          const sec = href ? document.querySelector(href) : null;
+          setMenu(false, sec);
+        }),
+      );
       // checklist counter
       (function () {
         const items = [...document.querySelectorAll('li.check input')];
