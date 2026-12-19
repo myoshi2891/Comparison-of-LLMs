@@ -357,7 +357,7 @@ const declarations = (selector: string) => {
     )
       return;
     r.walkDecls((d) => {
-      result[d.prop] = normalized(d.value);
+      result[d.prop] = d.important ? `${normalized(d.value)} !important` : normalized(d.value);
     });
   });
   return result;
