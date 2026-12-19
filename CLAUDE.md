@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Updated 2026-12-19
+Updated 2026-12-20
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -9,6 +9,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 AIモデルの時間別コスト計算機 + AI ツール導入ガイド群。Python スクレイパーが各社料金ページから価格を自動取得し `pricing.json` を生成、**Next.js 16 App Router（SSG / `output: 'export'`）** がそれを読み込んで Netlify CDN へ配信する。Phase 1–14 でコスト計算機ページが Next.js 化済み。18 枚のガイドページ（旧 `legacy/` 配下）は Phase A–F で **全移行完了**（計画書は [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](docs/archive/NEXTJS_PHASE_A_F_PLAN.md) に保存）。さらに追加移行ページとして `/claude/managed-agents` や `/code-review/coderabbit-guide` 等を設置。
 
 ## アーキテクチャ
+
+Gemini 4 Carbon `/google/carbon-guide` を追加（2026-12-20）。指定HTMLの全 68 見出し・46 段落（本文 37 + `.diagram-fallback` 9）・10 リスト（37 項目）・25 表 192 行・7 コード例（highlight.js 11.9.0 全 149 トークン）・9 Mermaid 図解・8 `blockquote`・17 目次リンク・192 出典リンク・32 外部リンク・60 CSS 規則を Pure JSX と CSS Modules へ完全転写。原本固定の 52 契約（ページ 32／操作 20）、全体 Vitest 243 files／3,164 tests、型検査・対象 Biome 8 files・HTML 原本監査 exit 0・9 図構文解析が成功。`TocObserver` は行／関数 100%、分岐 93.33%。registry の Google カテゴリ（108 ルート／108 エントリ）へ登録し、追加・確認日は 2026-12-20、本文の調査基準日 2026-12-06 を維持。HTML／Markdown 原本は `archive/html/Google/`・`archive/md/Google/` へ内容無変更保存。npm・ビルド未実行、目視確認はユーザー担当（`localhost:3000/google/carbon-guide`）。詳細は `docs/PROGRESS.md` を参照。
 
 2026-11-19追加レビュー22件: 原本監査はカード走査で読取・描画が全反復で実行される場合だけ認定し（添字条件・反復固有のcontinue・メンバー参照や関数内で書き換わるガードは未解決、全カード共通の条件と実在要素のnullガードは維持）、同期classicの読取は非asyncモジュールの書き込みより先と扱う。型付きセレクターの引用符一致、直接問い合わせのカード解析後、`obj.if(`の非制御頭、script種別の書き込みを追加。終了コード1の2原因を文書化。Moonshotの標準input先読みはタグ全体を読み飛ばす。共有目次はresize時に現在の目次リンクへフォーカスを移す。Fable 5.2は図2・8・9、疎通確認、drop_block、batch／fastのキャッシュ単価（Global API）、目次アイコンを修正（原本・JSX・契約を同期）。Robotics・Carbon・Hydrogenを訂正。監査151件・Fable以外の61原本の監査結果不変・全体241 files／3098 tests・pytest159件＋39 subtestsが成功。詳細はdocs/PROGRESS.mdを参照。
 
