@@ -6,6 +6,18 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## Gemini 4 Hydrogen ガイド移行（2026-12-20）
+
+- 指定HTML（`Gemini-4-hydrogen-guide.html`）を `/google/hydrogen-guide`（`web-next/app/google/hydrogen-guide/`）へ Pure JSX で 100% 完全移植。
+- 転写内容: 全 21 見出し（H1×1・H2×12［目次 H2×1 + 章 H2×11］・H3×8）、12 段落、6 リスト（`ul`×5・`ol`×1、計 31 項目）、12 表 81 行、3 コード例（Python×3）、6 Mermaid 図解（`d0`〜`d5`、`theme="dark"`）、callout 3 件（`.note`×1［`data-variant="good"`］・`.warn`×2［`data-variant="warn"`］）、11 目次リンク、25 外部リンク（`target="_blank" rel="noopener noreferrer"`）、横スクロール領域 21 箇所の `tabIndex={0}`＋`role="region"`＋`aria-label`。
+- 構文ハイライト: 原本 SRI 一致の公式 highlight.js 11.9.0 で全 3 コード例の全 133 トークンを静的トークン化し、`.codeLine`（`white-space: pre`）と明示的先頭空白で保持。配色は原本 `<style>` 直書きの 6 `.hljs-*` ルールを CSS Modules へ転写（外部 stylesheet は原本どおり 0 件）。
+- スタイリング・レイアウト: 原本 42 CSS 規則を `.root` スコープへ 100% 転写（図の配置は共有 `MermaidDiagram` へ委譲）。270px 固定目次、900px 通常フロー目次（`position: static; width: auto`）、リストの点（`disc`）・番号（`decimal`）・入れ子（`circle`/`square`）・ブラウザ既定 `padding-left: 40px`、表の全列左寄せ（`text-align: left !important`）、アンカーめり込み防止、`<b>`/`<strong>` の太字復元、共有ヘッダー＋免責バナー配置、共有計算機の表スタイル隔離、関連ページのダークテーマ＆270px オフセットを実装。
+- レジストリ・日付: `web-next/lib/page-registry.ts` の Google カテゴリへ登録（`addedAt` / `lastReviewed`: `2026-12-20`、ナビ・検索・RSS・sitemap・関連ページを自動導出）。本文の情報基準日（2026-12-03）は原本どおり維持し、確認日・公開日はヒーロー内（`hero-dates`）へ表示。
+- 原本保存: `Gemini-4-hydrogen-guide.html`（SHA-256 `06e1cc7a...`）→ `archive/html/Google/`、`Gemini-4-hydrogen-guide.md`（SHA-256 `6456af0e...`）→ `archive/md/Google/` へ内容無変更・100% リネーム保存。HTML 本文にも明記のとおり Markdown 版とは詳細範囲が異なるため指定 HTML を正本とし混在させない。
+- テスト・検証: 原本固定契約 40 件（ページ 31 + 操作 9）を作成。`TocObserver.tsx` のカバレッジは Statements 100% / Branches 90.32% / Functions 100% / Lines 100%。原本照合監査 `audit_source_parity.mjs` exit 0（漏れなし）、Mermaid 10.9.8 による全 6 図の構文解析成功、CSS ローカル未定義変数 0 件、`bunx biome check app/google/hydrogen-guide lib/page-registry.ts`（8 files / 0 diagnostics）、`bun run typecheck`（0 errors）、全体 Vitest **245 files / 3,204 tests すべて成功**（`--maxWorkers=1 --testTimeout=30000`）。`web-next/.next` キャッシュを削除済み。
+- TDD コミット履歴: Archive `dce4ec26` → Red `fd6f7774` → Green `f9a57c49` → Refactor `bab89339`。
+- 制約遵守: サンドボックス環境につき `npm`・`bun run build` は未実行。依存・設定・ロックファイルは無変更。目視確認はユーザー担当（`http://localhost:3000/google/hydrogen-guide`）。
+
 ## Gemini 4 Carbon ガイド移行（2026-12-20）
 
 - 指定HTML（`Gemini-4-carbon-guide.html`）を `/google/carbon-guide`（`web-next/app/google/carbon-guide/`）へ Pure JSX で 100% 完全移植。
@@ -583,8 +595,9 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `bc3af524`（2026-12-20の Gemini 4 Carbon ガイド移行までコミット済み）。
-- **次の作業**: Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（8ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
+- **最新実装 HEAD**: `bab89339`（2026-12-20の Gemini 4 Hydrogen ガイド移行までコミット済み）。
+- **次の作業**: Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
+  - Gemini 4 Hydrogen `/google/hydrogen-guide`: 270px固定目次・900px通常フロー目次・11章・リストの点と番号・12表81行・3コード例（highlight.js 11.9.0 独自ダーク配色）・6図解（ダークテーマ）・callout 3件を確認。
   - Gemini 4 Carbon `/google/carbon-guide`: 290px目次・900pxモバイルバー＋ドロワー開閉・17章・リストの点と番号・25表192行・7コード例（highlight.js 11.9.0 `github-dark`）・9図解（ダークテーマ）・192出典リンクを確認。
   - Fable 5.2 `/claude/fable-5-2-best-practices`: 288px目次・900px開閉・19章・点と番号・45表363行・19コード例・10図・9リスト41チェックの独立進捗を確認。
   - Codex `/codex/best-practices`: 目次のアンカー移動でヘッダー・免責バナー・モバイルバーに見出しが隠れないことを確認。
@@ -593,13 +606,13 @@
   - Argon `/google/argon-best-practices`: 264px目次・900pxモバイル開閉・16章・本文の点と番号／heroのマーカーなし・16表118行・6コード例・7図・12チェック進捗を確認。
   - Fable `/claude/fable-5-1-best-practices`: 264px目次・900pxモバイル開閉・17章・点と番号・40表・12コード例・10図・8／5／5チェック進捗を確認。
   - Astra `/codex/astra-best-practices`: 264px目次・900pxモバイル開閉・17章・本文の点と番号／heroのマーカーなし・24表・11コード例・12図・8／7／7チェック進捗を確認。
-- **ルート実数**: `page.tsx` 108件、registry 108エントリ（2026-12-20実測。Gemini 4 Carbon を追加）。
+- **ルート実数**: `page.tsx` 109件、registry 109エントリ（2026-12-20実測。Gemini 4 Hydrogen を追加）。
 - **動作検証**:
-  - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Carbon移行時はユーザー指定により未実行。
+  - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Hydrogen・Carbon移行時はユーザー指定により未実行。
   - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-20 実測）
-  - 変更パスの Biome ✅（`bunx biome check app/google/carbon-guide lib/page-registry.ts` / 8 files / 0 diagnostics。2026-12-20 実測。全体の `bun run lint` は既存の `web-next/tests/setup.ts` 空ブロック4件で失敗）
+  - 変更パスの Biome ✅（`bunx biome check app/google/hydrogen-guide lib/page-registry.ts` / 8 files / 0 diagnostics。2026-12-20 実測。全体の `bun run lint` は既存の `web-next/tests/setup.ts` 空ブロック4件で失敗）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **243 files／3164 testsすべて成功**（2026-12-20 Gemini 4 Carbon 移行後の実測）。型検査・対象Biomeも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **245 files／3204 testsすべて成功**（2026-12-20 Gemini 4 Hydrogen 移行後の実測）。型検査・対象Biomeも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
