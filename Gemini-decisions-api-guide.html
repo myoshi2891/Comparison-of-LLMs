@@ -210,6 +210,14 @@
         text-align: center;
         overflow-x: auto;
       }
+      pre.mermaid svg {
+        display: block;
+        width: auto;
+        max-width: 100%;
+        height: auto;
+        margin: 0 auto;
+        overflow: visible;
+      }
       /* ---- design polish ---- */
       body {
         font-size: 16.5px;
@@ -1026,14 +1034,14 @@
             </table>
           </div>
           <h3 id="s3">1-1. 生成 API との本質的な違い</h3>
-          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Decisions API と生成 API の使い分けフロー">
+          <pre class="mermaid" id="diag-0" role="region" tabindex="0" aria-label="図: Decisions API と生成 API の使い分けフロー">
 flowchart TD
-    S[&quot;判断したいタスク&quot;] --&gt; Q{&quot;答えは固定の選択肢に収まる?&quot;}
-    Q --&gt;|&quot;はい: ルーティング・ポリシー判定・採点・ツール選択&quot;| D[&quot;Decisions API を使う&quot;]
-    Q --&gt;|&quot;いいえ: 文章生成・抽出・多段推論・ツール実行&quot;| I[&quot;Interactions API など生成系を使う&quot;]
-    D --&gt; H{&quot;信頼度が閾値以上?&quot;}
-    H --&gt;|&quot;はい&quot;| A[&quot;自動で次の処理へ&quot;]
-    H --&gt;|&quot;いいえ&quot;| F[&quot;上位の生成モデルまたは人間レビューへ&quot;]
+S[&quot;判断したいタスク&quot;] --&gt; Q{&quot;答えは固定の選択肢に収まる?&quot;}
+Q --&gt;|&quot;はい: ルーティング・ポリシー判定・採点・ツール選択&quot;| D[&quot;Decisions API を使う&quot;]
+Q --&gt;|&quot;いいえ: 文章生成・抽出・多段推論・ツール実行&quot;| I[&quot;Interactions API など生成系を使う&quot;]
+D --&gt; H{&quot;信頼度が閾値以上?&quot;}
+H --&gt;|&quot;はい&quot;| A[&quot;自動で次の処理へ&quot;]
+H --&gt;|&quot;いいえ&quot;| F[&quot;上位の生成モデルまたは人間レビューへ&quot;]
 </pre
           >
 
@@ -1436,15 +1444,15 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
             >です。生成モデルの JSON 出力には信頼度がありませんが、このAPIは全回答に
             <code>confidence</code> が付きます。
           </p>
-          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 6 信頼度ゲートの処理フロー">
+          <pre class="mermaid" id="diag-1" role="region" tabindex="0" aria-label="図: Step 6 信頼度ゲートの処理フロー">
 flowchart LR
-    IN[&quot;入力 + 質問セット&quot;] --&gt; API[&quot;Decisions API&lt;br/&gt;150〜250 ms&quot;]
-    API --&gt; RISK{&quot;高リスクの操作?&quot;}
-    RISK --&gt;|&quot;はい&quot;| HUMAN[&quot;人間レビュー&quot;]
-    RISK --&gt;|&quot;いいえ&quot;| G{&quot;confidence &gt;= 0.7 ?&quot;}
-    G --&gt;|&quot;はい&quot;| AUTO[&quot;自動処理&quot;]
-    G --&gt;|&quot;いいえ&quot;| ESC[&quot;生成モデルで再判定&quot;]
-    ESC --&gt; AUTO2[&quot;生成モデルの結果で処理&quot;]
+IN[&quot;入力 + 質問セット&quot;] --&gt; API[&quot;Decisions API&lt;br/&gt;150〜250 ms&quot;]
+API --&gt; RISK{&quot;高リスクの操作?&quot;}
+RISK --&gt;|&quot;はい&quot;| HUMAN[&quot;人間レビュー&quot;]
+RISK --&gt;|&quot;いいえ&quot;| G{&quot;confidence &gt;= 0.7 ?&quot;}
+G --&gt;|&quot;はい&quot;| AUTO[&quot;自動処理&quot;]
+G --&gt;|&quot;いいえ&quot;| ESC[&quot;生成モデルで再判定&quot;]
+ESC --&gt; AUTO2[&quot;生成モデルの結果で処理&quot;]
 </pre
           >
 
@@ -1701,15 +1709,15 @@ flowchart LR
               </tbody>
             </table>
           </div>
-          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 7 複数モダリティの共有入力と質問の並列評価">
+          <pre class="mermaid" id="diag-2" role="region" tabindex="0" aria-label="図: Step 7 複数モダリティの共有入力と質問の並列評価">
 flowchart LR
-    T[&quot;通話録音 audio&quot;] --&gt; IN[&quot;共有 input&quot;]
-    M[&quot;アカウント情報 text/JSON&quot;] --&gt; IN
-    P[&quot;請求書 PDF + 損傷写真 image&quot;] --&gt; IN
-    IN --&gt; DM[&quot;gemini-decision-1&quot;]
-    DM --&gt; A1[&quot;noul: 不正の疑い&quot;]
-    DM --&gt; A2[&quot;choice: 担当部署&quot;]
-    DM --&gt; A3[&quot;score: 緊急度&quot;]
+T[&quot;通話録音 audio&quot;] --&gt; IN[&quot;共有 input&quot;]
+M[&quot;アカウント情報 text/JSON&quot;] --&gt; IN
+P[&quot;請求書 PDF + 損傷写真 image&quot;] --&gt; IN
+IN --&gt; DM[&quot;gemini-decision-1&quot;]
+DM --&gt; A1[&quot;noul: 不正の疑い&quot;]
+DM --&gt; A2[&quot;choice: 担当部署&quot;]
+DM --&gt; A3[&quot;score: 緊急度&quot;]
 </pre
           >
 
@@ -1978,18 +1986,18 @@ flowchart LR
             <strong>同じセッションでは 1 ターンずつ処理する</strong>
             前提です(前のターンのイベントを読み終えてから次のメッセージを渡す)。並行して届くメッセージは、アプリ側のキューなどでセッションごとに順番に渡してください。
           </p>
-          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 9-1 ADK Runner 呼び出し前の入力ガードレールシーケンス">
+          <pre class="mermaid" id="diag-3" role="region" tabindex="0" aria-label="図: Step 9-1 ADK Runner 呼び出し前の入力ガードレールシーケンス">
 sequenceDiagram
-    participant U as ユーザー
-    participant G as Decisions API
-    participant L as 生成LLM
-    U-&gt;&gt;G: メッセージ + ガードレール質問
-    alt injection の確率が閾値以上
-        G--&gt;&gt;U: 定型文でブロック(LLMは未呼び出し)
-    else 閾値未満
-        G-&gt;&gt;L: メッセージを転送
-        L--&gt;&gt;U: 通常の回答
-    end
+participant U as ユーザー
+participant G as Decisions API
+participant L as 生成LLM
+U-&gt;&gt;G: メッセージ + ガードレール質問
+alt injection の確率が閾値以上
+G--&gt;&gt;U: 定型文でブロック(LLMは未呼び出し)
+else 閾値未満
+G-&gt;&gt;L: メッセージを転送
+L--&gt;&gt;U: 通常の回答
+end
 </pre
           >
 
@@ -2129,15 +2137,15 @@ pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </s
           <hr />
           <h2 id="s28">Step 10. 評価とキャリブレーション</h2>
           <h3 id="s29">10-1. 評価の手順</h3>
-          <pre class="mermaid" role="region" tabindex="0" aria-label="図: Step 10-1 評価とキャリブレーションの手順">
+          <pre class="mermaid" id="diag-4" role="region" tabindex="0" aria-label="図: Step 10-1 評価とキャリブレーションの手順">
 flowchart TD
-    A[&quot;正解付きデータを用意&lt;br/&gt;難問・多言語・曖昧ケースを含める&quot;] --&gt; B[&quot;全質問を投げて&lt;br/&gt;value と confidence を保存&quot;]
-    B --&gt; C[&quot;confidence の帯域ごとに正解率を集計&quot;]
-    C --&gt; D{&quot;高信頼帯で十分に正確?&quot;}
-    D --&gt;|&quot;いいえ&quot;| E[&quot;instructions / criteria を修正&quot;]
-    E --&gt; B
-    D --&gt;|&quot;はい&quot;| F[&quot;誤りのコストを比較して閾値を決定&quot;]
-    F --&gt; G[&quot;本番トラフィックで定期的に再校正&quot;]
+A[&quot;正解付きデータを用意&lt;br/&gt;難問・多言語・曖昧ケースを含める&quot;] --&gt; B[&quot;全質問を投げて&lt;br/&gt;value と confidence を保存&quot;]
+B --&gt; C[&quot;confidence の帯域ごとに正解率を集計&quot;]
+C --&gt; D{&quot;高信頼帯で十分に正確?&quot;}
+D --&gt;|&quot;いいえ&quot;| E[&quot;instructions / criteria を修正&quot;]
+E --&gt; B
+D --&gt;|&quot;はい&quot;| F[&quot;誤りのコストを比較して閾値を決定&quot;]
+F --&gt; G[&quot;本番トラフィックで定期的に再校正&quot;]
 </pre
           >
 
@@ -2900,17 +2908,97 @@ flowchart TD
         </article>
       </main>
     </div>
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/9.4.3/mermaid.min.js"
+      integrity="sha512-lr1gBg9uLeq7cCfTulxEDXATlfDzLRLMMY0T0GxHv27+XsKytKuJwIQvSZRNw2C4fZWSMf9C+SPnT10ArLI8Cw=="
+      crossorigin="anonymous"
+    ></script>
     <script>
       (function () {
+        const DIAGRAMS = {
+          'diag-0': `flowchart TD
+S["判断したいタスク"] --> Q{"答えは固定の選択肢に収まる?"}
+Q -->|"はい: ルーティング・ポリシー判定・採点・ツール選択"| D["Decisions API を使う"]
+Q -->|"いいえ: 文章生成・抽出・多段推論・ツール実行"| I["Interactions API など生成系を使う"]
+D --> H{"信頼度が閾値以上?"}
+H -->|"はい"| A["自動で次の処理へ"]
+H -->|"いいえ"| F["上位の生成モデルまたは人間レビューへ"]`,
+          'diag-1': `flowchart LR
+IN["入力 + 質問セット"] --> API["Decisions API<br/>150〜250 ms"]
+API --> RISK{"高リスクの操作?"}
+RISK -->|"はい"| HUMAN["人間レビュー"]
+RISK -->|"いいえ"| G{"confidence &gt;= 0.7 ?"}
+G -->|"はい"| AUTO["自動処理"]
+G -->|"いいえ"| ESC["生成モデルで再判定"]
+ESC --> AUTO2["生成モデルの結果で処理"]`,
+          'diag-2': `flowchart LR
+T["通話録音 audio"] --> IN["共有 input"]
+M["アカウント情報 text/JSON"] --> IN
+P["請求書 PDF + 損傷写真 image"] --> IN
+IN --> DM["gemini-decision-1"]
+DM --> A1["noul: 不正の疑い"]
+DM --> A2["choice: 担当部署"]
+DM --> A3["score: 緊急度"]`,
+          'diag-3': `sequenceDiagram
+participant U as ユーザー
+participant G as Decisions API
+participant L as 生成LLM
+U->>G: メッセージ + ガードレール質問
+alt injection の確率が閾値以上
+G-->>U: 定型文でブロック(LLMは未呼び出し)
+else 閾値未満
+G->>L: メッセージを転送
+L-->>U: 通常の回答
+end`,
+          'diag-4': `flowchart TD
+A["正解付きデータを用意<br/>難問・多言語・曖昧ケースを含める"] --> B["全質問を投げて<br/>value と confidence を保存"]
+B --> C["confidence の帯域ごとに正解率を集計"]
+C --> D{"高信頼帯で十分に正確?"}
+D -->|"いいえ"| E["instructions / criteria を修正"]
+E --> B
+D -->|"はい"| F["誤りのコストを比較して閾値を決定"]
+F --> G["本番トラフィックで定期的に再校正"]`,
+        };
         var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         if (window.mermaid) {
           mermaid.initialize({
-            startOnLoad: true,
+            startOnLoad: false,
             theme: dark ? 'dark' : 'neutral',
             securityLevel: 'strict',
             themeVariables: { fontFamily: 'Hiragino Sans, Noto Sans JP, sans-serif' },
+            flowchart: { useMaxWidth: false, htmlLabels: true },
+            sequence: { useMaxWidth: false, mirrorActors: true, noteMargin: 10 },
+            mindmap: { useMaxWidth: false },
           });
+          (async function () {
+            if (document.fonts && document.fonts.ready) {
+              await document.fonts.ready;
+            }
+            for (const [id, src] of Object.entries(DIAGRAMS)) {
+              const el = document.getElementById(id);
+              if (!el) continue;
+              try {
+                const result = await mermaid.render('svg-' + id, src);
+                const svg = typeof result === 'string' ? result : result && result.svg;
+                if (!svg) continue;
+                el.innerHTML = svg;
+                el.style.whiteSpace = 'normal';
+                const svgEl = el.querySelector('svg');
+                if (svgEl) {
+                  svgEl.removeAttribute('width');
+                  svgEl.removeAttribute('height');
+                  svgEl.style.display = 'block';
+                  svgEl.style.width = 'auto';
+                  svgEl.style.maxWidth = '100%';
+                  svgEl.style.height = 'auto';
+                  svgEl.style.margin = '0 auto';
+                  svgEl.style.overflow = 'visible';
+                }
+              } catch (_) {
+                // Keep the column-0 Mermaid source visible in pre.mermaid on failure.
+              }
+            }
+          })();
         }
         var links = Array.prototype.slice.call(document.querySelectorAll('aside a'));
         var map = {};

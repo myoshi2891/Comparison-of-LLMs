@@ -104,6 +104,14 @@
         color: #fff;
         border-left-color: var(--accent);
       }
+      .nav-a:focus-visible,
+      .mobile-bar button:focus-visible,
+      .prose a:focus-visible,
+      .prose li.check input:focus-visible,
+      .section:focus-visible {
+        outline: 2px solid var(--accent2);
+        outline-offset: 2px;
+      }
       .n-num {
         min-width: 1.6em;
         color: var(--accent);
@@ -2837,7 +2845,7 @@
                   y, x = point
                   # 0〜1000 の有限な数値のみ採用（bool・NaN・inf・範囲外は捨てる）
                   if not all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                             and math.isfinite(v) and 0 <= v <= 1000 for v in (y, x)):
+                             and 0 <= v <= 1000 and math.isfinite(v) for v in (y, x)):
                       continue
               except (ValueError, KeyError, TypeError, IndexError):
                   continue  # 形式崩れの回は捨てる
@@ -3463,30 +3471,97 @@
       secs.forEach((s) => s && io.observe(s));
       const sb = document.getElementById('sidebar'),
         scrim = document.getElementById('scrim'),
-        menuBtn = document.getElementById('menuBtn');
+        menuBtn = document.getElementById('menuBtn'),
+        layout = document.querySelector('.layout'),
+        mobileMedia =
+          typeof window.matchMedia === 'function'
+            ? window.matchMedia('(max-width: 960px)')
+            : null;
+      const isMobile = () => (mobileMedia ? mobileMedia.matches : window.innerWidth <= 960);
+      const getMenuFocusStops = () => [
+        menuBtn,
+        ...sb.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
       const setMenu = (o, focusTarget = null) => {
-        const open = Boolean(o);
+        const mobile = isMobile();
+        const open = Boolean(o) && mobile;
         const wasOpen = sb.classList.contains('open');
         sb.classList.toggle('open', open);
         scrim.classList.toggle('show', open);
+        sb.inert = mobile && !open;
+        if (layout) layout.inert = open;
         menuBtn.setAttribute('aria-expanded', String(open));
         menuBtn.setAttribute('aria-label', open ? 'メニューを閉じる' : 'メニューを開く');
-        if (!open && wasOpen) {
-          const target = focusTarget || menuBtn;
-          if (target !== menuBtn && !target.hasAttribute('tabindex')) {
-            target.setAttribute('tabindex', '-1');
-            target.addEventListener('blur', () => target.removeAttribute('tabindex'), {
-              once: true,
-            });
+        if (open && !wasOpen) {
+          const firstTarget = sb.querySelector('.nav-a.active') || links[0] || menuBtn;
+          firstTarget.focus();
+        } else if (!open && wasOpen) {
+          const target =
+            focusTarget || (mobile ? menuBtn : sb.querySelector('.nav-a.active') || links[0]);
+          if (
+            target &&
+            (mobile || !sb.contains(document.activeElement) || document.activeElement === menuBtn)
+          ) {
+            if (target !== menuBtn && !sb.contains(target) && !target.hasAttribute('tabindex')) {
+              target.setAttribute('tabindex', '-1');
+              target.addEventListener('blur', () => target.removeAttribute('tabindex'), {
+                once: true,
+              });
+            }
+            target.focus({ preventScroll: target !== menuBtn });
           }
-          target.focus({ preventScroll: target !== menuBtn });
+        }
+      };
+      const syncViewport = () => {
+        const mobile = isMobile();
+        if (!mobile) {
+          const hadMenuFocus = document.activeElement === menuBtn;
+          if (sb.classList.contains('open') || (layout && layout.inert)) {
+            setMenu(false, hadMenuFocus ? sb.querySelector('.nav-a.active') || links[0] : null);
+          } else {
+            sb.inert = false;
+            if (layout) layout.inert = false;
+            if (hadMenuFocus) {
+              const target = sb.querySelector('.nav-a.active') || links[0];
+              if (target) target.focus();
+            }
+          }
+        } else {
+          sb.inert = !sb.classList.contains('open');
         }
       };
       menuBtn.addEventListener('click', () => setMenu(!sb.classList.contains('open')));
       scrim.addEventListener('click', () => setMenu(false));
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && sb.classList.contains('open')) setMenu(false);
+        if (!sb.classList.contains('open')) return;
+        if (e.key === 'Escape') {
+          setMenu(false);
+          return;
+        }
+        if (e.key === 'Tab' && isMobile()) {
+          const stops = getMenuFocusStops();
+          if (!stops.length) return;
+          const first = stops[0],
+            last = stops[stops.length - 1],
+            active = document.activeElement;
+          if (e.shiftKey) {
+            if (active === first || !stops.includes(active)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (active === last || !stops.includes(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       });
+      window.addEventListener('resize', syncViewport);
+      if (mobileMedia && typeof mobileMedia.addEventListener === 'function') {
+        mobileMedia.addEventListener('change', syncViewport);
+      }
+      syncViewport();
       links.forEach((l) =>
         l.addEventListener('click', () => {
           const href = l.getAttribute('href');
