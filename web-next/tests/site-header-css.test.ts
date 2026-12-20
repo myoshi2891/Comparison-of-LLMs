@@ -195,8 +195,9 @@ describe("site header desktop dropdowns", () => {
   });
 
   it("opens first-level submenus on hover or click", () => {
-    expect(singleRule(DESKTOP, [".ch-dropdown:hover .ch-submenu", ".ch-dropdown-open .ch-submenu"]))
-      .toEqual({ display: "block" });
+    expect(
+      singleRule(DESKTOP, [".ch-dropdown:hover .ch-submenu", ".ch-dropdown-open .ch-submenu"])
+    ).toEqual({ display: "block" });
   });
 
   it("caps flat dropdowns to the viewport and scrolls them vertically", () => {
