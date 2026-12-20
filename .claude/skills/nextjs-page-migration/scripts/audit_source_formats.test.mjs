@@ -5563,3 +5563,98 @@ test("handles reflective classic global writes, unresolved DOMContentLoaded remo
 	assert.equal(hasSyntheticDispatchInScript(deepGroupedWindow), true);
 	assert.ok(performance.now() - tDeepParen < 1000, "deeply parenthesized window receiver must stay bounded");
 });
+
+test("memoizes and bounds classifyRemovalCallback, tracks global-alias direct property writes, and bounds backward write-target scans", () => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body, isModule = false) =>
+		audit(`${card}<script${isModule ? ' type="module"' : ""}>${body}</script>`, page);
+	const lifeBody = `const src = ${JSON.stringify(chart)}; mermaid.render('x', src);`;
+	const use = `window[key](0, 0);`;
+
+	// 1. Direct property writes through known global-object aliases (and unresolved receivers) invalidate classic global var key resolution while preserving lexical/module isolation and proven non-global writes.
+	for (const write of [
+		"const g = window; g.key = 'dispatchEvent';",
+		"const g = globalThis; g.key = 'dispatchEvent';",
+		"const g = self; g.key = 'dispatchEvent';",
+		"const g = window; (g).key = 'dispatchEvent';",
+		"const g1 = window; const g2 = g1; g2.key = 'dispatchEvent';",
+		"const g = window; g['key'] = 'dispatchEvent';",
+		"const g = globalThis; g['k' + 'ey'] = 'dispatchEvent';",
+		"const g = self; const p = 'key'; g[p] = 'dispatchEvent';",
+		"const g = window; ({ a: g.key } = { a: 'dispatchEvent' });",
+		"const g = window; [g.key] = ['dispatchEvent'];",
+		"const g = window; ++g.key;",
+		"const g = window; for (g.key of ['dispatchEvent']) {}",
+		"let g = {}; [g] = [window]; g.key = 'dispatchEvent';",
+		"{ const g = {}; } g.key = 'dispatchEvent';",
+		"const g = getGlobal(); g.key = 'dispatchEvent';",
+		"const g = window; g.window.key = 'dispatchEvent';",
+		"this.key = 'dispatchEvent';",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `alias write classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `alias write classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${write} ${use}`, false), false, `alias write classic const: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`function f() { var key = 'scrollTo'; ${write} ${use} }`, false), false, `alias write fn var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `alias write module var: ${write}`);
+	}
+	for (const safeWrite of [
+		"const obj = {}; obj.key = 'dispatchEvent';",
+		"const obj = {}; const alias = obj; alias.key = 'dispatchEvent';",
+		"const obj = {}; obj['key'] = 'dispatchEvent';",
+		"const obj = {}; (obj).key = 'dispatchEvent';",
+		"const arr = []; arr[0] = 'dispatchEvent';",
+		"const g = window; g.other = 'dispatchEvent';",
+		"const g = window; g['other'] = 'dispatchEvent';",
+		"const g = window; const p = 'other'; g[p] = 'dispatchEvent';",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${safeWrite} ${use}`, false), false, `alias safe write: ${safeWrite}`);
+	}
+
+	// 2. classifyRemovalCallback memoizes repeated branch references and enforces a shared work/depth limit while preserving small proven-different callback chains.
+	const smallChain = [
+		`function draw() { ${lifeBody} }`,
+		`function other() {}`,
+		`const v0 = other;`,
+		`const v1 = cond ? v0 : v0;`,
+		`const v2 = cond ? v1 : v1;`,
+		`const v3 = cond ? v2 : v2;`,
+		`const v4 = cond ? v3 : v3;`,
+		`document.addEventListener('DOMContentLoaded', draw);`,
+		`document.removeEventListener('DOMContentLoaded', v4);`,
+	].join(" ");
+	assert.equal(run(smallChain).status, 0, "small diamond callback chain proven different should still certify");
+
+	const buildDiamond = (levels) => {
+		const lines = [`function draw() { ${lifeBody} }`, `function other() {}`, `const v0 = other;`];
+		for (let i = 1; i <= levels; i++) {
+			lines.push(`const v${i} = cond ? v${i - 1} : v${i - 1};`);
+		}
+		lines.push(`document.addEventListener('DOMContentLoaded', draw);`);
+		lines.push(`document.removeEventListener('DOMContentLoaded', v${levels});`);
+		return lines.join(" ");
+	};
+	const tDiamond10 = performance.now();
+	assert.equal(run(buildDiamond(10)).status, 0, "memoized 10-level diamond callback chain proven different should certify");
+	assert.ok(performance.now() - tDiamond10 < 2000, "memoized 10-level diamond must finish quickly");
+
+	const tDiamond = performance.now();
+	const deepDiamondRes = run(buildDiamond(26));
+	assert.equal(deepDiamondRes.status, 1, "over-limit removal callback chain must return unresolved");
+	assert.ok(performance.now() - tDiamond < 2000, "memoized/bounded removal callback chain must finish quickly");
+
+	// 3. Backward write-target scan is bounded (indexed once + work limit) while preserving small computed key resolution.
+	assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; window[key](0, 0);`), false);
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; window[key](0, 0);`, false), false);
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; [(key)] = ['dispatchEvent']; window[key](0, 0);`), true);
+	const manyReads = `const key = 'scrollTo'; ${"sink(key); ".repeat(5000)} window[key](0, 0);`;
+	const tMany = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(manyReads), true, "exhausted write-target scan must return unresolved");
+	assert.ok(performance.now() - tMany < 1000, "bounded write-target scan must stay fast for large candidate counts");
+
+	const deepNestedDestr = `const key = 'scrollTo'; ${"[".repeat(1500)}key${"]".repeat(1500)}; window[key](0, 0);`;
+	const tNested = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(deepNestedDestr), true, "deeply nested write-target scan must stay bounded");
+	assert.ok(performance.now() - tNested < 1000, "bounded nested write-target scan must stay fast");
+});
