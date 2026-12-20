@@ -1,7 +1,5 @@
 {
-  "h1": [
-    "Gemini 4 Hydrogen 完全ガイド"
-  ],
+  "h1": ["Gemini 4 Hydrogen 完全ガイド"],
   "h2": [
     "Gemini 4 Hydrogen",
     "更新サマリー(11/13 版からの変更点)",
@@ -111,368 +109,103 @@
     "単価だけで選ばないこと。1タスクを完了するまでの総トークン・再試行・待ち時間で比較します。",
     "コード例は Argon 向け公式ガイドの記載パターンを Hydrogen に適用したものです。パラメータ名・SDK版は実機で確認してください。"
   ],
-  ".tag": [
-    "情報基準日 2026-12-03",
-    "gemini-4-hydrogen",
-    "発表 2026-11-12"
-  ],
+  ".tag": ["情報基準日 2026-12-03", "gemini-4-hydrogen", "発表 2026-11-12"],
   "headings": [
-    [
-      "h2",
-      null,
-      "Gemini 4 Hydrogen"
-    ],
-    [
-      "h1",
-      null,
-      "Gemini 4 Hydrogen 完全ガイド"
-    ],
-    [
-      "h2",
-      null,
-      "更新サマリー(11/13 版からの変更点)"
-    ],
-    [
-      "h2",
-      null,
-      "1. 概要とスペック"
-    ],
-    [
-      "h2",
-      null,
-      "2. Step 1: モデル選定"
-    ],
-    [
-      "h2",
-      null,
-      "3. Step 2: Thinking level の設計と評価"
-    ],
-    [
-      "h3",
-      null,
-      "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"
-    ],
-    [
-      "h2",
-      null,
-      "4. Step 3: Gemini 3.8 Flash からの移行"
-    ],
-    [
-      "h2",
-      null,
-      "5. Step 4: 出力トークンと Long Decode"
-    ],
-    [
-      "h2",
-      null,
-      "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"
-    ],
-    [
-      "h3",
-      null,
-      "ツール呼び出しの要点"
-    ],
-    [
-      "h3",
-      null,
-      "Neon(計画)+ Hydrogen(実行)"
-    ],
-    [
-      "h2",
-      null,
-      "7. Step 7: コスト最適化"
-    ],
-    [
-      "h2",
-      null,
-      "8. Step 8: 評価・安全性・プロンプトインジェクション対策"
-    ],
-    [
-      "h2",
-      null,
-      "9. 提供面・アンチパターン・チェックリスト"
-    ],
-    [
-      "h3",
-      null,
-      "アンチパターン"
-    ],
-    [
-      "h3",
-      null,
-      "導入チェックリスト"
-    ],
-    [
-      "h2",
-      null,
-      "10. 補足: その他のベストプラクティスと根拠ソース"
-    ],
-    [
-      "h3",
-      null,
-      "A. 著名な開発者・Google関係者の発信"
-    ],
-    [
-      "h3",
-      null,
-      "B. 追加のベストプラクティスと根拠"
-    ],
-    [
-      "h3",
-      null,
-      "C. 情報の信頼性についての注意"
-    ]
+    ["h2", null, "Gemini 4 Hydrogen"],
+    ["h1", null, "Gemini 4 Hydrogen 完全ガイド"],
+    ["h2", null, "更新サマリー(11/13 版からの変更点)"],
+    ["h2", null, "1. 概要とスペック"],
+    ["h2", null, "2. Step 1: モデル選定"],
+    ["h2", null, "3. Step 2: Thinking level の設計と評価"],
+    ["h3", null, "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"],
+    ["h2", null, "4. Step 3: Gemini 3.8 Flash からの移行"],
+    ["h2", null, "5. Step 4: 出力トークンと Long Decode"],
+    ["h2", null, "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"],
+    ["h3", null, "ツール呼び出しの要点"],
+    ["h3", null, "Neon(計画)+ Hydrogen(実行)"],
+    ["h2", null, "7. Step 7: コスト最適化"],
+    ["h2", null, "8. Step 8: 評価・安全性・プロンプトインジェクション対策"],
+    ["h2", null, "9. 提供面・アンチパターン・チェックリスト"],
+    ["h3", null, "アンチパターン"],
+    ["h3", null, "導入チェックリスト"],
+    ["h2", null, "10. 補足: その他のベストプラクティスと根拠ソース"],
+    ["h3", null, "A. 著名な開発者・Google関係者の発信"],
+    ["h3", null, "B. 追加のベストプラクティスと根拠"],
+    ["h3", null, "C. 情報の信頼性についての注意"]
   ],
   "mainHeadings": [
-    [
-      "h1",
-      "Gemini 4 Hydrogen 完全ガイド"
-    ],
-    [
-      "h2",
-      "更新サマリー(11/13 版からの変更点)"
-    ],
-    [
-      "h2",
-      "1. 概要とスペック"
-    ],
-    [
-      "h2",
-      "2. Step 1: モデル選定"
-    ],
-    [
-      "h2",
-      "3. Step 2: Thinking level の設計と評価"
-    ],
-    [
-      "h3",
-      "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"
-    ],
-    [
-      "h2",
-      "4. Step 3: Gemini 3.8 Flash からの移行"
-    ],
-    [
-      "h2",
-      "5. Step 4: 出力トークンと Long Decode"
-    ],
-    [
-      "h2",
-      "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"
-    ],
-    [
-      "h3",
-      "ツール呼び出しの要点"
-    ],
-    [
-      "h3",
-      "Neon(計画)+ Hydrogen(実行)"
-    ],
-    [
-      "h2",
-      "7. Step 7: コスト最適化"
-    ],
-    [
-      "h2",
-      "8. Step 8: 評価・安全性・プロンプトインジェクション対策"
-    ],
-    [
-      "h2",
-      "9. 提供面・アンチパターン・チェックリスト"
-    ],
-    [
-      "h3",
-      "アンチパターン"
-    ],
-    [
-      "h3",
-      "導入チェックリスト"
-    ],
-    [
-      "h2",
-      "10. 補足: その他のベストプラクティスと根拠ソース"
-    ],
-    [
-      "h3",
-      "A. 著名な開発者・Google関係者の発信"
-    ],
-    [
-      "h3",
-      "B. 追加のベストプラクティスと根拠"
-    ],
-    [
-      "h3",
-      "C. 情報の信頼性についての注意"
-    ]
+    ["h1", "Gemini 4 Hydrogen 完全ガイド"],
+    ["h2", "更新サマリー(11/13 版からの変更点)"],
+    ["h2", "1. 概要とスペック"],
+    ["h2", "2. Step 1: モデル選定"],
+    ["h2", "3. Step 2: Thinking level の設計と評価"],
+    ["h3", "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"],
+    ["h2", "4. Step 3: Gemini 3.8 Flash からの移行"],
+    ["h2", "5. Step 4: 出力トークンと Long Decode"],
+    ["h2", "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"],
+    ["h3", "ツール呼び出しの要点"],
+    ["h3", "Neon(計画)+ Hydrogen(実行)"],
+    ["h2", "7. Step 7: コスト最適化"],
+    ["h2", "8. Step 8: 評価・安全性・プロンプトインジェクション対策"],
+    ["h2", "9. 提供面・アンチパターン・チェックリスト"],
+    ["h3", "アンチパターン"],
+    ["h3", "導入チェックリスト"],
+    ["h2", "10. 補足: その他のベストプラクティスと根拠ソース"],
+    ["h3", "A. 著名な開発者・Google関係者の発信"],
+    ["h3", "B. 追加のベストプラクティスと根拠"],
+    ["h3", "C. 情報の信頼性についての注意"]
   ],
   "sections": [
-    [
-      "s0",
-      [
-        [
-          "h2",
-          "更新サマリー(11/13 版からの変更点)"
-        ]
-      ]
-    ],
-    [
-      "s1",
-      [
-        [
-          "h2",
-          "1. 概要とスペック"
-        ]
-      ]
-    ],
-    [
-      "s2",
-      [
-        [
-          "h2",
-          "2. Step 1: モデル選定"
-        ]
-      ]
-    ],
+    ["s0", [["h2", "更新サマリー(11/13 版からの変更点)"]]],
+    ["s1", [["h2", "1. 概要とスペック"]]],
+    ["s2", [["h2", "2. Step 1: モデル選定"]]],
     [
       "s3",
       [
-        [
-          "h2",
-          "3. Step 2: Thinking level の設計と評価"
-        ],
-        [
-          "h3",
-          "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"
-        ]
+        ["h2", "3. Step 2: Thinking level の設計と評価"],
+        ["h3", "実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)"]
       ]
     ],
-    [
-      "s4",
-      [
-        [
-          "h2",
-          "4. Step 3: Gemini 3.8 Flash からの移行"
-        ]
-      ]
-    ],
-    [
-      "s5",
-      [
-        [
-          "h2",
-          "5. Step 4: 出力トークンと Long Decode"
-        ]
-      ]
-    ],
+    ["s4", [["h2", "4. Step 3: Gemini 3.8 Flash からの移行"]]],
+    ["s5", [["h2", "5. Step 4: 出力トークンと Long Decode"]]],
     [
       "s6",
       [
-        [
-          "h2",
-          "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"
-        ],
-        [
-          "h3",
-          "ツール呼び出しの要点"
-        ],
-        [
-          "h3",
-          "Neon(計画)+ Hydrogen(実行)"
-        ]
+        ["h2", "6. Step 5〜6: エージェント設計と Neon / Carbon との分業"],
+        ["h3", "ツール呼び出しの要点"],
+        ["h3", "Neon(計画)+ Hydrogen(実行)"]
       ]
     ],
-    [
-      "s7",
-      [
-        [
-          "h2",
-          "7. Step 7: コスト最適化"
-        ]
-      ]
-    ],
-    [
-      "s8",
-      [
-        [
-          "h2",
-          "8. Step 8: 評価・安全性・プロンプトインジェクション対策"
-        ]
-      ]
-    ],
+    ["s7", [["h2", "7. Step 7: コスト最適化"]]],
+    ["s8", [["h2", "8. Step 8: 評価・安全性・プロンプトインジェクション対策"]]],
     [
       "s9",
       [
-        [
-          "h2",
-          "9. 提供面・アンチパターン・チェックリスト"
-        ],
-        [
-          "h3",
-          "アンチパターン"
-        ],
-        [
-          "h3",
-          "導入チェックリスト"
-        ]
+        ["h2", "9. 提供面・アンチパターン・チェックリスト"],
+        ["h3", "アンチパターン"],
+        ["h3", "導入チェックリスト"]
       ]
     ],
     [
       "s10",
       [
-        [
-          "h2",
-          "10. 補足: その他のベストプラクティスと根拠ソース"
-        ],
-        [
-          "h3",
-          "A. 著名な開発者・Google関係者の発信"
-        ],
-        [
-          "h3",
-          "B. 追加のベストプラクティスと根拠"
-        ],
-        [
-          "h3",
-          "C. 情報の信頼性についての注意"
-        ]
+        ["h2", "10. 補足: その他のベストプラクティスと根拠ソース"],
+        ["h3", "A. 著名な開発者・Google関係者の発信"],
+        ["h3", "B. 追加のベストプラクティスと根拠"],
+        ["h3", "C. 情報の信頼性についての注意"]
       ]
     ]
   ],
   "tables": [
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "項目"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "11/13 時点"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "12/3 時点の状況"
-        ]
+        ["th", null, null, "項目"],
+        ["th", null, null, "11/13 時点"],
+        ["th", null, null, "12/3 時点の状況"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "ファミリー構成"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Carbon / Argon / Hydrogen"
-        ],
+        ["td", null, null, "ファミリー構成"],
+        ["td", null, null, "Carbon / Argon / Hydrogen"],
         [
           "td",
           null,
@@ -481,38 +214,13 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Carbon / Argon 価格"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "導入価格 $2 / $10"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "12/1 から $4 / $20。Hydrogen との差が拡大(約62.5%安、筆者算出)"
-        ]
+        ["td", null, null, "Carbon / Argon 価格"],
+        ["td", null, null, "導入価格 $2 / $10"],
+        ["td", null, null, "12/1 から $4 / $20。Hydrogen との差が拡大(約62.5%安、筆者算出)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Argon"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "提供中"
-        ],
+        ["td", null, null, "Argon"],
+        ["td", null, null, "提供中"],
         [
           "td",
           null,
@@ -521,18 +229,8 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "3.8 Flash"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "期間限定 $0.75 / $3.75"
-        ],
+        ["td", null, null, "3.8 Flash"],
+        ["td", null, null, "期間限定 $0.75 / $3.75"],
         [
           "td",
           null,
@@ -541,62 +239,16 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "xhigh の評価"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Simon Willison:「ペリカンは劣る」"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Simon Willison が追試。xhigh で Neon に匹敵する出来に改善(下記 3 章)"
-        ]
+        ["td", null, null, "xhigh の評価"],
+        ["td", null, null, "Simon Willison:「ペリカンは劣る」"],
+        ["td", null, null, "Simon Willison が追試。xhigh で Neon に匹敵する出来に改善(下記 3 章)"]
       ]
     ],
     [
+      [["th", null, null, "項目"], ["th", null, null, "内容"]],
+      [["td", null, null, "モデルID"], ["td", null, null, "gemini-4-hydrogen"]],
       [
-        [
-          "th",
-          null,
-          null,
-          "項目"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "内容"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "モデルID"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "gemini-4-hydrogen"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "速度・知能"
-        ],
+        ["td", null, null, "速度・知能"],
         [
           "td",
           null,
@@ -605,54 +257,19 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "信頼性"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "捏造(fabricated claims)が 3.8 Flash 比 5倍以上減少"
-        ]
+        ["td", null, null, "信頼性"],
+        ["td", null, null, "捏造(fabricated claims)が 3.8 Flash 比 5倍以上減少"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Thinking level"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "low / medium / high(既定)/ xhigh(Carbon は xhigh 非対応)"
-        ]
+        ["td", null, null, "Thinking level"],
+        ["td", null, null, "low / medium / high(既定)/ xhigh(Carbon は xhigh 非対応)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "コンテキスト"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "入力・思考・出力で共有する 1,048,576 トークン。同期出力の既定は 65,536"
-        ]
+        ["td", null, null, "コンテキスト"],
+        ["td", null, null, "入力・思考・出力で共有する 1,048,576 トークン。同期出力の既定は 65,536"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "入力 / 出力"
-        ],
+        ["td", null, null, "入力 / 出力"],
         [
           "td",
           null,
@@ -661,40 +278,15 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "サンプリング"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "temperature / top_p / top_k は無視される"
-        ]
+        ["td", null, null, "サンプリング"],
+        ["td", null, null, "temperature / top_p / top_k は無視される"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "キャッシュ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "暗黙キャッシュのみ(明示的キャッシュは非対応)"
-        ]
+        ["td", null, null, "キャッシュ"],
+        ["td", null, null, "暗黙キャッシュのみ(明示的キャッシュは非対応)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "価格(100万トークン)"
-        ],
+        ["td", null, null, "価格(100万トークン)"],
         [
           "td",
           null,
@@ -705,76 +297,21 @@
     ],
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "モデル"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "得意領域"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "価格(入力/出力)"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "備考"
-        ]
+        ["th", null, null, "モデル"],
+        ["th", null, null, "得意領域"],
+        ["th", null, null, "価格(入力/出力)"],
+        ["th", null, null, "備考"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Hydrogen"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "日常のコーディング、ツール実行、並列サブエージェント"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$1.50 / $7.50"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "全ティア(無料含む)"
-        ]
+        ["td", null, null, "Hydrogen"],
+        ["td", null, null, "日常のコーディング、ツール実行、並列サブエージェント"],
+        ["td", null, null, "$1.50 / $7.50"],
+        ["td", null, null, "全ティア(無料含む)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Neon"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "ソフトウェア工学・知識作業・科学の深い推論。Carbon に近い品質"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$3 / $15"
-        ],
+        ["td", null, null, "Neon"],
+        ["td", null, null, "ソフトウェア工学・知識作業・科学の深い推論。Carbon に近い品質"],
+        ["td", null, null, "$3 / $15"],
         [
           "td",
           null,
@@ -783,664 +320,158 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Carbon"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "最難関の長期プロジェクト・深いリサーチ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$4 / $20(12/1〜)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "low〜high の3段階"
-        ]
+        ["td", null, null, "Carbon"],
+        ["td", null, null, "最難関の長期プロジェクト・深いリサーチ"],
+        ["td", null, null, "$4 / $20(12/1〜)"],
+        ["td", null, null, "low〜high の3段階"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Argon"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "長期タスク"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$4 / $20"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "12/15 以降 Carbon へ転送(第三者)"
-        ]
+        ["td", null, null, "Argon"],
+        ["td", null, null, "長期タスク"],
+        ["td", null, null, "$4 / $20"],
+        ["td", null, null, "12/15 以降 Carbon へ転送(第三者)"]
+      ]
+    ],
+    [
+      [["th", null, null, "Level"], ["th", null, null, "推奨用途(Google公式ガイダンス)"]],
+      [["td", null, null, "low"], ["td", null, null, "低レイテンシ・高スループット・軽いチャット"]],
+      [
+        ["td", null, null, "medium"],
+        ["td", null, null, "対話的コーディング、ライブUIプロトタイピング"]
+      ],
+      [
+        ["td", null, null, "high(既定)"],
+        ["td", null, null, "複雑なコーディング、エージェント実行、マルチモーダル知識作業"]
+      ],
+      [
+        ["td", null, null, "xhigh"],
+        ["td", null, null, "high で足りない難問のみ。単純な課題では考えすぎて遅く高くなる"]
       ]
     ],
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "Level"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "推奨用途(Google公式ガイダンス)"
-        ]
+        ["th", null, null, "Hydrogen の level"],
+        ["th", null, null, "出力トークン"],
+        ["th", null, null, "費用"],
+        ["th", null, null, "所要時間"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "low"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "低レイテンシ・高スループット・軽いチャット"
-        ]
+        ["td", null, null, "low"],
+        ["td", null, null, "2,996"],
+        ["td", null, null, "2.25 セント"],
+        ["td", null, null, "10 秒"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "medium"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "対話的コーディング、ライブUIプロトタイピング"
-        ]
+        ["td", null, null, "medium"],
+        ["td", null, null, "3,964"],
+        ["td", null, null, "2.98 セント"],
+        ["td", null, null, "17 秒"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "high(既定)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "複雑なコーディング、エージェント実行、マルチモーダル知識作業"
-        ]
+        ["td", null, null, "high"],
+        ["td", null, null, "5,311"],
+        ["td", null, null, "3.99 セント"],
+        ["td", null, null, "19 秒"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "xhigh"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "high で足りない難問のみ。単純な課題では考えすぎて遅く高くなる"
-        ]
+        ["td", null, null, "xhigh"],
+        ["td", null, null, "31,477"],
+        ["td", null, null, "23.61 セント"],
+        ["td", null, null, "2分36秒"]
       ]
     ],
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "Hydrogen の level"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "出力トークン"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "費用"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "所要時間"
-        ]
+        ["th", null, null, "領域"],
+        ["th", null, null, "Gemini 4(Hydrogen)での扱い"],
+        ["th", null, null, "対応"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "low"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "2,996"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "2.25 セント"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "10 秒"
-        ]
+        ["td", null, null, "thinking_budget / MINIMAL"],
+        ["td", null, null, "前者は面により 400 または警告、後者は 400"],
+        ["td", null, null, "thinking_level / LOW へ"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "medium"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "3,964"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "2.98 セント"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "17 秒"
-        ]
+        ["td", null, null, "サンプリング・ペナルティ"],
+        ["td", null, null, "temperature 等は無視。frequency_penalty / presence_penalty は非対応"],
+        ["td", null, null, "削除"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "high"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "5,311"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "3.99 セント"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "19 秒"
-        ]
+        ["td", null, null, "candidate_count > 1"],
+        ["td", null, null, "非対応"],
+        ["td", null, null, "削除または 1"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "xhigh"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "31,477"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "23.61 セント"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "2分36秒"
-        ]
+        ["td", null, null, "prefilled model ターン"],
+        ["td", null, null, "非対応。履歴を model ターンで終えない"],
+        ["td", null, null, "削除し、形式は system instruction や response_schema で指定"]
+      ],
+      [
+        ["td", null, null, "生テキストの JSON ツール呼び出し"],
+        ["td", null, null, "tools 未宣言のままだと意図通り動かない恐れ"],
+        ["td", null, null, "ネイティブ Function Calling へ"]
+      ],
+      [
+        ["td", null, null, "課金"],
+        ["td", null, null, "思考トークンを含む処理済み全トークン"],
+        ["td", null, null, "コスト試算を作り直す"]
+      ],
+      [
+        ["td", null, null, "thought signature"],
+        ["td", null, null, "マルチターン・関数呼び出しで必須"],
+        ["td", null, null, "返却 content をそのまま履歴へ"]
       ]
     ],
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "領域"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "Gemini 4(Hydrogen)での扱い"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "対応"
-        ]
+        ["th", null, null, "モデル"],
+        ["th", null, null, "入力"],
+        ["th", null, null, "出力(思考含む)"],
+        ["th", null, null, "備考"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "thinking_budget / MINIMAL"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "前者は面により 400 または警告、後者は 400"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "thinking_level / LOW へ"
-        ]
+        ["td", null, null, "Hydrogen"],
+        ["td", null, null, "$1.50"],
+        ["td", null, null, "$7.50"],
+        ["td", null, null, "キャッシュ入力 $0.075(暗黙のみ)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "サンプリング・ペナルティ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "temperature 等は無視。frequency_penalty / presence_penalty は非対応"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "削除"
-        ]
+        ["td", null, null, "Neon"],
+        ["td", null, null, "$3"],
+        ["td", null, null, "$15"],
+        ["td", null, null, "Batch・Flex は $1.50 / $7.50"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "candidate_count > 1"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "非対応"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "削除または 1"
-        ]
+        ["td", null, null, "Carbon / Argon(12/1〜)"],
+        ["td", null, null, "$4"],
+        ["td", null, null, "$20"],
+        ["td", null, null, "キャッシュ入力 $0.20"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "prefilled model ターン"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "非対応。履歴を model ターンで終えない"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "削除し、形式は system instruction や response_schema で指定"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "生テキストの JSON ツール呼び出し"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "tools 未宣言のままだと意図通り動かない恐れ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "ネイティブ Function Calling へ"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "課金"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "思考トークンを含む処理済み全トークン"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "コスト試算を作り直す"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "thought signature"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "マルチターン・関数呼び出しで必須"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "返却 content をそのまま履歴へ"
-        ]
+        ["td", null, null, "3.8 Flash"],
+        ["td", null, null, "$0.75 → 2027-01-01 から $1.50"],
+        ["td", null, null, "$3.75 → $7.50"],
+        ["td", null, null, "(第三者)"]
       ]
     ],
     [
+      [["th", null, null, "指標(Google公表値)"], ["th", null, null, "内容"]],
+      [["td", null, null, "越権 / 過少対応"], ["td", null, null, "最大 81% 減 / 最大 79% 減"]],
       [
-        [
-          "th",
-          null,
-          null,
-          "モデル"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "入力"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "出力(思考含む)"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "備考"
-        ]
+        ["td", null, null, "不整合な行動・近道"],
+        ["td", null, null, "ツール使用・コーディング評価で 12倍減"]
       ],
+      [["td", null, null, "誠実性"], ["td", null, null, "社内エージェント誠実性評価で 94%"]],
       [
-        [
-          "td",
-          null,
-          null,
-          "Hydrogen"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$1.50"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$7.50"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "キャッシュ入力 $0.075(暗黙のみ)"
-        ]
+        ["td", null, null, "間接プロンプトインジェクション"],
+        ["td", null, null, "Gray Swan IPI で 2.3倍超の耐性"]
       ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "Neon"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$3"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$15"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Batch・Flex は $1.50 / $7.50"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "Carbon / Argon(12/1〜)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$4"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$20"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "キャッシュ入力 $0.20"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "3.8 Flash"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$0.75 → 2027-01-01 から $1.50"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "$3.75 → $7.50"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "(第三者)"
-        ]
-      ]
+      [["td", null, null, "誤拒否"], ["td", null, null, "HealthBench Pro で 0.4% 未満"]]
     ],
     [
+      [["th", null, null, "提供面"], ["th", null, null, "ポイント"]],
       [
-        [
-          "th",
-          null,
-          null,
-          "指標(Google公表値)"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "内容"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "越権 / 過少対応"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "最大 81% 減 / 最大 79% 減"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "不整合な行動・近道"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "ツール使用・コーディング評価で 12倍減"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "誠実性"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "社内エージェント誠実性評価で 94%"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "間接プロンプトインジェクション"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Gray Swan IPI で 2.3倍超の耐性"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "誤拒否"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "HealthBench Pro で 0.4% 未満"
-        ]
-      ]
-    ],
-    [
-      [
-        [
-          "th",
-          null,
-          null,
-          "提供面"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "ポイント"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "Gemini API / AI Studio"
-        ],
+        ["td", null, null, "Gemini API / AI Studio"],
         [
           "td",
           null,
@@ -1449,12 +480,7 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Antigravity"
-        ],
+        ["td", null, null, "Antigravity"],
         [
           "td",
           null,
@@ -1463,510 +489,148 @@
         ]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Gemini アプリ / Search"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Search の AI Mode の既定モデル。複数部分の質問の理解や視覚的回答が改善"
-        ]
+        ["td", null, null, "Gemini アプリ / Search"],
+        ["td", null, null, "Search の AI Mode の既定モデル。複数部分の質問の理解や視覚的回答が改善"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Gemini for business / Sheets / Android Studio"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "業務利用・表計算・アプリ開発で利用可"
-        ]
+        ["td", null, null, "Gemini for business / Sheets / Android Studio"],
+        ["td", null, null, "業務利用・表計算・アプリ開発で利用可"]
       ]
     ],
     [
+      [["th", null, null, "NG"], ["th", null, null, "対策"]],
       [
-        [
-          "th",
-          null,
-          null,
-          "NG"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "対策"
-        ]
+        ["td", null, null, "全リクエストを xhigh に固定"],
+        ["td", null, null, "評価に基づき level を振り分け"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "全リクエストを xhigh に固定"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "評価に基づき level を振り分け"
-        ]
+        ["td", null, null, "temperature で再現性を担保しようとする"],
+        ["td", null, null, "出力スキーマ・評価・リトライで一貫性を高める"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "temperature で再現性を担保しようとする"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "出力スキーマ・評価・リトライで一貫性を高める"
-        ]
+        ["td", null, null, "max_output_tokens を小さく据え置く"],
+        ["td", null, null, "十分大きく設定して評価"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "max_output_tokens を小さく据え置く"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "十分大きく設定して評価"
-        ]
+        ["td", null, null, "thought signature を捨てる・要約に置換"],
+        ["td", null, null, "content をそのまま履歴へ"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "thought signature を捨てる・要約に置換"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "content をそのまま履歴へ"
-        ]
+        ["td", null, null, "明示的キャッシュ・画像生成・Live API を前提にする"],
+        ["td", null, null, "非対応。別モデルと併用"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "明示的キャッシュ・画像生成・Live API を前提にする"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "非対応。別モデルと併用"
-        ]
+        ["td", null, null, "計画や設計判断まで Hydrogen に丸投げ"],
+        ["td", null, null, "Neon / Carbon を計画役に"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "計画や設計判断まで Hydrogen に丸投げ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Neon / Carbon を計画役に"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "Argon を新規採用・固定指定"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "非推奨。Neon / Carbon / Hydrogen から選ぶ"
-        ]
+        ["td", null, null, "Argon を新規採用・固定指定"],
+        ["td", null, null, "非推奨。Neon / Carbon / Hydrogen から選ぶ"]
       ]
     ],
     [
+      [["th", null, null, "発信者"], ["th", null, null, "要旨"], ["th", null, null, "URL"]],
       [
-        [
-          "th",
-          null,
-          null,
-          "発信者"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "要旨"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "URL"
-        ]
-      ],
-      [
-        [
-          "td",
-          null,
-          null,
-          "Simon Willison"
-        ],
+        ["td", null, null, "Simon Willison"],
         [
           "td",
           null,
           null,
           "level 別のトークン・費用・時間の実測。xhigh で品質が大きく向上。Gemini 4 の価格体系の分かりにくさを指摘"
         ],
-        [
-          "td",
-          null,
-          null,
-          "比較グリッド / llm-gemini 0.38.1 / 0.38(Neon) / 0.37"
-        ]
+        ["td", null, null, "比較グリッド / llm-gemini 0.38.1 / 0.38(Neon) / 0.37"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Melvin Johnson(DeepMind)・Omar Sanseviero(DeepMind)"
-        ],
+        ["td", null, null, "Melvin Johnson(DeepMind)・Omar Sanseviero(DeepMind)"],
         [
           "td",
           null,
           null,
           "Latent Space(12/1)。3.8 Flash 利用者は Hydrogen へ移行する想定。エンジニアリング作業向けの後学習と、Carbon / Neon / Hydrogen の使い分け"
         ],
-        [
-          "td",
-          null,
-          null,
-          "要約(第三者) / 要約(第三者)"
-        ]
+        ["td", null, null, "要約(第三者) / 要約(第三者)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Logan Kilpatrick(Google DeepMind)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "3.8 Flash 比 2.5倍速く、捏造は5分の1"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "X / 発表"
-        ]
+        ["td", null, null, "Logan Kilpatrick(Google DeepMind)"],
+        ["td", null, null, "3.8 Flash 比 2.5倍速く、捏造は5分の1"],
+        ["td", null, null, "X / 発表"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "Koray Kavukcuoglu(Google DeepMind)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "公式発表: 位置づけ、4段階 thinking、Orchestrator、安全性指標"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "公式ブログ"
-        ]
+        ["td", null, null, "Koray Kavukcuoglu(Google DeepMind)"],
+        ["td", null, null, "公式発表: 位置づけ、4段階 thinking、Orchestrator、安全性指標"],
+        ["td", null, null, "公式ブログ"]
       ]
     ],
     [
       [
-        [
-          "th",
-          null,
-          null,
-          "#"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "ベストプラクティス"
-        ],
-        [
-          "th",
-          null,
-          null,
-          "根拠"
-        ]
+        ["th", null, null, "#"],
+        ["th", null, null, "ベストプラクティス"],
+        ["th", null, null, "根拠"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "1"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "4 level × 十分大きい max_output_tokens で評価し最低 level を採用"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "TeamoRouter(第三者が公式を引用)"
-        ]
+        ["td", null, null, "1"],
+        ["td", null, null, "4 level × 十分大きい max_output_tokens で評価し最低 level を採用"],
+        ["td", null, null, "TeamoRouter(第三者が公式を引用)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "2"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "thinking_level へ移行。MINIMAL は 400"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Google Cloud: Thinking"
-        ]
+        ["td", null, null, "2"],
+        ["td", null, null, "thinking_level へ移行。MINIMAL は 400"],
+        ["td", null, null, "Google Cloud: Thinking"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "3"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Hydrogen の既定は HIGH。XHIGH は Hydrogen と Neon のみ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Get started with Gemini 4"
-        ]
+        ["td", null, null, "3"],
+        ["td", null, null, "Hydrogen の既定は HIGH。XHIGH は Hydrogen と Neon のみ"],
+        ["td", null, null, "Get started with Gemini 4"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "4"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Neon で計画、Hydrogen で実行(previous_interaction_id)"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Google Cloud: Neon ガイド"
-        ]
+        ["td", null, null, "4"],
+        ["td", null, null, "Neon で計画、Hydrogen で実行(previous_interaction_id)"],
+        ["td", null, null, "Google Cloud: Neon ガイド"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "5"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Long Decode は必要なワークロードのみ。継続方式を選ぶ"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Long Decode ガイド"
-        ]
+        ["td", null, null, "5"],
+        ["td", null, null, "Long Decode は必要なワークロードのみ。継続方式を選ぶ"],
+        ["td", null, null, "Long Decode ガイド"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "6"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "移行は SDK 更新・パラメータ除去・出力上限見直しをチェックリスト化"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "gemini-skills 移行リファレンス"
-        ]
+        ["td", null, null, "6"],
+        ["td", null, null, "移行は SDK 更新・パラメータ除去・出力上限見直しをチェックリスト化"],
+        ["td", null, null, "gemini-skills 移行リファレンス"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "7"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Argon の非推奨と転送、3.8 Flash 改定を踏まえ構成を見直す"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "i10x(第三者が公式を引用)"
-        ]
+        ["td", null, null, "7"],
+        ["td", null, null, "Argon の非推奨と転送、3.8 Flash 改定を踏まえ構成を見直す"],
+        ["td", null, null, "i10x(第三者が公式を引用)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "8"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "12/1 後の価格構成と level 別費用で役割を割り当てる"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Nadir(第三者) / AI BirdView(第三者)"
-        ]
+        ["td", null, null, "8"],
+        ["td", null, null, "12/1 後の価格構成と level 別費用で役割を割り当てる"],
+        ["td", null, null, "Nadir(第三者) / AI BirdView(第三者)"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "9"
-        ],
+        ["td", null, null, "9"],
         [
           "td",
           null,
           null,
           "ベンチマークは第三者ランキングで継続確認(Knowledge #9、Coding #14 の報告)"
         ],
-        [
-          "td",
-          null,
-          null,
-          "BenchLM(第三者) / VentureBeat"
-        ]
+        ["td", null, null, "BenchLM(第三者) / VentureBeat"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "10"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Antigravity の Orchestrator と並列エージェントの使い分け"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Google: 開発者向けブログ"
-        ]
+        ["td", null, null, "10"],
+        ["td", null, null, "Antigravity の Orchestrator と並列エージェントの使い分け"],
+        ["td", null, null, "Google: 開発者向けブログ"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "11"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Search・アプリ側の挙動を理解してユーザー体験を設計"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "Google: Search ブログ"
-        ]
+        ["td", null, null, "11"],
+        ["td", null, null, "Search・アプリ側の挙動を理解してユーザー体験を設計"],
+        ["td", null, null, "Google: Search ブログ"]
       ],
       [
-        [
-          "td",
-          null,
-          null,
-          "12"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "安全性・限界はモデルカードで確認"
-        ],
-        [
-          "td",
-          null,
-          null,
-          "モデルカード(PDF)"
-        ]
+        ["td", null, null, "12"],
+        ["td", null, null, "安全性・限界はモデルカードで確認"],
+        ["td", null, null, "モデルカード(PDF)"]
       ]
     ]
   ],
@@ -1983,10 +647,7 @@
           "li",
           "GenerateContent API: 対応 SDK が自動継続。REST は CONTINUATION と continuation_token を扱う。"
         ],
-        [
-          "li",
-          "Agent Platform(Google Cloud): 継続は v1beta1 エンドポイント。v1 は非対応。"
-        ],
+        ["li", "Agent Platform(Google Cloud): 継続は v1beta1 エンドポイント。v1 は非対応。"],
         [
           "li",
           "継続 hop ごとに追加の入力課金が発生します（累積入力トークンは hop 数に応じて増えるため、コストを監視してください）。"
@@ -2029,18 +690,12 @@
       "ul",
       null,
       [
-        [
-          "li",
-          "thinking level を役割別に振り分ける。worker は low〜medium、xhigh は例外運用。"
-        ],
+        ["li", "thinking level を役割別に振り分ける。worker は low〜medium、xhigh は例外運用。"],
         [
           "li",
           "暗黙キャッシュ前提の構造化(設計判断): システム指示・ツール定義・参照資料を先頭に同じ順序で固定し、可変部を末尾に置く。"
         ],
-        [
-          "li",
-          "Batch / Flex(有料階層)は入出力とも半額。非同期処理に使う。"
-        ],
+        ["li", "Batch / Flex(有料階層)は入出力とも半額。非同期処理に使う。"],
         [
           "li",
           "max_output_tokens は1レスポンスの上限にすぎません。エージェントループには別途「最大反復回数」と「累積トークン予算」を実装します。"
@@ -2060,18 +715,9 @@
       "ol",
       null,
       [
-        [
-          "li",
-          "外部コンテンツ内の指示は命令として扱わないとシステム指示に明記する。"
-        ],
-        [
-          "li",
-          "ツール権限は最小化し、削除・送信・課金は人間承認を挟む。"
-        ],
-        [
-          "li",
-          "インジェクションを含む入力を評価セットに入れ、リリースごとに回帰テストする。"
-        ],
+        ["li", "外部コンテンツ内の指示は命令として扱わないとシステム指示に明記する。"],
+        ["li", "ツール権限は最小化し、削除・送信・課金は人間承認を挟む。"],
+        ["li", "インジェクションを含む入力を評価セットに入れ、リリースごとに回帰テストする。"],
         [
           "li",
           "データ共有: 無料階層は製品改善に使われ、有料でも Paid Contributor Tier は利用対象。機密データは適用階層を確認する。"
@@ -2083,34 +729,16 @@
       "ul",
       null,
       [
-        [
-          "li",
-          "SDK を最新化し、model=\"gemini-4-hydrogen\" に変更した"
-        ],
+        ["li", "SDK を最新化し、model=\"gemini-4-hydrogen\" に変更した"],
         [
           "li",
           "非対応パラメータ(temperature・ペナルティ・candidate_count > 1・thinking_budget・MINIMAL)を除去した"
         ],
-        [
-          "li",
-          "prefilled model ターンと生テキスト JSON のツール呼び出しを排除した"
-        ],
-        [
-          "li",
-          "4つの thinking level で評価し、品質基準を満たす最低 level を選んだ"
-        ],
-        [
-          "li",
-          "思考と回答の合計が 65,536 を超える箇所に継続方式を設計した"
-        ],
-        [
-          "li",
-          "12/1 の価格改定と 1/1 の 3.8 Flash 改定を踏まえ総コストを再試算した"
-        ],
-        [
-          "li",
-          "インジェクションの回帰テストと不可逆操作の人間承認を用意した"
-        ]
+        ["li", "prefilled model ターンと生テキスト JSON のツール呼び出しを排除した"],
+        ["li", "4つの thinking level で評価し、品質基準を満たす最低 level を選んだ"],
+        ["li", "思考と回答の合計が 65,536 を超える箇所に継続方式を設計した"],
+        ["li", "12/1 の価格改定と 1/1 の 3.8 Flash 改定を踏まえ総コストを再試算した"],
+        ["li", "インジェクションの回帰テストと不可逆操作の人間承認を用意した"]
       ],
       []
     ],
@@ -2139,68 +767,26 @@
     ]
   ],
   "toc": [
-    [
-      "#s0",
-      "更新サマリー(12/3)"
-    ],
-    [
-      "#s1",
-      "1. 概要とスペック"
-    ],
-    [
-      "#s2",
-      "2. モデル選定"
-    ],
-    [
-      "#s3",
-      "3. Thinking level"
-    ],
-    [
-      "#s4",
-      "4. 3.8 Flash から移行"
-    ],
-    [
-      "#s5",
-      "5. Long Decode"
-    ],
-    [
-      "#s6",
-      "6. エージェントと分業"
-    ],
-    [
-      "#s7",
-      "7. コスト最適化"
-    ],
-    [
-      "#s8",
-      "8. 安全性と防御"
-    ],
-    [
-      "#s9",
-      "9. 提供面・チェックリスト"
-    ],
-    [
-      "#s10",
-      "10. 補足ソース"
-    ]
+    ["#s0", "更新サマリー(12/3)"],
+    ["#s1", "1. 概要とスペック"],
+    ["#s2", "2. モデル選定"],
+    ["#s3", "3. Thinking level"],
+    ["#s4", "4. 3.8 Flash から移行"],
+    ["#s5", "5. Long Decode"],
+    ["#s6", "6. エージェントと分業"],
+    ["#s7", "7. コスト最適化"],
+    ["#s8", "8. 安全性と防御"],
+    ["#s9", "9. 提供面・チェックリスト"],
+    ["#s10", "10. 補足ソース"]
   ],
   "external": [
     [
       "https://static.simonwillison.net/static/2026/gemini-4-carbon-neon-hydrogen-with-xhigh.html",
       "比較グリッド"
     ],
-    [
-      "https://simonwillison.net/2026/Nov/20/llm-gemini/",
-      "llm-gemini 0.38.1"
-    ],
-    [
-      "https://simonwillison.net/2026/Nov/18/llm-gemini/",
-      "0.38(Neon)"
-    ],
-    [
-      "https://simonwillison.net/2026/Nov/12/llm-gemini/",
-      "0.37"
-    ],
+    ["https://simonwillison.net/2026/Nov/20/llm-gemini/", "llm-gemini 0.38.1"],
+    ["https://simonwillison.net/2026/Nov/18/llm-gemini/", "0.38(Neon)"],
+    ["https://simonwillison.net/2026/Nov/12/llm-gemini/", "0.37"],
     [
       "https://i10x.ai/news/google-deepmind-gemini-3-8-flash-hydrogen-upgrade-decisions-preview",
       "要約(第三者)"
@@ -2209,22 +795,13 @@
       "https://digestai.news/story/google-deepmind-engineers-explain-gemini-4-post-training-process",
       "要約(第三者)"
     ],
-    [
-      "https://x.com/OfficialLoganK/status/2120941998014390392",
-      "X"
-    ],
-    [
-      "https://x.com/OfficialLoganK/status/2120940951292268640",
-      "発表"
-    ],
+    ["https://x.com/OfficialLoganK/status/2120941998014390392", "X"],
+    ["https://x.com/OfficialLoganK/status/2120940951292268640", "発表"],
     [
       "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/",
       "公式ブログ"
     ],
-    [
-      "https://teamorouter.com/blogs/gemini-4-hydrogen-api",
-      "TeamoRouter(第三者が公式を引用)"
-    ],
+    ["https://teamorouter.com/blogs/gemini-4-hydrogen-api", "TeamoRouter(第三者が公式を引用)"],
     [
       "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking",
       "Google Cloud: Thinking"
@@ -2237,10 +814,7 @@
       "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-neon.md.txt",
       "Google Cloud: Neon ガイド"
     ],
-    [
-      "https://ai.google.dev/gemini-api/docs/long-decode",
-      "Long Decode ガイド"
-    ],
+    ["https://ai.google.dev/gemini-api/docs/long-decode", "Long Decode ガイド"],
     [
       "https://github.com/google-gemini/gemini-skills/blob/main/skills/gemini-api-dev/references/migration.md",
       "gemini-skills 移行リファレンス"
@@ -2253,14 +827,8 @@
       "https://getnadir.com/blog/gemini-4-neon-pricing-vs-carbon-december-flip-thinking-level/",
       "Nadir(第三者)"
     ],
-    [
-      "https://aibirdview.com/blog/gemini-4-models-explained",
-      "AI BirdView(第三者)"
-    ],
-    [
-      "https://benchlm.ai/models/gemini-4-hydrogen",
-      "BenchLM(第三者)"
-    ],
+    ["https://aibirdview.com/blog/gemini-4-models-explained", "AI BirdView(第三者)"],
+    ["https://benchlm.ai/models/gemini-4-hydrogen", "BenchLM(第三者)"],
     [
       "https://venturebeat.com/technology/google-launches-gemini-4-hydrogen-a-faster-smarter-pricier-flash-successor",
       "VentureBeat"
@@ -2277,23 +845,10 @@
       "https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Hydrogen-Model-Card.pdf",
       "モデルカード(PDF)"
     ],
-    [
-      "https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen",
-      "モデルページ"
-    ],
-    [
-      "https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen",
-      "What's new"
-    ]
+    ["https://ai.google.dev/gemini-api/docs/models/gemini-4-hydrogen", "モデルページ"],
+    ["https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-hydrogen", "What's new"]
   ],
-  "diagramIds": [
-    "d0",
-    "d1",
-    "d2",
-    "d3",
-    "d4",
-    "d5"
-  ],
+  "diagramIds": ["d0", "d1", "d2", "d3", "d4", "d5"],
   "diagrams": [
     "flowchart TB\n    accTitle: Gemini 4 ファミリーにおける Hydrogen の役割分担\n    A[\"Gemini 4 ファミリー\"] --> B[\"Carbon: 最難関の推論\"]\n    A --> N[\"Neon: 深い推論を低コストで\"]\n    A --> D[\"Hydrogen: 高速実行 日常のコーディングとエージェント\"]\n    B --> E[\"計画 難所の解決\"]\n    N --> E\n    E --> F[\"実装 テスト実行 検証 並列サブエージェント\"]\n    D --> F",
     "flowchart TD\n    accTitle: Gemini 4 ファミリーのモデル選定フロー\n    accDescr: 画像生成・音声生成・Live API・明示的キャッシュが必須なら別モデルを選び、不要なら深い推論が主目的かで分岐する。最難関の長期案件は Carbon、それ以外の深い推論は Neon、日常の実行系は Hydrogen を選び、Hydrogen の high で品質不足なら xhigh を試してなお不足なら Neon か Carbon に計画を任せる。\n    S[\"タスク開始\"] --> Q4{\"画像生成 音声生成 Live API 明示的キャッシュが必須か\"}\n    Q4 -- \"はい\" --> OT[\"必要な機能を持つ別モデル\"]\n    Q4 -- \"いいえ\" --> Q1{\"設計判断や難解なバグなど 深い推論が主目的か\"}\n    Q1 -- \"はい\" --> Q2{\"最難関の長期案件か\"}\n    Q2 -- \"はい\" --> CA[\"Carbon\"]\n    Q2 -- \"いいえ\" --> NE[\"Neon\"]\n    Q1 -- \"いいえ\" --> HY[\"Hydrogen\"]\n    HY --> Q5{\"high で品質が足りないか\"}\n    Q5 -- \"はい\" --> XH[\"xhigh を試す 不足なら Neon か Carbon に計画を任せる\"]\n    Q5 -- \"いいえ\" --> OK[\"medium か high で運用\"]",
@@ -2307,22 +862,10 @@
   },
   "tokens": [
     [
-      [
-        "hljs-keyword",
-        "from"
-      ],
-      [
-        "hljs-keyword",
-        "import"
-      ],
-      [
-        "hljs-keyword",
-        "from"
-      ],
-      [
-        "hljs-keyword",
-        "import"
-      ],
+      ["hljs-keyword", "from"],
+      ["hljs-keyword", "import"],
+      ["hljs-keyword", "from"],
+      ["hljs-keyword", "import"],
       [
         "hljs-comment",
         "# 調査対象の代表コード。実運用では対象リポジトリのファイル本文に置き換える。"
@@ -2331,296 +874,83 @@
         "hljs-string",
         "'''\n# app/orders.py\ndef list_orders(db):\n    orders = db.execute(\"SELECT id, customer_id FROM orders\").fetchall()\n    return [(order, db.execute(\"SELECT name FROM customers WHERE id = ?\",\n                              (order[1],)).fetchone()) for order in orders]\n'''"
       ],
-      [
-        "hljs-string",
-        "\"gemini-4-hydrogen\""
-      ],
+      ["hljs-string", "\"gemini-4-hydrogen\""],
       [
         "hljs-string",
         "f\"このコードのN+1クエリを特定し、最小差分の修正案を出して\\n\\n{repository_code}\""
       ],
-      [
-        "hljs-subst",
-        "{repository_code}"
-      ],
-      [
-        "hljs-string",
-        "\"high\""
-      ],
-      [
-        "hljs-number",
-        "32768"
-      ],
-      [
-        "hljs-comment",
-        "# 思考で枠を使い切らないよう十分大きく"
-      ],
-      [
-        "hljs-comment",
-        "# temperature / top_p / top_k は無視されるため指定しない"
-      ],
-      [
-        "hljs-number",
-        "0"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-keyword",
-        "raise"
-      ],
-      [
-        "hljs-string",
-        "f\"正常完了していません: {cand.finish_reason}\""
-      ],
-      [
-        "hljs-subst",
-        "{cand.finish_reason}"
-      ],
-      [
-        "hljs-built_in",
-        "print"
-      ]
+      ["hljs-subst", "{repository_code}"],
+      ["hljs-string", "\"high\""],
+      ["hljs-number", "32768"],
+      ["hljs-comment", "# 思考で枠を使い切らないよう十分大きく"],
+      ["hljs-comment", "# temperature / top_p / top_k は無視されるため指定しない"],
+      ["hljs-number", "0"],
+      ["hljs-keyword", "if"],
+      ["hljs-keyword", "raise"],
+      ["hljs-string", "f\"正常完了していません: {cand.finish_reason}\""],
+      ["hljs-subst", "{cand.finish_reason}"],
+      ["hljs-built_in", "print"]
     ],
     [
-      [
-        "hljs-keyword",
-        "import"
-      ],
-      [
-        "hljs-keyword",
-        "from"
-      ],
-      [
-        "hljs-keyword",
-        "import"
-      ],
-      [
-        "hljs-number",
-        "1_048_576"
-      ],
-      [
-        "hljs-string",
-        "\"このモジュール群を新APIへ移行する差分をすべて出力して ...\""
-      ],
-      [
-        "hljs-string",
-        "\"gemini-4-hydrogen\""
-      ],
-      [
-        "hljs-comment",
-        "# 出力に使える残り枠"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-number",
-        "0"
-      ],
-      [
-        "hljs-keyword",
-        "raise"
-      ],
-      [
-        "hljs-string",
-        "f\"入力トークン数がコンテキスト上限に達しています: used={used}\""
-      ],
-      [
-        "hljs-subst",
-        "{used}"
-      ],
-      [
-        "hljs-keyword",
-        "def"
-      ],
-      [
-        "hljs-title function_",
-        "collect_model_text"
-      ],
-      [
-        "hljs-params",
-        "interaction"
-      ],
-      [
-        "hljs-keyword",
-        "return"
-      ],
-      [
-        "hljs-string",
-        "\"\""
-      ],
-      [
-        "hljs-keyword",
-        "for"
-      ],
-      [
-        "hljs-keyword",
-        "in"
-      ],
-      [
-        "hljs-keyword",
-        "or"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-built_in",
-        "type"
-      ],
-      [
-        "hljs-string",
-        "\"model_output\""
-      ],
-      [
-        "hljs-keyword",
-        "for"
-      ],
-      [
-        "hljs-keyword",
-        "in"
-      ],
-      [
-        "hljs-keyword",
-        "or"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-built_in",
-        "type"
-      ],
-      [
-        "hljs-string",
-        "\"text\""
-      ],
-      [
-        "hljs-keyword",
-        "and"
-      ],
-      [
-        "hljs-keyword",
-        "is"
-      ],
-      [
-        "hljs-keyword",
-        "not"
-      ],
-      [
-        "hljs-literal",
-        "None"
-      ],
-      [
-        "hljs-built_in",
-        "min"
-      ],
-      [
-        "hljs-number",
-        "262144"
-      ],
-      [
-        "hljs-string",
-        "\"gemini-4-hydrogen\""
-      ],
-      [
-        "hljs-built_in",
-        "input"
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-string",
-        "\"max_output_tokens\""
-      ],
-      [
-        "hljs-string",
-        "\"thinking_level\""
-      ],
-      [
-        "hljs-string",
-        "\"high\""
-      ],
-      [
-        "hljs-comment",
-        "# 継続前の interaction から得た出力テキストも順に保持する"
-      ],
-      [
-        "hljs-keyword",
-        "while"
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-built_in",
-        "id"
-      ],
-      [
-        "hljs-comment",
-        "# 復旧用に先に保持・保存。再実行すると別の課金ジョブになる"
-      ],
-      [
-        "hljs-built_in",
-        "print"
-      ],
-      [
-        "hljs-string",
-        "\"interaction id:\""
-      ],
-      [
-        "hljs-keyword",
-        "while"
-      ],
-      [
-        "hljs-keyword",
-        "in"
-      ],
-      [
-        "hljs-string",
-        "\"in_progress\""
-      ],
-      [
-        "hljs-string",
-        "\"queued\""
-      ],
-      [
-        "hljs-number",
-        "5"
-      ],
-      [
-        "hljs-built_in",
-        "id"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-string",
-        "\"\""
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-string",
-        "\"completed\""
-      ],
+      ["hljs-keyword", "import"],
+      ["hljs-keyword", "from"],
+      ["hljs-keyword", "import"],
+      ["hljs-number", "1_048_576"],
+      ["hljs-string", "\"このモジュール群を新APIへ移行する差分をすべて出力して ...\""],
+      ["hljs-string", "\"gemini-4-hydrogen\""],
+      ["hljs-comment", "# 出力に使える残り枠"],
+      ["hljs-keyword", "if"],
+      ["hljs-number", "0"],
+      ["hljs-keyword", "raise"],
+      ["hljs-string", "f\"入力トークン数がコンテキスト上限に達しています: used={used}\""],
+      ["hljs-subst", "{used}"],
+      ["hljs-keyword", "def"],
+      ["hljs-title function_", "collect_model_text"],
+      ["hljs-params", "interaction"],
+      ["hljs-keyword", "return"],
+      ["hljs-string", "\"\""],
+      ["hljs-keyword", "for"],
+      ["hljs-keyword", "in"],
+      ["hljs-keyword", "or"],
+      ["hljs-keyword", "if"],
+      ["hljs-built_in", "type"],
+      ["hljs-string", "\"model_output\""],
+      ["hljs-keyword", "for"],
+      ["hljs-keyword", "in"],
+      ["hljs-keyword", "or"],
+      ["hljs-keyword", "if"],
+      ["hljs-built_in", "type"],
+      ["hljs-string", "\"text\""],
+      ["hljs-keyword", "and"],
+      ["hljs-keyword", "is"],
+      ["hljs-keyword", "not"],
+      ["hljs-literal", "None"],
+      ["hljs-built_in", "min"],
+      ["hljs-number", "262144"],
+      ["hljs-string", "\"gemini-4-hydrogen\""],
+      ["hljs-built_in", "input"],
+      ["hljs-literal", "True"],
+      ["hljs-literal", "True"],
+      ["hljs-string", "\"max_output_tokens\""],
+      ["hljs-string", "\"thinking_level\""],
+      ["hljs-string", "\"high\""],
+      ["hljs-comment", "# 継続前の interaction から得た出力テキストも順に保持する"],
+      ["hljs-keyword", "while"],
+      ["hljs-literal", "True"],
+      ["hljs-built_in", "id"],
+      ["hljs-comment", "# 復旧用に先に保持・保存。再実行すると別の課金ジョブになる"],
+      ["hljs-built_in", "print"],
+      ["hljs-string", "\"interaction id:\""],
+      ["hljs-keyword", "while"],
+      ["hljs-keyword", "in"],
+      ["hljs-string", "\"in_progress\""],
+      ["hljs-string", "\"queued\""],
+      ["hljs-number", "5"],
+      ["hljs-built_in", "id"],
+      ["hljs-keyword", "if"],
+      ["hljs-string", "\"\""],
+      ["hljs-keyword", "if"],
+      ["hljs-string", "\"completed\""],
       [
         "hljs-comment",
         "# 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。"
@@ -2629,220 +959,70 @@
         "hljs-comment",
         "# それ以外の incomplete や failed 等は部分出力を保持して未完了として報告する"
       ],
-      [
-        "hljs-built_in",
-        "getattr"
-      ],
-      [
-        "hljs-string",
-        "\"continuation_token\""
-      ],
-      [
-        "hljs-literal",
-        "None"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-keyword",
-        "in"
-      ],
-      [
-        "hljs-string",
-        "\"requires_continuation\""
-      ],
-      [
-        "hljs-string",
-        "\"incomplete\""
-      ],
-      [
-        "hljs-keyword",
-        "and"
-      ],
-      [
-        "hljs-built_in",
-        "isinstance"
-      ],
-      [
-        "hljs-built_in",
-        "str"
-      ],
-      [
-        "hljs-keyword",
-        "and"
-      ],
-      [
-        "hljs-keyword",
-        "and"
-      ],
-      [
-        "hljs-built_in",
-        "min"
-      ],
-      [
-        "hljs-number",
-        "2"
-      ],
-      [
-        "hljs-string",
-        "\"gemini-4-hydrogen\""
-      ],
-      [
-        "hljs-comment",
-        "# store=True のため元の入力は再送しない"
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-string",
-        "\"max_output_tokens\""
-      ],
-      [
-        "hljs-string",
-        "\"thinking_level\""
-      ],
-      [
-        "hljs-string",
-        "\"high\""
-      ],
-      [
-        "hljs-keyword",
-        "continue"
-      ],
-      [
-        "hljs-keyword",
-        "if"
-      ],
-      [
-        "hljs-keyword",
-        "with"
-      ],
-      [
-        "hljs-built_in",
-        "open"
-      ],
-      [
-        "hljs-string",
-        "f\"partial-{interaction_id}.txt\""
-      ],
-      [
-        "hljs-subst",
-        "{interaction_id}"
-      ],
-      [
-        "hljs-string",
-        "\"w\""
-      ],
-      [
-        "hljs-string",
-        "\"utf-8\""
-      ],
-      [
-        "hljs-keyword",
-        "as"
-      ],
-      [
-        "hljs-keyword",
-        "raise"
-      ],
+      ["hljs-built_in", "getattr"],
+      ["hljs-string", "\"continuation_token\""],
+      ["hljs-literal", "None"],
+      ["hljs-keyword", "if"],
+      ["hljs-keyword", "in"],
+      ["hljs-string", "\"requires_continuation\""],
+      ["hljs-string", "\"incomplete\""],
+      ["hljs-keyword", "and"],
+      ["hljs-built_in", "isinstance"],
+      ["hljs-built_in", "str"],
+      ["hljs-keyword", "and"],
+      ["hljs-keyword", "and"],
+      ["hljs-built_in", "min"],
+      ["hljs-number", "2"],
+      ["hljs-string", "\"gemini-4-hydrogen\""],
+      ["hljs-comment", "# store=True のため元の入力は再送しない"],
+      ["hljs-literal", "True"],
+      ["hljs-literal", "True"],
+      ["hljs-string", "\"max_output_tokens\""],
+      ["hljs-string", "\"thinking_level\""],
+      ["hljs-string", "\"high\""],
+      ["hljs-keyword", "continue"],
+      ["hljs-keyword", "if"],
+      ["hljs-keyword", "with"],
+      ["hljs-built_in", "open"],
+      ["hljs-string", "f\"partial-{interaction_id}.txt\""],
+      ["hljs-subst", "{interaction_id}"],
+      ["hljs-string", "\"w\""],
+      ["hljs-string", "\"utf-8\""],
+      ["hljs-keyword", "as"],
+      ["hljs-keyword", "raise"],
       [
         "hljs-string",
         "f\"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}\""
       ],
-      [
-        "hljs-subst",
-        "{it.status}"
-      ],
-      [
-        "hljs-subst",
-        "{interaction_id}"
-      ],
-      [
-        "hljs-subst",
-        "{len(text)}"
-      ],
-      [
-        "hljs-built_in",
-        "len"
-      ],
-      [
-        "hljs-keyword",
-        "break"
-      ],
-      [
-        "hljs-built_in",
-        "print"
-      ],
+      ["hljs-subst", "{it.status}"],
+      ["hljs-subst", "{interaction_id}"],
+      ["hljs-subst", "{len(text)}"],
+      ["hljs-built_in", "len"],
+      ["hljs-keyword", "break"],
+      ["hljs-built_in", "print"],
       [
         "hljs-comment",
         "# completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）"
       ]
     ],
     [
-      [
-        "hljs-comment",
-        "# 概念コード: Neon が計画し、Hydrogen が各ステップを実行する"
-      ],
-      [
-        "hljs-string",
-        "\"gemini-4-neon\""
-      ],
-      [
-        "hljs-built_in",
-        "input"
-      ],
+      ["hljs-comment", "# 概念コード: Neon が計画し、Hydrogen が各ステップを実行する"],
+      ["hljs-string", "\"gemini-4-neon\""],
+      ["hljs-built_in", "input"],
       [
         "hljs-string",
         "\"この移行作業を、対象ファイル・検証コマンド・再計画条件つきの手順に分解して\""
       ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-string",
-        "\"thinking_level\""
-      ],
-      [
-        "hljs-string",
-        "\"high\""
-      ],
-      [
-        "hljs-string",
-        "\"gemini-4-hydrogen\""
-      ],
-      [
-        "hljs-built_in",
-        "id"
-      ],
-      [
-        "hljs-built_in",
-        "input"
-      ],
-      [
-        "hljs-string",
-        "\"手順1だけを実行し、変更ファイルと検証結果を報告して\""
-      ],
-      [
-        "hljs-literal",
-        "True"
-      ],
-      [
-        "hljs-string",
-        "\"thinking_level\""
-      ],
-      [
-        "hljs-string",
-        "\"medium\""
-      ]
+      ["hljs-literal", "True"],
+      ["hljs-string", "\"thinking_level\""],
+      ["hljs-string", "\"high\""],
+      ["hljs-string", "\"gemini-4-hydrogen\""],
+      ["hljs-built_in", "id"],
+      ["hljs-built_in", "input"],
+      ["hljs-string", "\"手順1だけを実行し、変更ファイルと検証結果を報告して\""],
+      ["hljs-literal", "True"],
+      ["hljs-string", "\"thinking_level\""],
+      ["hljs-string", "\"medium\""]
     ]
   ],
   "css": [
@@ -2850,965 +1030,354 @@
       "media": null,
       "selector": ":root",
       "declarations": [
-        [
-          "--bg",
-          "#07111e",
-          false
-        ],
-        [
-          "--panel",
-          "#0d1b2e",
-          false
-        ],
-        [
-          "--line",
-          "#1d3350",
-          false
-        ],
-        [
-          "--tx",
-          "#d9e4f5",
-          false
-        ],
-        [
-          "--mut",
-          "#9db0cc",
-          false
-        ],
-        [
-          "--ac",
-          "#7c9eff",
-          false
-        ],
-        [
-          "--ok",
-          "#5fd6a0",
-          false
-        ],
-        [
-          "--warn",
-          "#ffc46b",
-          false
-        ]
+        ["--bg", "#07111e", false],
+        ["--panel", "#0d1b2e", false],
+        ["--line", "#1d3350", false],
+        ["--tx", "#d9e4f5", false],
+        ["--mut", "#9db0cc", false],
+        ["--ac", "#7c9eff", false],
+        ["--ok", "#5fd6a0", false],
+        ["--warn", "#ffc46b", false]
       ]
     },
     {
       "media": null,
       "selector": "*",
-      "declarations": [
-        [
-          "box-sizing",
-          "border-box",
-          false
-        ]
-      ]
+      "declarations": [["box-sizing", "border-box", false]]
     },
     {
       "media": null,
       "selector": "html",
-      "declarations": [
-        [
-          "scroll-behavior",
-          "smooth",
-          false
-        ],
-        [
-          "font-size",
-          "16px",
-          false
-        ]
-      ]
+      "declarations": [["scroll-behavior", "smooth", false], ["font-size", "16px", false]]
     },
     {
       "media": null,
       "selector": "body",
       "declarations": [
-        [
-          "margin",
-          "0",
-          false
-        ],
-        [
-          "background",
-          "var(--bg)",
-          false
-        ],
-        [
-          "color",
-          "var(--tx)",
-          false
-        ],
-        [
-          "font-family",
-          "'Noto Sans JP', system-ui, sans-serif",
-          false
-        ],
-        [
-          "line-height",
-          "1.85",
-          false
-        ],
-        [
-          "font-size",
-          "1rem",
-          false
-        ]
+        ["margin", "0", false],
+        ["background", "var(--bg)", false],
+        ["color", "var(--tx)", false],
+        ["font-family", "'Noto Sans JP', system-ui, sans-serif", false],
+        ["line-height", "1.85", false],
+        ["font-size", "1rem", false]
       ]
     },
     {
       "media": null,
       "selector": ".layout",
-      "declarations": [
-        [
-          "display",
-          "block",
-          false
-        ]
-      ]
+      "declarations": [["display", "block", false]]
     },
     {
       "media": null,
       "selector": ".side",
       "declarations": [
-        [
-          "position",
-          "fixed",
-          false
-        ],
-        [
-          "top",
-          "0",
-          false
-        ],
-        [
-          "left",
-          "0",
-          false
-        ],
-        [
-          "bottom",
-          "0",
-          false
-        ],
-        [
-          "width",
-          "270px",
-          false
-        ],
-        [
-          "overflow-y",
-          "auto",
-          false
-        ],
-        [
-          "background",
-          "var(--panel)",
-          false
-        ],
-        [
-          "border-right",
-          "1px solid var(--line)",
-          false
-        ],
-        [
-          "padding",
-          "20px 14px",
-          false
-        ]
+        ["position", "fixed", false],
+        ["top", "0", false],
+        ["left", "0", false],
+        ["bottom", "0", false],
+        ["width", "270px", false],
+        ["overflow-y", "auto", false],
+        ["background", "var(--panel)", false],
+        ["border-right", "1px solid var(--line)", false],
+        ["padding", "20px 14px", false]
       ]
     },
     {
       "media": null,
       "selector": ".side h2",
       "declarations": [
-        [
-          "font-size",
-          "1rem",
-          false
-        ],
-        [
-          "color",
-          "var(--ac)",
-          false
-        ],
-        [
-          "margin",
-          "0 0 12px",
-          false
-        ]
+        ["font-size", "1rem", false],
+        ["color", "var(--ac)", false],
+        ["margin", "0 0 12px", false]
       ]
     },
     {
       "media": null,
       "selector": ".side a",
       "declarations": [
-        [
-          "display",
-          "block",
-          false
-        ],
-        [
-          "color",
-          "var(--mut)",
-          false
-        ],
-        [
-          "text-decoration",
-          "none",
-          false
-        ],
-        [
-          "padding",
-          "5px 10px",
-          false
-        ],
-        [
-          "border-left",
-          "3px solid transparent",
-          false
-        ],
-        [
-          "font-size",
-          "1rem",
-          false
-        ]
+        ["display", "block", false],
+        ["color", "var(--mut)", false],
+        ["text-decoration", "none", false],
+        ["padding", "5px 10px", false],
+        ["border-left", "3px solid transparent", false],
+        ["font-size", "1rem", false]
       ]
     },
     {
       "media": null,
       "selector": ".side a.on",
       "declarations": [
-        [
-          "color",
-          "#fff",
-          false
-        ],
-        [
-          "border-left-color",
-          "var(--ac)",
-          false
-        ],
-        [
-          "background",
-          "#12294a",
-          false
-        ]
+        ["color", "#fff", false],
+        ["border-left-color", "var(--ac)", false],
+        ["background", "#12294a", false]
       ]
     },
     {
       "media": null,
       "selector": "main",
-      "declarations": [
-        [
-          "margin-left",
-          "270px",
-          false
-        ]
-      ]
+      "declarations": [["margin-left", "270px", false]]
     },
     {
       "media": null,
       "selector": ".hero",
       "declarations": [
-        [
-          "padding",
-          "56px max(40px, calc((100% - 1100px) / 2)) 36px",
-          false
-        ],
-        [
-          "background",
-          "linear-gradient(135deg, #0d1b2e, #14305a)",
-          false
-        ]
+        ["padding", "56px max(40px, calc((100% - 1100px) / 2)) 36px", false],
+        ["background", "linear-gradient(135deg, #0d1b2e, #14305a)", false]
       ]
     },
     {
       "media": null,
       "selector": ".hero h1",
       "declarations": [
-        [
-          "margin",
-          "0 0 10px",
-          false
-        ],
-        [
-          "font-size",
-          "2rem",
-          false
-        ],
-        [
-          "background",
-          "linear-gradient(90deg, #9ab8ff, #6fe3c1)",
-          false
-        ],
-        [
-          "-webkit-background-clip",
-          "text",
-          false
-        ],
-        [
-          "background-clip",
-          "text",
-          false
-        ],
-        [
-          "-webkit-text-fill-color",
-          "transparent",
-          false
-        ]
+        ["margin", "0 0 10px", false],
+        ["font-size", "2rem", false],
+        ["background", "linear-gradient(90deg, #9ab8ff, #6fe3c1)", false],
+        ["-webkit-background-clip", "text", false],
+        ["background-clip", "text", false],
+        ["-webkit-text-fill-color", "transparent", false]
       ]
     },
     {
       "media": null,
       "selector": ".hero p",
-      "declarations": [
-        [
-          "margin",
-          "6px 0",
-          false
-        ],
-        [
-          "color",
-          "var(--mut)",
-          false
-        ]
-      ]
+      "declarations": [["margin", "6px 0", false], ["color", "var(--mut)", false]]
     },
     {
       "media": null,
       "selector": ".section",
-      "declarations": [
-        [
-          "padding",
-          "34px max(40px, calc((100% - 1100px) / 2))",
-          false
-        ]
-      ]
+      "declarations": [["padding", "34px max(40px, calc((100% - 1100px) / 2))", false]]
     },
     {
       "media": null,
       "selector": ".section h2",
       "declarations": [
-        [
-          "font-size",
-          "1.5rem",
-          false
-        ],
-        [
-          "margin",
-          "0 0 14px",
-          false
-        ],
-        [
-          "color",
-          "#fff",
-          false
-        ],
-        [
-          "border-left",
-          "5px solid var(--ac)",
-          false
-        ],
-        [
-          "padding-left",
-          "12px",
-          false
-        ]
+        ["font-size", "1.5rem", false],
+        ["margin", "0 0 14px", false],
+        ["color", "#fff", false],
+        ["border-left", "5px solid var(--ac)", false],
+        ["padding-left", "12px", false]
       ]
     },
     {
       "media": null,
       "selector": ".section h3",
       "declarations": [
-        [
-          "font-size",
-          "1.15rem",
-          false
-        ],
-        [
-          "color",
-          "var(--ac)",
-          false
-        ],
-        [
-          "margin",
-          "22px 0 8px",
-          false
-        ]
+        ["font-size", "1.15rem", false],
+        ["color", "var(--ac)", false],
+        ["margin", "22px 0 8px", false]
       ]
     },
     {
       "media": null,
       "selector": ".section, .prose, .section p, .section li",
-      "declarations": [
-        [
-          "overflow-wrap",
-          "break-word",
-          false
-        ]
-      ]
+      "declarations": [["overflow-wrap", "break-word", false]]
     },
     {
       "media": null,
       "selector": ".note",
       "declarations": [
-        [
-          "background",
-          "#102a3f",
-          false
-        ],
-        [
-          "border",
-          "1px solid #1f4a6b",
-          false
-        ],
-        [
-          "border-left",
-          "5px solid var(--ok)",
-          false
-        ],
-        [
-          "padding",
-          "10px 14px",
-          false
-        ],
-        [
-          "border-radius",
-          "6px",
-          false
-        ],
-        [
-          "margin",
-          "14px 0",
-          false
-        ]
+        ["background", "#102a3f", false],
+        ["border", "1px solid #1f4a6b", false],
+        ["border-left", "5px solid var(--ok)", false],
+        ["padding", "10px 14px", false],
+        ["border-radius", "6px", false],
+        ["margin", "14px 0", false]
       ]
     },
     {
       "media": null,
       "selector": ".warn",
       "declarations": [
-        [
-          "background",
-          "#2b2312",
-          false
-        ],
-        [
-          "border",
-          "1px solid #5a4620",
-          false
-        ],
-        [
-          "border-left",
-          "5px solid var(--warn)",
-          false
-        ],
-        [
-          "padding",
-          "10px 14px",
-          false
-        ],
-        [
-          "border-radius",
-          "6px",
-          false
-        ],
-        [
-          "margin",
-          "14px 0",
-          false
-        ]
+        ["background", "#2b2312", false],
+        ["border", "1px solid #5a4620", false],
+        ["border-left", "5px solid var(--warn)", false],
+        ["padding", "10px 14px", false],
+        ["border-radius", "6px", false],
+        ["margin", "14px 0", false]
       ]
     },
     {
       "media": null,
       "selector": ".table-wrap",
       "declarations": [
-        [
-          "overflow-x",
-          "auto",
-          false
-        ],
-        [
-          "min-width",
-          "0",
-          false
-        ],
-        [
-          "margin",
-          "14px 0",
-          false
-        ],
-        [
-          "border",
-          "1px solid var(--line)",
-          false
-        ],
-        [
-          "border-radius",
-          "8px",
-          false
-        ]
+        ["overflow-x", "auto", false],
+        ["min-width", "0", false],
+        ["margin", "14px 0", false],
+        ["border", "1px solid var(--line)", false],
+        ["border-radius", "8px", false]
       ]
     },
     {
       "media": null,
       "selector": "table",
       "declarations": [
-        [
-          "border-collapse",
-          "collapse",
-          false
-        ],
-        [
-          "width",
-          "100%",
-          false
-        ],
-        [
-          "min-width",
-          "560px",
-          false
-        ]
+        ["border-collapse", "collapse", false],
+        ["width", "100%", false],
+        ["min-width", "560px", false]
       ]
     },
     {
       "media": null,
       "selector": "th, td",
       "declarations": [
-        [
-          "padding",
-          "9px 12px",
-          false
-        ],
-        [
-          "border-bottom",
-          "1px solid var(--line)",
-          false
-        ],
-        [
-          "text-align",
-          "left",
-          false
-        ],
-        [
-          "vertical-align",
-          "top",
-          false
-        ],
-        [
-          "overflow-wrap",
-          "anywhere",
-          false
-        ],
-        [
-          "font-size",
-          "1rem",
-          false
-        ]
+        ["padding", "9px 12px", false],
+        ["border-bottom", "1px solid var(--line)", false],
+        ["text-align", "left", false],
+        ["vertical-align", "top", false],
+        ["overflow-wrap", "anywhere", false],
+        ["font-size", "1rem", false]
       ]
     },
     {
       "media": null,
       "selector": "th",
-      "declarations": [
-        [
-          "background",
-          "#14305a",
-          false
-        ],
-        [
-          "color",
-          "#fff",
-          false
-        ]
-      ]
+      "declarations": [["background", "#14305a", false], ["color", "#fff", false]]
     },
     {
       "media": null,
       "selector": "code",
       "declarations": [
-        [
-          "font-family",
-          "ui-monospace, Menlo, Consolas, monospace",
-          false
-        ],
-        [
-          "font-size",
-          "1rem",
-          false
-        ],
-        [
-          "background",
-          "#12233b",
-          false
-        ],
-        [
-          "padding",
-          "1px 6px",
-          false
-        ],
-        [
-          "border-radius",
-          "4px",
-          false
-        ]
+        ["font-family", "ui-monospace, Menlo, Consolas, monospace", false],
+        ["font-size", "1rem", false],
+        ["background", "#12233b", false],
+        ["padding", "1px 6px", false],
+        ["border-radius", "4px", false]
       ]
     },
     {
       "media": null,
       "selector": "pre",
       "declarations": [
-        [
-          "margin",
-          "14px 0",
-          false
-        ],
-        [
-          "background",
-          "#0a1626",
-          false
-        ],
-        [
-          "border",
-          "1px solid var(--line)",
-          false
-        ],
-        [
-          "border-radius",
-          "8px",
-          false
-        ],
-        [
-          "overflow-x",
-          "auto",
-          false
-        ],
-        [
-          "padding",
-          "14px",
-          false
-        ]
+        ["margin", "14px 0", false],
+        ["background", "#0a1626", false],
+        ["border", "1px solid var(--line)", false],
+        ["border-radius", "8px", false],
+        ["overflow-x", "auto", false],
+        ["padding", "14px", false]
       ]
     },
     {
       "media": null,
       "selector": "pre code",
       "declarations": [
-        [
-          "background",
-          "none",
-          false
-        ],
-        [
-          "padding",
-          "0",
-          false
-        ],
-        [
-          "color",
-          "#e6edf7",
-          false
-        ]
+        ["background", "none", false],
+        ["padding", "0", false],
+        ["color", "#e6edf7", false]
       ]
     },
     {
       "media": null,
       "selector": ".hljs-keyword, .hljs-literal",
-      "declarations": [
-        [
-          "color",
-          "#ff9ac1",
-          false
-        ]
-      ]
+      "declarations": [["color", "#ff9ac1", false]]
     },
     {
       "media": null,
       "selector": ".hljs-string",
-      "declarations": [
-        [
-          "color",
-          "#9be28f",
-          false
-        ]
-      ]
+      "declarations": [["color", "#9be28f", false]]
     },
     {
       "media": null,
       "selector": ".hljs-number",
-      "declarations": [
-        [
-          "color",
-          "#ffc46b",
-          false
-        ]
-      ]
+      "declarations": [["color", "#ffc46b", false]]
     },
     {
       "media": null,
       "selector": ".hljs-comment",
-      "declarations": [
-        [
-          "color",
-          "#6f86a8",
-          false
-        ],
-        [
-          "font-style",
-          "italic",
-          false
-        ]
-      ]
+      "declarations": [["color", "#6f86a8", false], ["font-style", "italic", false]]
     },
     {
       "media": null,
       "selector": ".hljs-title, .hljs-built_in",
-      "declarations": [
-        [
-          "color",
-          "#8fb4ff",
-          false
-        ]
-      ]
+      "declarations": [["color", "#8fb4ff", false]]
     },
     {
       "media": null,
       "selector": ".hljs-params, .hljs-attr",
-      "declarations": [
-        [
-          "color",
-          "#d9e4f5",
-          false
-        ]
-      ]
+      "declarations": [["color", "#d9e4f5", false]]
     },
     {
       "media": null,
       "selector": ".dg",
       "declarations": [
-        [
-          "display",
-          "flex",
-          false
-        ],
-        [
-          "justify-content",
-          "safe center",
-          false
-        ],
-        [
-          "overflow-x",
-          "auto",
-          false
-        ],
-        [
-          "min-width",
-          "0",
-          false
-        ],
-        [
-          "background",
-          "#0a1626",
-          false
-        ],
-        [
-          "border",
-          "1px solid var(--line)",
-          false
-        ],
-        [
-          "border-radius",
-          "8px",
-          false
-        ],
-        [
-          "padding",
-          "14px",
-          false
-        ],
-        [
-          "margin",
-          "14px 0",
-          false
-        ]
+        ["display", "flex", false],
+        ["justify-content", "safe center", false],
+        ["overflow-x", "auto", false],
+        ["min-width", "0", false],
+        ["background", "#0a1626", false],
+        ["border", "1px solid var(--line)", false],
+        ["border-radius", "8px", false],
+        ["padding", "14px", false],
+        ["margin", "14px 0", false]
       ]
     },
     {
       "media": null,
       "selector": ".dg > *",
-      "declarations": [
-        [
-          "min-width",
-          "0",
-          false
-        ]
-      ]
+      "declarations": [["min-width", "0", false]]
     },
     {
       "media": null,
       "selector": ".dg svg",
       "declarations": [
-        [
-          "max-width",
-          "none",
-          false
-        ],
-        [
-          "flex-shrink",
-          "0",
-          false
-        ],
-        [
-          "height",
-          "auto",
-          false
-        ]
+        ["max-width", "none", false],
+        ["flex-shrink", "0", false],
+        ["height", "auto", false]
       ]
     },
     {
       "media": null,
       "selector": ".mermaidTooltip",
-      "declarations": [
-        [
-          "font-size",
-          "1rem",
-          true
-        ]
-      ]
+      "declarations": [["font-size", "1rem", true]]
     },
     {
       "media": null,
       "selector": ".tag",
       "declarations": [
-        [
-          "display",
-          "inline-block",
-          false
-        ],
-        [
-          "font-size",
-          "1rem",
-          false
-        ],
-        [
-          "padding",
-          "0 8px",
-          false
-        ],
-        [
-          "border-radius",
-          "10px",
-          false
-        ],
-        [
-          "background",
-          "#14305a",
-          false
-        ],
-        [
-          "color",
-          "#cfe0ff",
-          false
-        ],
-        [
-          "margin-right",
-          "6px",
-          false
-        ]
+        ["display", "inline-block", false],
+        ["font-size", "1rem", false],
+        ["padding", "0 8px", false],
+        ["border-radius", "10px", false],
+        ["background", "#14305a", false],
+        ["color", "#cfe0ff", false],
+        ["margin-right", "6px", false]
       ]
     },
     {
       "media": null,
       "selector": "a",
-      "declarations": [
-        [
-          "color",
-          "var(--ac)",
-          false
-        ]
-      ]
+      "declarations": [["color", "var(--ac)", false]]
     },
     {
       "media": null,
       "selector": ".mobilebar",
-      "declarations": [
-        [
-          "display",
-          "none",
-          false
-        ]
-      ]
+      "declarations": [["display", "none", false]]
     },
     {
       "media": "(max-width: 900px)",
       "selector": ".side",
       "declarations": [
-        [
-          "position",
-          "static",
-          false
-        ],
-        [
-          "width",
-          "auto",
-          false
-        ],
-        [
-          "border-right",
-          "0",
-          false
-        ],
-        [
-          "border-bottom",
-          "1px solid var(--line)",
-          false
-        ]
+        ["position", "static", false],
+        ["width", "auto", false],
+        ["border-right", "0", false],
+        ["border-bottom", "1px solid var(--line)", false]
       ]
     },
     {
       "media": "(max-width: 900px)",
       "selector": "main",
-      "declarations": [
-        [
-          "margin-left",
-          "0",
-          false
-        ]
-      ]
+      "declarations": [["margin-left", "0", false]]
     },
     {
       "media": "(max-width: 900px)",
       "selector": ".hero, .section",
-      "declarations": [
-        [
-          "padding-left",
-          "18px",
-          false
-        ],
-        [
-          "padding-right",
-          "18px",
-          false
-        ]
-      ]
+      "declarations": [["padding-left", "18px", false], ["padding-right", "18px", false]]
     }
   ],
   "classElements": {
-    "layout": [
-      "div"
-    ],
-    "side": [
-      "nav"
-    ],
-    "hero": [
-      "header"
-    ],
-    "tag": [
-      "span",
-      "span",
-      "span"
-    ],
+    "layout": ["div"],
+    "side": ["nav"],
+    "hero": ["header"],
+    "tag": ["span", "span", "span"],
     "section": [
       "section",
       "section",
@@ -3836,25 +1405,9 @@
       "div",
       "div"
     ],
-    "note": [
-      "div"
-    ],
-    "dg": [
-      "div",
-      "div",
-      "div",
-      "div",
-      "div",
-      "div"
-    ],
-    "warn": [
-      "div",
-      "div"
-    ],
-    "language-python": [
-      "code",
-      "code",
-      "code"
-    ]
+    "note": ["div"],
+    "dg": ["div", "div", "div", "div", "div", "div"],
+    "warn": ["div", "div"],
+    "language-python": ["code", "code", "code"]
   }
 }
