@@ -1247,6 +1247,11 @@ body.has-common-header {
    * .ch-megamenu には overflow を付けない — 内側の絶対配置パネルが切り取られるため。
    */
   .ch-submenu:not(.ch-megamenu) {
+    /*
+     * 基準の li はトグル幅しかないため、折り返しを許すと shrink-to-fit が min-content へ縮む。
+     * max-content を明示し、26rem を超える題名だけを折り返す。
+     */
+    width: max-content;
     max-width: min(26rem, calc(100vw - 2rem));
     max-height: calc(100dvh - var(--ch-height) - 1rem);
     overflow-y: auto;
@@ -1364,9 +1369,10 @@ body.has-common-header {
   }
 
   .ch-megamenu .ch-subsubmenu {
-    inset: 0.5rem 0.5rem 0.5rem 12.75rem;
+    /* 左端はレールの右端（padding 0.5rem + 幅 12rem）に接する。隙間があると移動中に :hover が外れる。 */
+    inset: 0.5rem 0.5rem 0.5rem 12.5rem;
     min-width: 0;
-    padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
     border: none;
     border-left: 1px solid var(--ch-border);
     border-radius: 0;
