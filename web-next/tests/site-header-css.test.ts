@@ -200,8 +200,11 @@ describe("site header desktop dropdowns", () => {
     ).toEqual({ display: "block" });
   });
 
+  // 基準の li はトグル幅（約 60px）しかなく、折り返しを許すと shrink-to-fit が min-content へ
+  // 縮んで min-width: 120px に張り付く。max-content を明示し、26rem を超える題名だけを折り返す。
   it("caps flat dropdowns to the viewport and scrolls them vertically", () => {
     expect(singleRule(DESKTOP, [".ch-submenu:not(.ch-megamenu)"])).toEqual({
+      width: "max-content",
       "max-width": "min(26rem, calc(100vw - 2rem))",
       "max-height": "calc(100dvh - var(--ch-height) - 1rem)",
       "overflow-y": "auto",
@@ -247,9 +250,9 @@ describe("site header Providers mega menu", () => {
 
   it("fills the right side with a scrollable multi-column grid", () => {
     expect(singleRule(DESKTOP, [".ch-megamenu .ch-subsubmenu"])).toEqual({
-      inset: "0.5rem 0.5rem 0.5rem 12.75rem",
+      inset: "0.5rem 0.5rem 0.5rem 12.5rem",
       "min-width": "0",
-      padding: "0.25rem 0.5rem 0.25rem 0.75rem",
+      padding: "0.25rem 0.5rem 0.25rem 1rem",
       border: "none",
       "border-left": "1px solid var(--ch-border)",
       "border-radius": "0",
@@ -267,6 +270,20 @@ describe("site header Providers mega menu", () => {
       "line-height": "1.45",
       "white-space": "normal",
     });
+  });
+
+  // レールとパネルの間に隙間があると、右へ移動する途中で :hover が外れ、表示が既定
+  // カテゴリへ戻ってしまう。パネルの左端はレールの右端（padding + 幅）に一致させる。
+  it("abuts the category panel to the rail so hover never falls into a gap", () => {
+    const rem = (value: string) => {
+      const match = /^(\d+(?:\.\d+)?)rem$/.exec(value);
+      if (!match) throw new Error(`rem 値ではない: ${value}`);
+      return Number(match[1]);
+    };
+    const panelPadding = rem(singleRule(DESKTOP, [".ch-megamenu"]).padding);
+    const railWidth = rem(singleRule(DESKTOP, [".ch-megamenu > .ch-subdropdown"]).width);
+    const insetLeft = singleRule(DESKTOP, [".ch-megamenu .ch-subsubmenu"]).inset.split(" ")[3];
+    expect(rem(insetLeft)).toBe(panelPadding + railWidth);
   });
 
   // 表示の優先順位: ホバー中 > クリックで開いたもの > 既定（現在地または先頭）。
