@@ -1,0 +1,353 @@
+/* Faithful source styles from archive/html/Google/Gemini-4-hydrogen-guide.html; diagram geometry belongs to MermaidDiagram. */
+
+.root {
+  --bg: #07111e;
+  --panel: #0d1b2e;
+  --line: #1d3350;
+  --tx: #d9e4f5;
+  --mut: #9db0cc;
+  --ac: #7c9eff;
+  --ok: #5fd6a0;
+  --warn: #ffc46b;
+}
+.root * {
+  box-sizing: border-box;
+}
+.root {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font-family: "Noto Sans JP", system-ui, sans-serif;
+  line-height: 1.85;
+  font-size: 1rem;
+}
+.root .layout {
+  display: block;
+}
+.root .side {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 270px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 20px 14px;
+}
+.root .side :global(h2) {
+  font-size: 1rem;
+  color: var(--ac);
+  margin: 0 0 12px;
+}
+.root .side :global(a) {
+  display: block;
+  color: var(--mut);
+  text-decoration: none;
+  padding: 5px 10px;
+  border-left: 3px solid transparent;
+  font-size: 1rem;
+}
+.root .side :global(a).on {
+  color: #fff;
+  border-left-color: var(--ac);
+  background: #12294a;
+}
+.root :global(main) {
+  margin-left: 270px;
+}
+.root .hero {
+  padding: 56px max(40px, calc((100% - 1100px) / 2)) 36px;
+  background: linear-gradient(135deg, #0d1b2e, #14305a);
+}
+.root .hero :global(h1) {
+  margin: 0 0 10px;
+  font-size: 2rem;
+  background: linear-gradient(90deg, #9ab8ff, #6fe3c1);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.root .hero :global(p) {
+  margin: 6px 0;
+  color: var(--mut);
+}
+.root .section {
+  padding: 34px max(40px, calc((100% - 1100px) / 2));
+}
+.root .section :global(h2) {
+  font-size: 1.5rem;
+  margin: 0 0 14px;
+  color: #fff;
+  border-left: 5px solid var(--ac);
+  padding-left: 12px;
+}
+.root .section :global(h3) {
+  font-size: 1.15rem;
+  color: var(--ac);
+  margin: 22px 0 8px;
+}
+.root .section,
+.root .prose,
+.root .section :global(p),
+.root .section :global(li) {
+  overflow-wrap: break-word;
+}
+.root .note {
+  background: #102a3f;
+  border: 1px solid #1f4a6b;
+  border-left: 5px solid var(--ok);
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 14px 0;
+}
+.root .warn {
+  background: #2b2312;
+  border: 1px solid #5a4620;
+  border-left: 5px solid var(--warn);
+  padding: 10px 14px;
+  border-radius: 6px;
+  margin: 14px 0;
+}
+.root .table-wrap {
+  overflow-x: auto;
+  min-width: 0;
+  margin: 14px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.root :global(table) {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 560px;
+}
+.root :global(th),
+.root :global(td) {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+.root :global(th) {
+  background: #14305a;
+  color: #fff;
+}
+.root :global(code) {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1rem;
+  background: #12233b;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.root :global(pre) {
+  margin: 14px 0;
+  background: #0a1626;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-x: auto;
+  padding: 14px;
+}
+.root :global(pre) :global(code) {
+  background: none;
+  padding: 0;
+  color: #e6edf7;
+}
+.root :global(.hljs-keyword),
+.root :global(.hljs-literal) {
+  color: #ff9ac1;
+}
+.root :global(.hljs-string) {
+  color: #9be28f;
+}
+.root :global(.hljs-number) {
+  color: #ffc46b;
+}
+.root :global(.hljs-comment) {
+  color: #6f86a8;
+  font-style: italic;
+}
+.root :global(.hljs-title),
+.root :global(.hljs-built_in) {
+  color: #8fb4ff;
+}
+.root :global(.hljs-params),
+.root :global(.hljs-attr) {
+  color: #d9e4f5;
+}
+.root .dg {
+  overflow-x: auto;
+  min-width: 0;
+  background: #0a1626;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  margin: 14px 0;
+}
+.root .dg > * {
+  min-width: 0;
+}
+.root .tag {
+  display: inline-block;
+  font-size: 1rem;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #14305a;
+  color: #cfe0ff;
+  margin-right: 6px;
+}
+.root :global(a) {
+  color: var(--ac);
+}
+.root .mobilebar {
+  display: none;
+}
+@media (max-width: 900px) {
+  .root .side {
+    position: static;
+    width: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .root :global(main) {
+    margin-left: 0;
+  }
+  .root .hero,
+  .root .section {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
+
+/* Restore browser defaults removed by the shared reset and isolate shared calculator styles. */
+.layout {
+  width: 100%;
+}
+.root {
+  width: 100%;
+  color-scheme: dark;
+}
+.root :global(main) {
+  min-width: 0;
+}
+.root :global(h1),
+.root :global(h2),
+.root :global(h3),
+.root :global(b),
+.root :global(strong) {
+  font-weight: 700;
+}
+.root :global(p) {
+  margin: 1em 0;
+}
+.root :global(ul),
+.root :global(ol) {
+  padding-left: 40px;
+  margin: 1em 0;
+}
+.root :global(ul) {
+  list-style-type: disc;
+}
+.root :global(ol) {
+  list-style-type: decimal;
+}
+.root :global(ul) :global(ul) {
+  list-style-type: circle;
+}
+.root :global(ul) :global(ul) :global(ul) {
+  list-style-type: square;
+}
+.root :global(a) {
+  text-decoration: underline;
+}
+.root .side :global(a) {
+  text-decoration: none;
+}
+.root :global(th),
+.root :global(td) {
+  text-align: left !important;
+}
+.root .section,
+.root :global(h1),
+.root :global(h2),
+.root :global(h3) {
+  scroll-margin-top: calc(var(--header-height, 60px) + 80px);
+}
+.root .side {
+  top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px));
+  z-index: 61;
+}
+.root :global(pre code) {
+  background: none;
+  border: none;
+  color: inherit;
+}
+.codeLine {
+  white-space: pre;
+}
+.root .heroDates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 24px;
+  margin-bottom: 20px;
+  color: var(--mut);
+  font-size: 0.8rem;
+}
+.root :global(a:focus-visible),
+.root .table-wrap:focus-visible,
+.root .dg:focus-visible {
+  outline: 3px solid var(--ac);
+  outline-offset: 2px;
+}
+body:has(.root):global(.has-common-header) {
+  margin-top: 0;
+  padding-top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px));
+  background: #07111e;
+  color-scheme: dark;
+}
+body:has(.root) :global(#site-freshness-bar) {
+  display: none;
+}
+body:has(.root) :global(nav[aria-label="関連ページ"]) {
+  margin-left: 270px !important;
+  background: #07111e;
+  color: #d9e4f5;
+  border-color: #1d3350;
+  --line: #1d3350;
+  --card: #0d1b2e;
+  --fg: #d9e4f5;
+  --muted: #9db0cc;
+  --accent: #7c9eff;
+}
+body:has(.root) :global(nav[aria-label="関連ページ"] a) {
+  color: #7c9eff;
+  background: #0d1b2e;
+  border-color: #1d3350;
+}
+@media (max-width: 900px) {
+  body:has(.root) :global(nav[aria-label="関連ページ"]) {
+    margin-left: 0 !important;
+  }
+}
+.root .table-wrap :global(table) {
+  font-size: inherit;
+}
+.root .table-wrap :global(th) {
+  font-family: inherit;
+  font-size: 1rem;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  min-width: 0;
+}
+.root .table-wrap :global(td) {
+  font-family: inherit;
+}
+.root .table-wrap :global(tbody tr) {
+  border-bottom: none;
+}
+.root .table-wrap :global(tbody tr:hover) {
+  background: transparent;
+}

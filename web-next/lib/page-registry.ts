@@ -757,6 +757,18 @@ const entries: PageEntry[] = [
     lastReviewed: "2026-07-26",
   },
   {
+    slug: "/google/hydrogen-guide",
+    title: "Gemini 4 Hydrogen 完全ガイド",
+    group: "Providers",
+    category: "Google",
+    provider: "google",
+    topics: ["google", "gemini", "hydrogen", "agent", "api", "cost", "security"],
+    summary:
+      "Gemini 4 Hydrogen の概要・モデル選定・4段階 thinking_level・3.8 Flash からの移行・Long Decode・Neon/Carbon との分業・コスト最適化・安全性を学ぶ中級〜上級ガイド。",
+    addedAt: "2026-12-20",
+    lastReviewed: "2026-12-20",
+  },
+  {
     slug: "/google/carbon-guide",
     title: "Gemini 4 Carbon 完全ガイド",
     group: "Providers",
