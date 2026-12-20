@@ -23,8 +23,9 @@
   - 項目の間隔は `clamp(1rem, 1.25vw, 1.5rem)`。
   - 免責バナーの 768px／480px は変更していない。
 - 検証: Red `941e9919`（新規 22 件が失敗）→ Green `3578a440` → Refactor `51fbffb9`。
-  - 契約: `components/site/SiteHeader.test.tsx`（修飾クラスと、5 パスでの既定カテゴリ）と、新規の `tests/site-header-css.test.ts`（postcss で globals.css をメディア条件ごとに完全一致で照合、17 件）。
-  - 全体 Vitest **246 files／3,228 tests** が成功。`bun run typecheck` も成功。
+  - 追加修正: Red `b72d8767` → Fix `f6aae5f0`。基準の li がトグル幅しかないため、折り返しを許すとフラットなドロップダウンが min-width 120px まで縮んでいた。これを `width: max-content` で修正した。また、レールとパネルの間の 0.25rem の隙間でホバーが外れる問題を、パネルの左端をレールの右端（padding＋幅）に一致させて修正した。この不変条件は導出値で検証している。
+  - 契約: `components/site/SiteHeader.test.tsx`（修飾クラスと、5 パスでの既定カテゴリ）と、新規の `tests/site-header-css.test.ts`（postcss で globals.css をメディア条件ごとに完全一致で照合、18 件）。
+  - 全体 Vitest **246 files／3,229 tests** が成功。`bun run typecheck` も成功。
   - 変更ファイルの Biome は 0 diagnostics。全体の `bun run lint` は、既存の `tests/setup.ts` の空ブロック 4 件で失敗したまま。
   - npm・ビルドは未実行。
 - 目視（ユーザー担当）:
@@ -620,10 +621,10 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `51fbffb9`（2026-12-20 のグローバルナビのメガメニュー化までコミット済み）。
+- **最新実装 HEAD**: `f6aae5f0`（2026-12-20 のグローバルナビのメガメニュー化までコミット済み）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
-    - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。
+    - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
     - 1000px と 375px: ハンバーガー表示で Providers ▸ Google を開いたまま最下部までスクロールできること。
   - Gemini 4 Hydrogen `/google/hydrogen-guide`: 270px固定目次・900px通常フロー目次・11章・リストの点と番号・12表81行・3コード例（highlight.js 11.9.0 独自ダーク配色）・6図解（ダークテーマ）・callout 3件を確認。
   - Gemini 4 Carbon `/google/carbon-guide`: 290px目次・900pxモバイルバー＋ドロワー開閉・17章・リストの点と番号・25表192行・7コード例（highlight.js 11.9.0 `github-dark`）・9図解（ダークテーマ）・192出典リンクを確認。
@@ -640,7 +641,7 @@
   - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-20 実測）
   - 変更パスの Biome ✅（`bunx biome check app/google/hydrogen-guide lib/page-registry.ts` / 8 files / 0 diagnostics。2026-12-20 実測。全体の `bun run lint` は既存の `web-next/tests/setup.ts` 空ブロック4件で失敗）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3228 testsすべて成功**（2026-12-20 グローバルナビのメガメニュー化後の実測）。型検査・対象Biomeも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3229 testsすべて成功**（2026-12-20 グローバルナビのメガメニュー化後の実測）。型検査・対象Biomeも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
@@ -1108,7 +1109,7 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 51fbffb9（2026-12-20 のグローバルナビのメガメニュー化までコミット済み）。
+最新実装HEAD: f6aae5f0（2026-12-20 のグローバルナビのメガメニュー化までコミット済み）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
 次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices

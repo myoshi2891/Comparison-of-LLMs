@@ -10,7 +10,7 @@ AIモデルの時間別コスト計算機 + AI ツール導入ガイド群。Pyt
 
 ## アーキテクチャ
 
-グローバルナビを更新（2026-12-20）。Providers ▸ Google 21 件・Claude 15 件の縦 1 列フライアウトが画面外へはみ出していたため、Providers をメガメニューに変更した。左にカテゴリのレール、右に縦スクロールできる多列グリッドを置き、表示はホバー > クリック > 既定（現在地のカテゴリ、無ければ先頭）の順で決まる。フラットなドロップダウンとモバイルメニューは画面の高さで打ち切ってスクロールさせ、パネルは不透明に近い背景にした。ヘッダーのハンバーガー切替は 1200px へ引き上げた。DOM 構造・nav-links・registry は変更していない。全体 Vitest 246 files／3,228 tests・型検査・対象 Biome が成功。npm・ビルドは未実行で、目視確認はユーザー担当。詳細は `docs/PROGRESS.md` を参照。
+グローバルナビを更新（2026-12-20）。Providers ▸ Google 21 件・Claude 15 件の縦 1 列フライアウトが画面外へはみ出していたため、Providers をメガメニューに変更した。左にカテゴリのレール、右に縦スクロールできる多列グリッドを置き、表示はホバー > クリック > 既定（現在地のカテゴリ、無ければ先頭）の順で決まる。フラットなドロップダウンとモバイルメニューは画面の高さで打ち切ってスクロールさせ、パネルは不透明に近い背景にした。ヘッダーのハンバーガー切替は 1200px へ引き上げた。DOM 構造・nav-links・registry は変更していない。全体 Vitest 246 files／3,229 tests・型検査・対象 Biome が成功。npm・ビルドは未実行で、目視確認はユーザー担当。詳細は `docs/PROGRESS.md` を参照。
 
 Gemini 4 Hydrogen `/google/hydrogen-guide` を追加（2026-12-20）。指定HTMLの全 21 見出し・12 段落・6 リスト（31 項目）・12 表 81 行・3 コード例（highlight.js 11.9.0 全 133 トークン）・6 Mermaid 図解・callout 3 件（`.note`×1 / `.warn`×2）・11 目次リンク・25 外部リンク・42 CSS 規則を Pure JSX と CSS Modules へ完全転写。原本固定の 40 契約（ページ 31／操作 9）、全体 Vitest 245 files／3,204 tests、型検査・対象 Biome 8 files・HTML 原本監査 exit 0・6 図構文解析が成功。`TocObserver` は行／関数／文 100%、分岐 90.32%。270px 固定目次・900px 通常フロー目次・点と番号・入れ子・全列左寄せ・コード空白を保持。registry の Google カテゴリ（109 ルート／109 エントリ）へ登録し、追加・確認日は 2026-12-20、本文の情報基準日 2026-12-03 を維持。HTML／Markdown 原本は `archive/html/Google/`・`archive/md/Google/` へ内容無変更保存。npm・ビルド未実行、目視確認はユーザー担当（`localhost:3000/google/hydrogen-guide`）。詳細は `docs/PROGRESS.md` を参照。
 
@@ -701,7 +701,7 @@ Build:     cd web-next && bun run build
 以下を全て確認してからコミットすること：
 
 1. `cd web-next && bun run build` が成功（※Antigravityサンドボックス環境では実行禁止。他環境やCIでは必須）
-2. `cd web-next && bun run test` が完全に成功（246 files / 3228 tests pass、2026-12-20グローバルナビ更新後の実測。`NODE_OPTIONS=--no-experimental-webstorage` と `--maxWorkers=1 --testTimeout=30000` を使用。収集失敗もブロッキング失敗として原因を調査する）
+2. `cd web-next && bun run test` が完全に成功（246 files / 3229 tests pass、2026-12-20グローバルナビ更新後の実測。`NODE_OPTIONS=--no-experimental-webstorage` と `--maxWorkers=1 --testTimeout=30000` を使用。収集失敗もブロッキング失敗として原因を調査する）
 3. `cd web-next && bun run typecheck` が成功
 4. `cd web-next && bun run lint` が成功
 5. `cd scraper && uv run pytest` が成功
