@@ -13,7 +13,6 @@ export default function TocObserver() {
     let rafId: number | null = null;
 
     const update = () => {
-      rafId = null;
       if (links.length === 0) return;
       const h = document.documentElement;
       let current = 0;
@@ -49,7 +48,10 @@ export default function TocObserver() {
 
     const onScroll = () => {
       if (rafId === null) {
-        rafId = window.requestAnimationFrame(update);
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          update();
+        });
       }
     };
 

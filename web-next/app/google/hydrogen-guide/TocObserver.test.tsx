@@ -125,6 +125,45 @@ it("連続スクロールをrequestAnimationFrameで1回に統合しunmountで�
   expect(cancelSpy).toHaveBeenCalledWith(42);
 });
 
+it("scroll後にresizeしてからunmountしても予約済みrAFをキャンセルし切り離されたリンクを更新しない", () => {
+  let nextId = 1;
+  const pending = new Map<number, FrameRequestCallback>();
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+    const id = nextId++;
+    pending.set(id, cb);
+    return id;
+  });
+  const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+    pending.delete(id);
+  });
+
+  const { unmount } = render(<Harness />);
+  const detachedLinks = links();
+
+  position = 1000;
+  fireEvent.scroll(window);
+  expect(pending.size).toBe(1);
+  const scheduledId = Array.from(pending.keys())[0];
+
+  fireEvent.resize(window);
+  expect(active()).toEqual(["#s1"]);
+
+  position = 2000;
+  unmount();
+  expect(cancelSpy).toHaveBeenCalledWith(scheduledId);
+  expect(pending.size).toBe(0);
+
+  for (const cb of Array.from(pending.values())) {
+    cb(16);
+  }
+  expect(
+    detachedLinks.filter((e) => e.getAttribute("aria-current") === "location").map((e) => e.hash)
+  ).toEqual(["#s1"]);
+  expect(detachedLinks.filter((e) => e.classList.contains(styles.on)).map((e) => e.hash)).toEqual([
+    "#s1",
+  ]);
+});
+
 it("サイドバーがスクロール可能かつ選択リンクが可視範囲外なら目次内をスクロールする", () => {
   render(<Harness />);
   const sb = sidebar();
