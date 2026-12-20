@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { isNavLeaf, type NavLink, type NavNode, type NavSubGroup, navLinks } from "./nav-links";
+import {
+  isNavLeaf,
+  isNavSubGroup,
+  type NavLink,
+  type NavNode,
+  type NavSubGroup,
+  navLinks,
+} from "./nav-links";
 import { SiteHeaderClient } from "./SiteHeaderClient";
 
 const GITHUB_URL = "https://github.com/myoshi2891/AI-Model-Cost-Calculator";
@@ -43,6 +50,18 @@ function isParentActive(link: NavLink, pathname: string): boolean {
 }
 
 /**
+ * Chooses the category a mega menu shows before any category is hovered or opened.
+ *
+ * @param children - The dropdown's child nodes
+ * @param pathname - The current route pathname
+ * @returns The name of the category containing the current route, else the first category, or `undefined` when there is none.
+ */
+function defaultSubGroupName(children: readonly NavNode[], pathname: string): string | undefined {
+  const groups = children.filter(isNavSubGroup);
+  return (groups.find((group) => isNodeActive(group, pathname)) ?? groups[0])?.name;
+}
+
+/**
  * Renders a navigation link for a leaf route.
  *
  * @returns A list item containing the navigation link, marked as the current page when its route is active.
@@ -67,12 +86,21 @@ function NavLeafItem({ href, name, pathname }: { href: string; name: string; pat
  *
  * @param group - The navigation group to display.
  * @param pathname - The current route path used to determine the active state.
+ * @param isDefault - Whether the mega menu shows this group while no group is hovered or opened.
  * @returns The rendered navigation group.
  */
-function NavSubDropdown({ group, pathname }: { group: NavSubGroup; pathname: string }) {
+function NavSubDropdown({
+  group,
+  pathname,
+  isDefault,
+}: {
+  group: NavSubGroup;
+  pathname: string;
+  isDefault: boolean;
+}) {
   const active = isNodeActive(group, pathname);
   return (
-    <li className="ch-subdropdown">
+    <li className={`ch-subdropdown${isDefault ? " ch-subdropdown-default" : ""}`}>
       <button
         type="button"
         className={`ch-subdropdown-toggle${active ? " ch-active" : ""}`}
@@ -133,8 +161,11 @@ export function SiteHeader({ pathname: pathnameProp }: { pathname?: string } = {
             }
 
             const parentActive = isParentActive(link, pathname);
+            // サブグループを持つドロップダウン（Providers）はメガメニューとして描画する。
+            const isMega = link.children.some(isNavSubGroup);
+            const defaultName = isMega ? defaultSubGroupName(link.children, pathname) : undefined;
             return (
-              <li key={link.name} className="ch-dropdown">
+              <li key={link.name} className={`ch-dropdown${isMega ? " ch-dropdown-mega" : ""}`}>
                 <button
                   type="button"
                   className={`ch-dropdown-toggle${parentActive ? " ch-active" : ""}`}
@@ -143,7 +174,7 @@ export function SiteHeader({ pathname: pathnameProp }: { pathname?: string } = {
                 >
                   <span>{link.name}</span>
                 </button>
-                <ul className="ch-submenu">
+                <ul className={`ch-submenu${isMega ? " ch-megamenu" : ""}`}>
                   {link.children.map((child) =>
                     isNavLeaf(child) ? (
                       <NavLeafItem
@@ -153,7 +184,12 @@ export function SiteHeader({ pathname: pathnameProp }: { pathname?: string } = {
                         pathname={pathname}
                       />
                     ) : (
-                      <NavSubDropdown key={child.name} group={child} pathname={pathname} />
+                      <NavSubDropdown
+                        key={child.name}
+                        group={child}
+                        pathname={pathname}
+                        isDefault={child.name === defaultName}
+                      />
                     )
                   )}
                 </ul>
