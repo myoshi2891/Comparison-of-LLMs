@@ -1222,10 +1222,11 @@ body.has-common-header {
 }
 
 /*
- * ヘッダーのデスクトップ表示は 1,201px から。トップ行（10 グループ + GitHub）は約 1,200px を要し、
- * それ未満ではハンバーガーへ切り替える（免責バナーの 768px / 480px とは独立）。
+ * ヘッダーのデスクトップ表示は 1,200px 超（width > 1200px）から。トップ行（10 グループ + GitHub）は
+ * 約 1,200px を要し、1,200px 以下（width <= 1200px）ではハンバーガーへ切り替える
+ * （免責バナーの 768px / 480px とは独立）。補完的な幅範囲とし、端数幅の空白を作らない。
  */
-@media (min-width: 1201px) {
+@media (width > 1200px) {
   /* ホバー領域をヘッダー全高へ広げ、トグルとパネルの隙間で :hover が途切れないようにする。 */
   .ch-links {
     align-self: stretch;
@@ -1340,7 +1341,7 @@ body.has-common-header {
   color: var(--ch-text-hover);
 }
 
-@media (min-width: 1201px) {
+@media (width > 1200px) {
   .ch-subdropdown:hover > .ch-subsubmenu,
   .ch-subdropdown-open > .ch-subsubmenu {
     display: block;
@@ -1451,7 +1452,7 @@ body.has-common-header {
   transform: translateY(-8px) rotate(-45deg);
 }
 
-@media (max-width: 1200px) {
+@media (width <= 1200px) {
   .ch-hamburger {
     display: flex;
   }

@@ -16,10 +16,10 @@ import { describe, expect, it } from "vitest";
 
 const root = postcss.parse(readFileSync(join(__dirname, "../app/globals.css"), "utf8"));
 
-/** ヘッダーのデスクトップ表示。トップ行 10 グループ + GitHub が収まる幅（約 1,200px）から。 */
-const DESKTOP = "(min-width: 1201px)";
-/** ヘッダーのハンバーガー表示。 */
-const MOBILE = "(max-width: 1200px)";
+/** ヘッダーのデスクトップ表示。トップ行 10 グループ + GitHub が収まる幅（1,200px 超）から。 */
+const DESKTOP = "(width > 1200px)";
+/** ヘッダーのハンバーガー表示（1,200px 以下）。DESKTOP と厳密に補完し、端数幅の空白を作らない。 */
+const MOBILE = "(width <= 1200px)";
 
 type Decls = Record<string, string>;
 
@@ -165,7 +165,7 @@ describe("site header tokens and base panels", () => {
 });
 
 describe("site header breakpoints", () => {
-  it("moves every header rule (except the disclaimer) to the 1200px breakpoint", () => {
+  it("moves every header rule (except the disclaimer) to complementary 1200px width ranges", () => {
     const contexts = new Set<string>();
     root.walkRules((rule) => {
       const headerSelectors = rule.selectors
@@ -174,6 +174,9 @@ describe("site header breakpoints", () => {
       if (headerSelectors.length > 0) contexts.add(contextOf(rule));
     });
     expect([...contexts].sort()).toEqual(["", MOBILE, DESKTOP].sort());
+    // 1200.5px などズーム・拡大縮小時の端数幅でも必ずモバイルかデスクトップのいずれかに一致する。
+    expect(MOBILE).toBe("(width <= 1200px)");
+    expect(DESKTOP).toBe("(width > 1200px)");
   });
 
   it("shows the hamburger toggle below the desktop breakpoint", () => {
