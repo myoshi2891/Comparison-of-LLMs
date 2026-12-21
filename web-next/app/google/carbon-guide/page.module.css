@@ -382,7 +382,9 @@
 .root .section,
 .root :global(h1),
 .root :global(h2),
-.root :global(h3) {
+.root :global(h3),
+.root :global(h4),
+.root :global(td[id^="src-"]) {
   scroll-margin-top: calc(var(--header-height, 60px) + 80px);
 }
 .root .sidebar {
@@ -449,7 +451,9 @@
   .root .section,
   .root :global(h1),
   .root :global(h2),
-  .root :global(h3) {
+  .root :global(h3),
+  .root :global(h4),
+  .root :global(td[id^="src-"]) {
     scroll-margin-top: max(
       calc(var(--header-height, 60px) + 80px),
       calc(

@@ -158,6 +158,7 @@ it("目次17リンクの文言・順序・到達先・初期選択と全ID一意
     const id = (a.getAttribute("href") ?? "").slice(1);
     const cell = container.querySelector(`#${CSS.escape(id)}`);
     expect(cell, id).not.toBeNull();
+    expect(cell?.matches('td[id^="src-"]'), id).toBe(true);
     expect(cell?.closest("tr")?.querySelector('a[href^="http"]')).not.toBeNull();
   }
   expect(links.filter((a) => a.getAttribute("aria-current") === "location")).toEqual([links[0]]);
@@ -301,18 +302,76 @@ it("同一CSS規則内で同じプロパティを二重宣言しない（SonarQu
   expect(duplicates).toEqual([]);
 });
 
+const SCROLL_OFFSET_SELECTORS = [
+  ".root .section",
+  ".root :global(h1)",
+  ".root :global(h2)",
+  ".root :global(h3)",
+  ".root :global(h4)",
+  '.root :global(td[id^="src-"])',
+] as const;
+
+const DESKTOP_SCROLL_MARGIN_TOP = "calc(var(--header-height, 60px) + 80px)";
+const MOBILE_SCROLL_MARGIN_TOP =
+  "max(calc(var(--header-height, 60px) + 80px), calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px) + var(--mobile-bar-height, 0px) + 16px))";
+
+const scrollMarginsByMedia = (ast: postcss.Root, media: string | null) => {
+  const result: Record<string, string> = {};
+  ast.walkRules((rule) => {
+    const ruleMedia =
+      rule.parent?.type === "atrule" ? (rule.parent as postcss.AtRule).params : null;
+    if (ruleMedia !== media) return;
+    rule.walkDecls("scroll-margin-top", (declaration) => {
+      for (const selector of rule.selector.split(",").map((s) => normalized(s))) {
+        result[selector] = normalized(declaration.value);
+      }
+    });
+  });
+  return result;
+};
+
 it("原本60 CSS規則の全宣言・media条件を保持（図の配置は共有MermaidDiagramへ委譲）", () => {
   const ast = postcss.parse(css());
+  const globalAst = postcss.parse(fs.readFileSync("app/globals.css", "utf8"));
   for (const source of expected.css) {
-    if (
-      [
-        ".diagram-canvas svg",
-        ".mermaidTooltip",
-        // 原本のhtml規則はページのスクロール領域に効く規則で、globals.cssのhtml規則が担当する
-        "html",
-      ].includes(source.selector)
-    )
+    if ([".diagram-canvas svg", ".mermaidTooltip"].includes(source.selector)) continue;
+    if (source.selector === "html") {
+      // globals.css は html { scroll-behavior: smooth } のみを持ち scroll-padding-top を持たないため、
+      // 原本 html 規則の各宣言を globals.css（scroll-behavior）とページ側 scroll-margin-top（見出し＋出典セル）で個別に照合する。
+      for (const [prop, val, important] of source.declarations) {
+        if (prop === "scroll-behavior") {
+          const globalHtmlDecls: [string, string, boolean][] = [];
+          globalAst.walkRules((r) => {
+            if (r.parent?.type === "atrule") return;
+            if (
+              r.selector
+                .split(",")
+                .map((s) => s.trim())
+                .includes("html")
+            ) {
+              r.walkDecls((d) => {
+                globalHtmlDecls.push([d.prop, normalized(d.value), !!d.important]);
+              });
+            }
+          });
+          expect(globalHtmlDecls).toContainEqual([prop, normalized(String(val)), !!important]);
+        } else if (prop === "scroll-padding-top") {
+          const expectedValue =
+            source.media === "(max-width: 900px)"
+              ? MOBILE_SCROLL_MARGIN_TOP
+              : DESKTOP_SCROLL_MARGIN_TOP;
+          expect(
+            scrollMarginsByMedia(ast, source.media),
+            `html ${source.media ?? "desktop"}`
+          ).toEqual(
+            Object.fromEntries(SCROLL_OFFSET_SELECTORS.map((selector) => [selector, expectedValue]))
+          );
+        } else {
+          expect.unreachable(`未検証の原本 html 宣言: ${String(prop)}`);
+        }
+      }
       continue;
+    }
     const rules: postcss.Rule[] = [];
     ast.walkRules((r) => {
       if (
@@ -375,11 +434,15 @@ it("リストの点・番号・入れ子・padding-leftを保持", () => {
   expect(declarations(".root :global(ol)")["padding-left"]).toBe("1.5em");
 });
 
-it("表全列左寄せ・アンカー余白・pre codeリセット・codeLine・既定太字・fallback非表示を保持", () => {
+it("表全列左寄せ・アンカー余白（見出し＋出典セル）・pre codeリセット・codeLine・既定太字・fallback非表示を保持", () => {
   expect(css()).toMatch(
     /\.root :global\(th\),\s*\.root :global\(td\)\s*\{[^}]*text-align: left !important/
   );
-  expect(css()).toContain("scroll-margin-top: calc(var(--header-height, 60px) + 80px)");
+  expect(scrollMarginsByMedia(postcss.parse(css()), null)).toEqual(
+    Object.fromEntries(
+      SCROLL_OFFSET_SELECTORS.map((selector) => [selector, DESKTOP_SCROLL_MARGIN_TOP])
+    )
+  );
   const preCode = declarations(".root :global(pre code)");
   expect(preCode.background).toBe("none");
   expect(preCode.border).toBe("none");
@@ -416,23 +479,9 @@ it("900pxモバイル開閉・操作不能・共有ヘッダー＆実測モバ�
   expect(declarations('body:has(.root) :global(nav[aria-label="関連ページ"])')["margin-left"]).toBe(
     "290px !important"
   );
-  const mobileScrollMargins: Record<string, string> = {};
-  postcss.parse(css()).walkRules((rule) => {
-    if (rule.parent?.type !== "atrule" || rule.parent.params !== "(max-width: 900px)") return;
-    rule.walkDecls("scroll-margin-top", (declaration) => {
-      for (const selector of rule.selector.split(",").map((s) => s.trim())) {
-        mobileScrollMargins[selector] = normalized(declaration.value);
-      }
-    });
-  });
-  expect(mobileScrollMargins).toEqual(
+  expect(scrollMarginsByMedia(postcss.parse(css()), "(max-width: 900px)")).toEqual(
     Object.fromEntries(
-      [".root .section", ".root :global(h1)", ".root :global(h2)", ".root :global(h3)"].map(
-        (selector) => [
-          selector,
-          "max(calc(var(--header-height, 60px) + 80px), calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px) + var(--mobile-bar-height, 0px) + 16px))",
-        ]
-      )
+      SCROLL_OFFSET_SELECTORS.map((selector) => [selector, MOBILE_SCROLL_MARGIN_TOP])
     )
   );
 });
