@@ -4292,6 +4292,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     const prevNonWs = new Int32Array(len);
     const parentOpen = new Map();
     const closeOf = new Map();
+    const openOf = new Map();
     const stack = [];
     let lastNonWs = -1;
     for (let idx = 0; idx < len; idx++) {
@@ -4303,11 +4304,15 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         parentOpen.set(idx, stack.length > 0 ? stack[stack.length - 1] : -1);
         stack.push(idx);
       } else if (ch === ")" || ch === "]" || ch === "}") {
-        if (stack.length > 0) closeOf.set(stack.pop(), idx);
+        if (stack.length > 0) {
+          const open = stack.pop();
+          closeOf.set(open, idx);
+          openOf.set(idx, open);
+        }
       }
     }
     while (stack.length > 0) closeOf.set(stack.pop(), len);
-    delimiterHierarchy = { enclosingOpen, prevNonWs, parentOpen, closeOf };
+    delimiterHierarchy = { enclosingOpen, prevNonWs, parentOpen, closeOf, openOf };
     return delimiterHierarchy;
   };
   const blockPathAtLocal = pos => {
@@ -4347,13 +4352,29 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     }
     return varDeclIndex;
   };
+  let isBindingVisibleAtCache = typeof options?.isBindingVisibleAt === "function" ? options.isBindingVisibleAt : null;
+  const getIsBindingVisibleAt = () => {
+    if (!isBindingVisibleAtCache) {
+      const resolvedDelimiters = getDelimiters();
+      const fns = functionBodies(executable, resolvedDelimiters);
+      const scopes = callableScopes(executable, fns, resolvedDelimiters);
+      isBindingVisibleAtCache = createIsBindingVisibleAt(
+        executable,
+        fns,
+        blockPathAtLocal,
+        (prefix, full) => prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b),
+        scopes,
+        resolvedDelimiters
+      );
+    }
+    return isBindingVisibleAtCache;
+  };
+  const nonGlobalDeclMemo = new Map();
   const nonGlobalIdentMemo = new Map();
   const isProvenLocalNonGlobalIdent = (ident, refPos, seen = new Set()) => {
     if (getHasWithStmt() || seen.has(ident)) return false;
     if (/^(?:window|globalThis|self|this)$/.test(ident)) return false;
-    const resolvedDelimiters = getDelimiters();
-    const refPath = blockPathAtLocal(refPos);
-    const memoKey = seen.size === 0 ? `${ident}@${refPath.join(",")}` : null;
+    const memoKey = seen.size === 0 ? `${ident}@${refPos}` : null;
     if (memoKey !== null && nonGlobalIdentMemo.has(memoKey)) return nonGlobalIdentMemo.get(memoKey);
     const decls = getVarDeclIndex().get(ident) ?? [];
     if (decls.length !== 1 || decls[0].inFor || decls[0].kind !== "const") {
@@ -4361,47 +4382,63 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       return false;
     }
     const decl = decls[0];
-    if (decl.kwIndex >= refPos) return false;
-    const esc = ident.replace(/\$/g, "\\$");
-    const shadowRe = new RegExp(
-      String.raw`\b(?:function|class)\s+${esc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^()]*\b${esc}(?![\w$])|\([^()]*\b${esc}(?![\w$])[^()]*\)\s*=>|\b${esc}\s*=>|\bimport\b[^;\n]*\b${esc}(?![\w$])`
-    );
-    if (shadowRe.test(executable)) {
+    if (decl.kwIndex >= refPos) {
       if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
       return false;
     }
+    const refPath = blockPathAtLocal(refPos);
     const declPath = blockPathAtLocal(decl.kwIndex);
     if (declPath.length > refPath.length || !declPath.every((b, idx) => refPath[idx] === b)) {
       if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
       return false;
     }
-    const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + ident.length));
-    if (!eqMatch) {
+    let declNonGlobal;
+    if (seen.size === 0 && nonGlobalDeclMemo.has(ident)) {
+      declNonGlobal = nonGlobalDeclMemo.get(ident);
+    } else {
+      const resolvedDelimiters = getDelimiters();
+      const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + ident.length));
+      if (!eqMatch) {
+        declNonGlobal = false;
+      } else {
+        const rhsStart = decl.namePos + ident.length + eqMatch[0].length;
+        let rhsEnd = rhsStart;
+        let unclosed = false;
+        for (; rhsEnd < executable.length; rhsEnd++) {
+          const ch = executable[rhsEnd];
+          if (ch === "(" || ch === "[" || ch === "{") {
+            const close = ch === "("
+              ? resolvedDelimiters.parenClose.get(rhsEnd)
+              : ch === "["
+                ? resolvedDelimiters.bracketClose.get(rhsEnd)
+                : resolvedDelimiters.braceClose.get(rhsEnd);
+            if (close === undefined) {
+              unclosed = true;
+              break;
+            }
+            rhsEnd = close;
+          } else if (ch === ")" || ch === "]" || ch === "}" || ch === ";" || ch === ",") {
+            break;
+          } else if (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029") {
+            if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
+            if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
+            break;
+          }
+        }
+        if (unclosed) {
+          declNonGlobal = false;
+        } else {
+          const nextSeen = new Set(seen).add(ident);
+          declNonGlobal = !canSpanBeGlobalTarget(rhsStart, rhsEnd, nextSeen);
+        }
+      }
+      if (seen.size === 0) nonGlobalDeclMemo.set(ident, declNonGlobal);
+    }
+    if (!declNonGlobal) {
       if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
       return false;
     }
-    const rhsStart = decl.namePos + ident.length + eqMatch[0].length;
-    let rhsEnd = rhsStart;
-    for (; rhsEnd < executable.length; rhsEnd++) {
-      const ch = executable[rhsEnd];
-      if (ch === "(" || ch === "[" || ch === "{") {
-        const close = ch === "("
-          ? resolvedDelimiters.parenClose.get(rhsEnd)
-          : ch === "["
-            ? resolvedDelimiters.bracketClose.get(rhsEnd)
-            : resolvedDelimiters.braceClose.get(rhsEnd);
-        if (close === undefined) return false;
-        rhsEnd = close;
-      } else if (ch === ")" || ch === "]" || ch === "}" || ch === ";" || ch === ",") {
-        break;
-      } else if (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029") {
-        if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
-        if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
-        break;
-      }
-    }
-    const nextSeen = new Set(seen).add(ident);
-    const result = !canSpanBeGlobalTarget(rhsStart, rhsEnd, nextSeen);
+    const result = getIsBindingVisibleAt()(ident, decl.namePos, declPath, refPos);
     if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, result);
     return result;
   };
@@ -4435,37 +4472,100 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     "in", "of", "instanceof", "new", "await", "yield",
   ]);
   const exprStartEndingAtCache = new Map();
+  const isControlHeaderParenAt = closePos => {
+    const resolvedDelimiters = getDelimiters();
+    const { prevNonWs } = getDelimiterHierarchy();
+    const headOpen = resolvedDelimiters.parenOpen.get(closePos);
+    if (headOpen === undefined) return false;
+    const kwEnd = headOpen < prevNonWs.length ? prevNonWs[headOpen] : -1;
+    if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return false;
+    let kwStart = kwEnd;
+    while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
+    const kw = executable.slice(kwStart, kwEnd + 1);
+    const beforeKw = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+    if (kw === "await") {
+      if (beforeKw < 0 || !/[\w$]/.test(executable[beforeKw])) return false;
+      let fStart = beforeKw;
+      while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
+      if (executable.slice(fStart, beforeKw + 1) !== "for") return false;
+      const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
+      return beforeFor < 0 || executable[beforeFor] !== ".";
+    }
+    if (kw === "if" || kw === "while" || kw === "for" || kw === "with") {
+      return beforeKw < 0 || executable[beforeKw] !== ".";
+    }
+    return false;
+  };
+  const isExpressionBraceAt = openBrace => {
+    const { prevNonWs } = getDelimiterHierarchy();
+    const prev = openBrace < prevNonWs.length ? prevNonWs[openBrace] : -1;
+    if (prev < 0) return false;
+    const pch = executable[prev];
+    if ("([,=?&|+-*/%^!~<>:".includes(pch)) return true;
+    if (/[\w$]/.test(pch)) {
+      let wStart = prev;
+      while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+      const word = executable.slice(wStart, prev + 1);
+      const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+      if (beforeWord >= 0 && executable[beforeWord] === ".") return false;
+      if (word === "default") {
+        if (beforeWord < 0 || !/[\w$]/.test(executable[beforeWord])) return false;
+        let eStart = beforeWord;
+        while (eStart > 0 && /[\w$]/.test(executable[eStart - 1])) eStart--;
+        return executable.slice(eStart, beforeWord + 1) === "export";
+      }
+      return /^(?:return|throw|yield|await|typeof|void|delete|in|of|instanceof)$/.test(word);
+    }
+    return false;
+  };
+  const canEndReceiverExprAt = (pos, isBracket) => {
+    if (pos < 0) return false;
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
+    const ch = executable[pos];
+    if (ch === "." || ch === "?") return false;
+    if (ch === ")") return !isControlHeaderParenAt(pos);
+    if (ch === "]") return true;
+    if (ch === "}") {
+      if (!isBracket) return true;
+      const open = openOf.get(pos);
+      return open !== undefined && isExpressionBraceAt(open);
+    }
+    if (ch === "'" || ch === '"' || ch === "`") return true;
+    if (/[\w$]/.test(ch)) {
+      let wStart = pos;
+      while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+      const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+      if (beforeWord >= 0 && executable[beforeWord] === ".") return true;
+      return !NON_RECEIVER_KEYWORDS.has(executable.slice(wStart, pos + 1));
+    }
+    return false;
+  };
+  const includePrecedingNew = startPos => {
+    const { prevNonWs } = getDelimiterHierarchy();
+    const prev = startPos < prevNonWs.length ? prevNonWs[startPos] : -1;
+    if (prev < 0 || !/[\w$]/.test(executable[prev])) return startPos;
+    let wStart = prev;
+    while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+    if (executable.slice(wStart, prev + 1) !== "new") return startPos;
+    const beforeNew = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+    return beforeNew < 0 || executable[beforeNew] !== "." ? wStart : startPos;
+  };
+  // Returns >= 0 for the exact start of the receiver expression ending at `endIdx`, or -2 when unresolved/bounded.
   const findExprStartEndingAt = endIdx => {
     if (exprStartEndingAtCache.has(endIdx)) return exprStartEndingAtCache.get(endIdx);
     const resolvedDelimiters = getDelimiters();
-    const { prevNonWs } = getDelimiterHierarchy();
-    const isControlHeaderParen = closePos => {
-      const headOpen = resolvedDelimiters.parenOpen.get(closePos);
-      if (headOpen === undefined) return false;
-      const kwEnd = headOpen < prevNonWs.length ? prevNonWs[headOpen] : -1;
-      if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return false;
-      let kwStart = kwEnd;
-      while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
-      const kw = executable.slice(kwStart, kwEnd + 1);
-      const beforeKw = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
-      if (kw === "await") {
-        if (beforeKw < 0 || !/[\w$]/.test(executable[beforeKw])) return false;
-        let fStart = beforeKw;
-        while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
-        if (executable.slice(fStart, beforeKw + 1) !== "for") return false;
-        const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
-        return beforeFor < 0 || executable[beforeFor] !== ".";
-      }
-      if (kw === "if" || kw === "while" || kw === "for" || kw === "with") {
-        return beforeKw < 0 || executable[beforeKw] !== ".";
-      }
-      return false;
-    };
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
     const visited = [];
     let cur = endIdx;
-    let result = -1;
+    let result = -2;
     let steps = 0;
-    while (cur >= 0 && steps++ < 512) {
+    let capped = false;
+    while (cur >= 0) {
+      if (steps++ >= 512) {
+        capped = true;
+        result = -2;
+        break;
+      }
       if (exprStartEndingAtCache.has(cur)) {
         result = exprStartEndingAtCache.get(cur);
         break;
@@ -4474,59 +4574,137 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       const ch = executable[cur];
       if (ch === ")") {
         const open = resolvedDelimiters.parenOpen.get(cur);
-        if (open === undefined) { result = -1; break; }
+        if (open === undefined) { result = -2; break; }
         const prev = open < prevNonWs.length ? prevNonWs[open] : -1;
         if (prev < 0) { result = open; break; }
         const pch = executable[prev];
         if (pch === ")") {
-          if (isControlHeaderParen(prev)) { result = open; break; }
-          result = -1;
+          if (isControlHeaderParenAt(prev)) { result = open; break; }
+          cur = prev;
+          continue;
+        }
+        if (pch === "]") {
+          cur = prev;
+          continue;
+        }
+        if (pch === "}") {
+          const bOpen = openOf.get(prev);
+          if (bOpen !== undefined && isExpressionBraceAt(bOpen)) {
+            cur = prev;
+            continue;
+          }
+          result = open;
           break;
         }
-        if (pch === "]" || pch === ".") { result = -1; break; }
+        if (pch === ".") { result = -2; break; }
         if (/[\w$]/.test(pch)) {
           let wStart = prev;
           while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
           const word = executable.slice(wStart, prev + 1);
           const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
-          if (beforeWord >= 0 && executable[beforeWord] === ".") { result = -1; break; }
-          if (GROUPING_PREFIX_KEYWORDS.has(word)) { result = open; break; }
-          result = -1;
-          break;
+          if (beforeWord >= 0 && executable[beforeWord] === ".") {
+            cur = prev;
+            continue;
+          }
+          if (GROUPING_PREFIX_KEYWORDS.has(word)) {
+            result = word === "new" ? wStart : open;
+            break;
+          }
+          cur = prev;
+          continue;
         }
         result = open;
+        break;
+      }
+      if (ch === "]") {
+        const open = resolvedDelimiters.bracketOpen.get(cur);
+        if (open === undefined) { result = -2; break; }
+        const prev = open < prevNonWs.length ? prevNonWs[open] : -1;
+        if (prev >= 0 && canEndReceiverExprAt(prev, true)) {
+          cur = prev;
+          continue;
+        }
+        result = open;
+        break;
+      }
+      if (ch === "}") {
+        const open = openOf.get(cur);
+        if (open === undefined) { result = -2; break; }
+        result = open;
+        break;
+      }
+      if (ch === "'" || ch === '"') {
+        let p = cur - 1;
+        while (p >= 0 && executable[p] !== ch && /\s/.test(executable[p]) && steps++ < 512) p--;
+        if (p < 0 || executable[p] !== ch) {
+          capped = steps >= 512;
+          result = -2;
+          break;
+        }
+        result = p;
+        break;
+      }
+      if (ch === "`") {
+        let p = cur - 1;
+        let openTick = -1;
+        while (p >= 0 && steps++ < 512) {
+          const tc = executable[p];
+          if (tc === "`") { openTick = p; break; }
+          if (tc === "}") {
+            const bOpen = openOf.get(p);
+            if (bOpen === undefined) break;
+            p = bOpen > 0 && executable[bOpen - 1] === "$" ? bOpen - 2 : bOpen - 1;
+            continue;
+          }
+          if (/\s/.test(tc)) { p--; continue; }
+          break;
+        }
+        if (openTick < 0) {
+          capped = steps >= 512;
+          result = -2;
+          break;
+        }
+        const prev = openTick < prevNonWs.length ? prevNonWs[openTick] : -1;
+        if (prev >= 0 && canEndReceiverExprAt(prev, false)) {
+          cur = prev;
+          continue;
+        }
+        result = openTick;
         break;
       }
       if (/[\w$]/.test(ch)) {
         let wStart = cur;
         while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
-        const word = executable.slice(wStart, cur + 1);
         const prev = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
         if (prev >= 0 && executable[prev] === ".") {
-          if (prev > 0 && executable[prev - 1] === "?") { result = -1; break; }
-          if (word !== "window" && word !== "globalThis" && word !== "self") { result = -1; break; }
-          const beforeDot = prev < prevNonWs.length ? prevNonWs[prev] : -1;
-          if (beforeDot < 0) { result = -1; break; }
+          const dotIdx = prev > 0 && executable[prev - 1] === "?" ? prev - 1 : prev;
+          const beforeDot = dotIdx < prevNonWs.length ? prevNonWs[dotIdx] : -1;
+          if (beforeDot < 0) { result = -2; break; }
           cur = beforeDot;
           continue;
         }
-        if (NON_RECEIVER_KEYWORDS.has(word)) { result = -1; break; }
-        result = wStart;
+        result = includePrecedingNew(wStart);
         break;
       }
-      result = -1;
+      result = -2;
       break;
     }
-    for (const v of visited) exprStartEndingAtCache.set(v, result);
+    if (capped) {
+      exprStartEndingAtCache.set(endIdx, result);
+    } else {
+      for (const v of visited) exprStartEndingAtCache.set(v, result);
+    }
     return result;
   };
-  const findMemberReceiverSpan = memberOpIndex => {
+  const findMemberReceiverSpan = (memberOpIndex, isBracket = false) => {
     const { prevNonWs } = getDelimiterHierarchy();
     const end = memberOpIndex < prevNonWs.length ? prevNonWs[memberOpIndex] : -1;
-    if (end < 0 || executable[end] === "?") return null;
+    if (!canEndReceiverExprAt(end, isBracket)) return null;
     const start = findExprStartEndingAt(end);
-    if (start < 0) return null;
-    return { start, recvLo: start, recvHi: end + 1 };
+    if (start < 0) {
+      return { start: memberOpIndex, recvLo: -1, recvHi: -1, unresolved: true };
+    }
+    return { start, recvLo: start, recvHi: end + 1, unresolved: false };
   };
   let globalBracketTargets = null;
   const getGlobalBracketTargets = () => {
@@ -4536,8 +4714,9 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     const dynamic = [];
     if (includeAliasedGlobalProps) {
       for (const [openBracket, closeBracket] of resolvedDelimiters.bracketClose) {
-        const recv = findMemberReceiverSpan(openBracket);
-        if (!recv || !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
+        const recv = findMemberReceiverSpan(openBracket, true);
+        if (!recv) continue;
+        if (!recv.unresolved && !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
         const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, openBracket + 1, closeBracket, resolvedDelimiters.parenClose);
         const decoded = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
         if (decoded !== undefined) {
@@ -4891,8 +5070,9 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       if (includeAliasedGlobalProps) {
         const anyDottedRe = new RegExp(`\\.\\s*${id}(?![\\w$])`, "g");
         for (const m of executable.matchAll(anyDottedRe)) {
-          const recv = findMemberReceiverSpan(m.index);
-          if (!recv || !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
+          const recv = findMemberReceiverSpan(m.index, false);
+          if (!recv) continue;
+          if (!recv.unresolved && !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
           globalDottedTargets.push({ start: recv.start, end: m.index + m[0].length });
         }
       } else {
@@ -5176,6 +5356,7 @@ function hasSyntheticDispatchInScript(rawSource, isModule = false) {
   const isBindingVisibleAt = createIsBindingVisibleAt(executable, functions, blockPathAt, isPathPrefix, scopes, delimiters);
   const writeIndexes = createWriteIndexes(executable, literalSource, !isModule, rawSource, delimiters, {
     includeAliasedGlobalProps: true,
+    isBindingVisibleAt,
   });
   return hasSyntheticDispatchInScope({
     executable,
@@ -8062,6 +8243,68 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     if (codeBracketPairsCache === null) codeBracketPairsCache = collectBracketPairsWithPrevToken(executable);
     return codeBracketPairsCache;
   };
+  let targetScanIndexCache = null;
+  const getTargetScanIndex = () => {
+    if (targetScanIndexCache !== null) return targetScanIndexCache;
+    const len = executable.length;
+    const enclosingOpen = new Int32Array(len);
+    const prevNonWs = new Int32Array(len);
+    const prevLevelSemi = new Int32Array(len);
+    const prevLevelComma = new Int32Array(len);
+    const prevLevelAssign = new Int32Array(len);
+    const parentOpen = new Map();
+    const closeOf = new Map();
+    const forHeaderKwIdx = new Map();
+    const stack = [];
+    let lastNonWs = -1;
+    let topSemi = -1;
+    let topComma = -1;
+    let topAssign = -1;
+    for (let idx = 0; idx < len; idx++) {
+      const top = stack.length > 0 ? stack[stack.length - 1] : null;
+      enclosingOpen[idx] = top ? top.open : -1;
+      prevLevelSemi[idx] = top ? top.semi : topSemi;
+      prevLevelComma[idx] = top ? top.comma : topComma;
+      prevLevelAssign[idx] = top ? top.assign : topAssign;
+      prevNonWs[idx] = lastNonWs;
+      const ch = executable[idx];
+      if (!/\s/.test(ch)) lastNonWs = idx;
+      if (ch === "(" || ch === "[" || ch === "{") {
+        parentOpen.set(idx, top ? top.open : -1);
+        stack.push({ open: idx, semi: -1, comma: -1, assign: -1 });
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        if (stack.length > 0) closeOf.set(stack.pop().open, idx);
+      } else if (ch === ";") {
+        if (top) top.semi = idx;
+        else topSemi = idx;
+      } else if (ch === ",") {
+        if (top) top.comma = idx;
+        else topComma = idx;
+      } else if (
+        ch === "=" &&
+        executable[idx + 1] !== "=" &&
+        executable[idx + 1] !== ">" &&
+        executable[idx - 1] !== "=" &&
+        executable[idx - 1] !== "!" &&
+        executable[idx - 1] !== "<" &&
+        executable[idx - 1] !== ">"
+      ) {
+        if (top) top.assign = idx;
+        else topAssign = idx;
+      }
+    }
+    targetScanIndexCache = {
+      enclosingOpen,
+      prevNonWs,
+      prevLevelSemi,
+      prevLevelComma,
+      prevLevelAssign,
+      parentOpen,
+      closeOf,
+      forHeaderKwIdx,
+    };
+    return targetScanIndexCache;
+  };
   const findMemberChainStart = openBracket => {
     let pos = openBracket;
     while (pos > 0) {
@@ -8173,47 +8416,99 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])`,
       "g"
     );
+    const targetScanBudget = { remaining: 4096, exhausted: false };
+    const afterMemberOpRe = /(?:\(|\[|\.(?!\d)|\?\.(?!\d))/y;
+    const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
     const isDestructuringOrForTarget = (memberStart, memberEnd) => {
       let after = memberEnd;
-      while (after < executable.length && /[\s)]/.test(executable[after])) after++;
-      if (/^(?:\(|\[|\.(?!\d)|\?\.(?!\d))/.test(executable.slice(after))) return false;
-      let depth = 0;
-      let sawComma = false;
-      for (let i = memberStart - 1; i >= 0; i--) {
-        const ch = executable[i];
-        if (")]}".includes(ch)) { depth++; continue; }
-        if (depth === 0) {
-          if (ch === ";") return false;
-          if (ch === ",") { sawComma = true; continue; }
-          if (!sawComma && ch === "=" && executable[i + 1] !== "=" && executable[i + 1] !== ">" && executable[i - 1] !== "=" && executable[i - 1] !== "!" && executable[i - 1] !== "<" && executable[i - 1] !== ">") {
-            return false;
-          }
+      while (after < executable.length && /[\s)]/.test(executable[after])) {
+        if (--targetScanBudget.remaining < 0) {
+          targetScanBudget.exhausted = true;
+          return true;
         }
-        if (!"([{".includes(ch)) continue;
-        if (depth > 0) { depth--; continue; }
-        sawComma = false;
+        after++;
+      }
+      afterMemberOpRe.lastIndex = after;
+      if (afterMemberOpRe.test(executable)) return false;
+      if (--targetScanBudget.remaining < 0) {
+        targetScanBudget.exhausted = true;
+        return true;
+      }
+      const {
+        enclosingOpen,
+        prevNonWs,
+        prevLevelSemi,
+        prevLevelComma,
+        prevLevelAssign,
+        parentOpen,
+        closeOf,
+        forHeaderKwIdx,
+      } = getTargetScanIndex();
+      const isForHeaderOpen = openPos => {
+        const kwEnd = openPos < prevNonWs.length ? prevNonWs[openPos] : -1;
+        if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return false;
+        let kwStart = kwEnd;
+        while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
+        const kw = executable.slice(kwStart, kwEnd + 1);
+        if (kw === "for") {
+          const before = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+          return before < 0 || executable[before] !== ".";
+        }
+        if (kw === "await") {
+          const fEnd = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+          if (fEnd < 0 || !/[\w$]/.test(executable[fEnd])) return false;
+          let fStart = fEnd;
+          while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
+          if (executable.slice(fStart, fEnd + 1) !== "for") return false;
+          const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
+          return beforeFor < 0 || executable[beforeFor] !== ".";
+        }
+        return false;
+      };
+      let cur = memberStart;
+      let open = cur < enclosingOpen.length ? enclosingOpen[cur] : -1;
+      while (true) {
+        const semi = cur < prevLevelSemi.length ? prevLevelSemi[cur] : -1;
+        if (semi > open) return false;
+        const assign = cur < prevLevelAssign.length ? prevLevelAssign[cur] : -1;
+        const comma = cur < prevLevelComma.length ? prevLevelComma[cur] : -1;
+        if (assign > open && comma < assign) return false;
+        if (open < 0) return false;
+        if (--targetScanBudget.remaining < 0) {
+          targetScanBudget.exhausted = true;
+          return true;
+        }
+        const ch = executable[open];
+        const prevIdx = open < prevNonWs.length ? prevNonWs[open] : -1;
+        const close = closeOf.get(open) ?? -1;
         if (ch === "(") {
-          if (/(?<![\w$.])for(?:\s+await)?\s*$/.test(executable.slice(0, i))) {
-            const close = findMatchingClose(executable, i, "(", ")");
+          if (isForHeaderOpen(open)) {
             if (close < 0) return true;
-            const header = executable.slice(i + 1, close);
-            const kwIdx = findTopLevelForInOfKeyword(header);
-            if (kwIdx >= 0 && memberEnd <= i + 1 + kwIdx) return true;
-            return false;
+            let kwIdx = forHeaderKwIdx.get(open);
+            if (kwIdx === undefined) {
+              kwIdx = findTopLevelForInOfKeyword(executable.slice(open + 1, close));
+              forHeaderKwIdx.set(open, kwIdx);
+            }
+            return kwIdx >= 0 && memberEnd <= open + 1 + kwIdx;
           }
-          if (/[\w$)\]]\s*$/.test(executable.slice(0, i))) return false;
+          if (prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
+          cur = open;
+          open = parentOpen.get(open) ?? -1;
           continue;
         }
-        if (ch === "[" && /[\w$)\]]\s*$/.test(executable.slice(0, i))) return false;
-        const close = findMatchingClose(executable, i, ch, ch === "[" ? "]" : "}");
+        if (ch === "[" && prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
         if (close < 0) return true;
-        if (/^\s*(?:=(?!=|>)|(?:of|in)\b)/.test(executable.slice(close + 1))) return true;
+        afterCloseWriteRe.lastIndex = close + 1;
+        if (afterCloseWriteRe.test(executable)) return true;
+        cur = open;
+        open = parentOpen.get(open) ?? -1;
       }
-      return false;
     };
     for (const m of literalSource.matchAll(propMemberRe)) {
       if (executable[m.index] !== literalSource[m.index]) continue;
-      if (isDestructuringOrForTarget(m.index, m.index + m[0].length) && !receiverCheck?.(m.index)) return true;
+      if (isDestructuringOrForTarget(m.index, m.index + m[0].length)) {
+        if (targetScanBudget.exhausted || !receiverCheck?.(m.index)) return true;
+      }
     }
     // Check every computed member-access write across all receivers (including document/prototype aliases)
     // before ruling out the receiver, while keeping proven unrelated keys and proven unrelated receivers exempt.
@@ -8383,6 +8678,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
       }
       if (!isWrite && isDestructuringOrForTarget(chainStart, closeBracket + 1)) {
+        if (targetScanBudget.exhausted) return true;
         isWrite = true;
       }
       if (!isWrite) continue;

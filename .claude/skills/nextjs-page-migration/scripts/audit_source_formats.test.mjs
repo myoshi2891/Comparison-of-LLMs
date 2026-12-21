@@ -5244,7 +5244,7 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 		assert.equal(hasSyntheticDispatchInScript(safeSnippet), false, `default-arg safe: ${safeSnippet}`);
 	}
 
-	// 2. Grouped dotted classic global writes invalidate classic global vars while preserving lexical/module/call isolation.
+	// 2. Grouped dotted and call-returned classic global writes invalidate classic global vars while preserving lexical/module isolation.
 	for (const write of [
 		"(window).key = pick();",
 		"((window)).key = pick();",
@@ -5266,6 +5266,12 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 		"({ a: ((self)).key } = names);",
 		"for ([(window).key] of names) {}",
 		"for ({ a: ((window)).key } of names) {}",
+		"pick(window).key = pick();",
+		"getFn()(window).key = pick();",
+		"arr[0](window).key = pick();",
+		"++pick(window).key;",
+		"for (pick(window).key of names) {}",
+		"[pick(window).key] = names;",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `classic var: ${write}`);
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `classic let: ${write}`);
@@ -5274,12 +5280,6 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `module var: ${write}`);
 	}
 	for (const nonWrite of [
-		"pick(window).key = pick();",
-		"getFn()(window).key = pick();",
-		"arr[0](window).key = pick();",
-		"++pick(window).key;",
-		"for (pick(window).key of names) {}",
-		"[pick(window).key] = names;",
 		"if ((window).key) ++x;",
 		"(window).key\n++x;",
 		"++(window).key.prop;",
@@ -5287,6 +5287,11 @@ test("handles parameter default shadowing, grouped dotted classic global writes,
 		"for (const n of [(window).key]) {}",
 		"const x = (window).key;",
 		"(window).other = pick();",
+		"if (pick(window).key) ++x;",
+		"++pick(window).key.prop;",
+		"[pick(window).key.prop] = names;",
+		"const x = pick(window).key;",
+		"pick(window).other = pick();",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${nonWrite} ${use}`, false), false, `non-write: ${nonWrite}`);
 	}
@@ -5657,4 +5662,172 @@ test("memoizes and bounds classifyRemovalCallback, tracks global-alias direct pr
 	const tNested = performance.now();
 	assert.equal(hasSyntheticDispatchInScript(deepNestedDestr), true, "deeply nested write-target scan must stay bounded");
 	assert.ok(performance.now() - tNested < 1000, "bounded nested write-target scan must stay fast");
+});
+
+test("checks callable-scope visibility before excluding dotted, bracket, and reflective global writes while keeping non-shadowing controls excluded", () => {
+	const use = `window[key](0, 0);`;
+	const shadowedWrites = [
+		// Dotted writes through receivers shadowed by callable scopes that shadowRe misses
+		"const obj = {}; ({ m(obj) { obj.key = 'dispatchEvent'; } }).m(window);",
+		"const obj = {}; ({ set m(obj) { obj.key = 'dispatchEvent'; } }).m = window;",
+		"const obj = {}; ({ m(a = fn(), obj) { obj.key = 'dispatchEvent'; } }).m(1, window);",
+		"const obj = {}; ((a = fn(), obj) => { obj.key = 'dispatchEvent'; })(1, window);",
+		"const obj = {}; ({ m(x = (obj.key = 'dispatchEvent'), obj) {} }).m(undefined, window);",
+		"const obj = {}; obj.other = 1; ({ m(x = (obj.key = 'dispatchEvent'), obj) {} }).m(undefined, window);",
+		"const obj = {}; ({ m(obj) { const a = obj; a.key = 'dispatchEvent'; } }).m(window);",
+		// Bracket writes
+		"const obj = {}; ({ m(obj) { obj['key'] = 'dispatchEvent'; } }).m(window);",
+		"const obj = {}; ({ m(obj) { obj['k' + 'ey'] = 'dispatchEvent'; } }).m(window);",
+		"const obj = {}; obj['other'] = 1; ({ m(x = (obj['key'] = 'dispatchEvent'), obj) {} }).m(undefined, window);",
+		// Reflective writes (target and Reflect.set receiver)
+		"const obj = {}; ({ m(obj) { Object.defineProperty(obj, 'key', { value: 'dispatchEvent' }); } }).m(window);",
+		"const obj = {}; ({ m(obj) { Reflect.set(obj, 'key', 'dispatchEvent'); } }).m(window);",
+		"const obj = {}; ({ m(obj) { Reflect.set({}, 'key', 'dispatchEvent', obj); } }).m(window);",
+		"const obj = {}; ({ m(obj) { Object.assign(obj, { key: 'dispatchEvent' }); } }).m(window);",
+		"const obj = {}; Object.defineProperty(obj, 'other', { value: 1 }); ({ m(x = Object.defineProperty(obj, 'key', { value: 'dispatchEvent' }), obj) {} }).m(undefined, window);",
+	];
+	for (const write of shadowedWrites) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `shadowed classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `shadowed classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `shadowed module var: ${write}`);
+	}
+
+	const nonShadowingControls = [
+		"const obj = {}; ({ m(other) { obj.key = 'dispatchEvent'; } }).m(window);",
+		"const obj = {}; ({ m(other) { obj['key'] = 'dispatchEvent'; } }).m(window);",
+		"const obj = {}; ({ m(other) { Object.defineProperty(obj, 'key', { value: 'dispatchEvent' }); } }).m(window);",
+		"const obj = {}; ({ m(other) { Reflect.set(obj, 'key', 'dispatchEvent'); } }).m(window);",
+		"const obj = {}; ({ set m(other) { obj.key = 'dispatchEvent'; } }).m = window;",
+		"const obj = {}; ({ m(a = fn(), other) { obj.key = 'dispatchEvent'; } }).m(1, window);",
+		"const obj = {}; ((a = fn(), other) => { obj.key = 'dispatchEvent'; })(1, window);",
+		"const obj = {}; obj.other = 1; ({ m(x = (obj.key = 'dispatchEvent'), other) {} }).m(undefined, window);",
+		"const obj = {}; function other(obj) { return obj; } obj.key = 'dispatchEvent';",
+		"const obj = {}; ({ m(obj) { return obj; } }); obj['key'] = 'dispatchEvent';",
+		"const obj = {}; ({ m(obj) { return obj; } }); Object.defineProperty(obj, 'key', { value: 'dispatchEvent' });",
+	];
+	for (const safeWrite of nonShadowingControls) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${safeWrite} ${use}`, false), false, `non-shadowing control: ${safeWrite}`);
+	}
+
+	// Verify rendererSuffix fallback path (without pre-passed isBindingVisibleAt) also catches shadowed reflective writes on global classic var.
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page);
+	const shadowedRendererScript = [
+		`const c = document.querySelector('#c1');`,
+		`const s = c.querySelector('script');`,
+		`var src = s.textContent;`,
+		`const obj = {};`,
+		`({ m(obj) { Object.defineProperty(obj, 'src', { value: 'x' }); } }).m(window);`,
+		`mermaid.render('x', src);`,
+	].join(" ");
+	assert.equal(run(shadowedRendererScript).status, 1, "shadowed reflective write in rendererSuffix must not be excluded");
+
+	const controlRendererScript = [
+		`const c = document.querySelector('#c1');`,
+		`const s = c.querySelector('script');`,
+		`var src = s.textContent;`,
+		`const obj = {};`,
+		`({ m(other) { Object.defineProperty(obj, 'src', { value: 'x' }); } }).m(window);`,
+		`mermaid.render('x', src);`,
+	].join(" ");
+	assert.equal(run(controlRendererScript).status, 0, "non-shadowing reflective write in rendererSuffix must remain excluded");
+});
+
+test("retains unsupported or unresolved receivers as potentially global while excluding proven unrelated receivers and bounding creator-property target scans", () => {
+	const use = `window[key](0, 0);`;
+	const unresolvedReceiverWrites = [
+		"pick(window).key = 'dispatchEvent';",
+		"pick(window)['key'] = 'dispatchEvent';",
+		"pick(window)['k' + 'ey'] = 'dispatchEvent';",
+		"const p = 'key'; pick(window)[p] = 'dispatchEvent';",
+		"obj.getWin().key = 'dispatchEvent';",
+		"obj.getWin()['key'] = 'dispatchEvent';",
+		"getFn()(window).key = 'dispatchEvent';",
+		"arr[0].key = 'dispatchEvent';",
+		"arr[0]['key'] = 'dispatchEvent';",
+		"box.win.key = 'dispatchEvent';",
+		"box.win['key'] = 'dispatchEvent';",
+		"[window][0].key = 'dispatchEvent';",
+		"++pick(window).key;",
+		"++pick(window)['key'];",
+		"(pick(window).key) = 'dispatchEvent';",
+		"[pick(window).key] = ['dispatchEvent'];",
+		"({ a: pick(window)['key'] } = { a: 'dispatchEvent' });",
+		"for (pick(window).key of ['dispatchEvent']) {}",
+		"for (pick(window)['key'] of ['dispatchEvent']) {}",
+		"tag`x`.key = 'dispatchEvent';",
+		"tag`x`['key'] = 'dispatchEvent';",
+		"new Box(window).key = 'dispatchEvent';",
+		`a${".p".repeat(550)}.key = 'dispatchEvent';`,
+		`a${".p".repeat(550)}['key'] = 'dispatchEvent';`,
+	];
+	for (const write of unresolvedReceiverWrites) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `unresolved receiver classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `unresolved receiver classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `unresolved receiver module var: ${write}`);
+	}
+
+	const safeControls = [
+		"const obj = {}; obj.key = 'dispatchEvent';",
+		"const obj = {}; obj['key'] = 'dispatchEvent';",
+		"({}).key = 'dispatchEvent';",
+		"({})['key'] = 'dispatchEvent';",
+		"[1, 2]['key'] = 'dispatchEvent';",
+		"const p = 'other'; pick(window)[p] = 'dispatchEvent';",
+		"const other = 1; [other] = ['dispatchEvent'];",
+		"if (cond) [other] = ['dispatchEvent'];",
+		"{ const x = 1; } [other] = ['dispatchEvent'];",
+		"const a = ['key'];",
+		"const o = { ['key']: 1 };",
+		"const fn = pick(window)[unknownKey];",
+	];
+	for (const safeWrite of safeControls) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${safeWrite} ${use}`, false), false, `safe receiver control: ${safeWrite}`);
+	}
+
+	// Creator-property validation backward target scan must stay bounded while preserving small ordinary statements.
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page);
+	const tail = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);`;
+	const creatorBody = (prefix) =>
+		`${prefix} const box = document.createElement('div'); box.innerHTML = '<div id="c1"></div>'; ${tail}`;
+
+	for (const safeSmall of [
+		"const d = document; const fn = d.createElement;",
+		"const d = document; const arr = [d.createElement, d.createElement];",
+		"const d = document; const [x] = [d.createElement];",
+		"const d = document; for (const x of [d.createElement]) {}",
+		"const d = document; [{ a = d.createElement }] = list;",
+		"const d = document; fn(a, b, d.createElement);",
+	]) {
+		assert.equal(run(creatorBody(safeSmall)).status, 0, `small safe creator read: ${safeSmall}`);
+	}
+	for (const unsafeSmall of [
+		"const d = document; [d.createElement] = [fn];",
+		"const d = document; [x = 1, d.createElement] = [1, fn];",
+		"const d = document; ({ a: d.createElement } = obj);",
+		"const d = document; for (d.createElement of fns) {}",
+		"const d = document; [(d.createElement)] = [fn];",
+	]) {
+		assert.equal(run(creatorBody(unsafeSmall)).status, 1, `small unsafe creator write: ${unsafeSmall}`);
+	}
+
+	const manyReads = `const d = document; const arr = [${"d.createElement, ".repeat(5000)}];`;
+	const tMany = performance.now();
+	assert.equal(run(creatorBody(manyReads)).status, 1, "exhausted creator target scan on document reads must leave creator unresolved");
+	assert.ok(performance.now() - tMany < 1500, "bounded creator target scan must stay fast for repeated reads");
+
+	const manyUnrelatedReads = `const obj = {}; const arr = [${"obj.createElement, ".repeat(5000)}];`;
+	const tUnrelated = performance.now();
+	assert.equal(run(creatorBody(manyUnrelatedReads)).status, 1, "exhausted creator target scan on unrelated receiver reads must leave creator unresolved");
+	assert.ok(performance.now() - tUnrelated < 1500, "bounded creator target scan on unrelated reads must stay fast");
+
+	const deepNestedReads = `const d = document; ${"[".repeat(5000)}d.createElement${"]".repeat(5000)};`;
+	const tNested = performance.now();
+	assert.equal(run(creatorBody(deepNestedReads)).status, 1, "exhausted creator target scan on deep nesting must leave creator unresolved");
+	assert.ok(performance.now() - tNested < 1500, "bounded creator target scan on deep nesting must stay fast");
 });
