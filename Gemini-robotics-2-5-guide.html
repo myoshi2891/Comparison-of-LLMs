@@ -2861,6 +2861,7 @@
           return my, mx
     </script>
     <script type="text/plain" id="code-src-4" data-lang="python">
+      import copy
       import math
 
       from google import genai
@@ -2962,7 +2963,8 @@
 
       def function_response_part(fc, payload: dict) -> types.Part:
           # 呼び出しの id を(None の場合も含め)そのまま返し、並列呼び出しと結果を対応付ける。
-          return types.Part(function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=payload))
+          # 実行器が後からネストした状態を更新しても履歴に残る結果が変わらないよう深くコピーする。
+          return types.Part(function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=copy.deepcopy(payload)))
 
 
       def run_task(contents: list, task_state: dict, execute_on_robot, estop_active, image_to_base) -> str:
@@ -3529,7 +3531,11 @@
             }
           }
         } else {
-          sb.inert = !sb.classList.contains('open');
+          const closed = !sb.classList.contains('open');
+          if (closed && sb.contains(document.activeElement)) {
+            menuBtn.focus();
+          }
+          sb.inert = closed;
         }
       };
       menuBtn.addEventListener('click', () => setMenu(!sb.classList.contains('open')));
