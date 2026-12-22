@@ -5831,3 +5831,104 @@ test("retains unsupported or unresolved receivers as potentially global while ex
 	assert.equal(run(creatorBody(deepNestedReads)).status, 1, "exhausted creator target scan on deep nesting must leave creator unresolved");
 	assert.ok(performance.now() - tNested < 1500, "bounded creator target scan on deep nesting must stay fast");
 });
+
+test("requires binding analysis before skipping undefined in reflective writes and Object.assign", () => {
+	const use = `window[key](0, 0);`;
+	const shadowedUndefinedWrites = [
+		"(function(undefined) { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); })(window);",
+		"(function(undefined) { Object.defineProperties(undefined, { key: { value: 'dispatchEvent' } }); })(window);",
+		"(function(undefined) { Reflect.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); })(window);",
+		"(function(undefined) { Reflect.set(undefined, 'key', 'dispatchEvent'); })(window);",
+		"(function(undefined) { const o = {}; Reflect.set(o, 'key', 'dispatchEvent', undefined); })(window);",
+		"(function(undefined) { Reflect.deleteProperty(undefined, 'key'); })(window);",
+		"(function(undefined) { Object.assign(undefined, { key: 'dispatchEvent' }); })(window);",
+		"(function(undefined) { Object.setPrototypeOf(undefined, proto); })(window);",
+		"(function(undefined) { Object.defineProperty.bind(null, undefined); })(window);",
+		"(undefined => { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); })(window);",
+		"((undefined) => { Reflect.set(undefined, 'key', 'dispatchEvent'); })(window);",
+		"({ m(undefined) { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); } }).m(window);",
+		"(function(undefined) { const t = undefined; Object.defineProperty(t, 'key', { value: 'dispatchEvent' }); })(window);",
+		"(function(undefined) { undefined.key = 'dispatchEvent'; })(window);",
+		"{ const undefined = window; Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"{ let undefined = window; Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"(function() { var undefined = window; Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); })();",
+		"try { throw window; } catch (undefined) { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"try { throw { a: window }; } catch ({ [getKey()]: undefined }) { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"with (obj) { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"(function(undefined) { Object.assign(window, undefined); })({ key: 'dispatchEvent' });",
+		"(function(undefined) { Object.assign(window, (undefined)); })({ key: 'dispatchEvent' });",
+		"(undefined => { Object.assign(window, undefined); })({ key: 'dispatchEvent' });",
+		"{ const undefined = { key: 'dispatchEvent' }; Object.assign(window, undefined); }",
+		"{ let undefined = { key: 'dispatchEvent' }; Object.assign(window, undefined); }",
+		"(function() { var undefined = { key: 'dispatchEvent' }; Object.assign(window, undefined); })();",
+		"try { throw { key: 'dispatchEvent' }; } catch (undefined) { Object.assign(window, undefined); }",
+		"with (obj) { Object.assign(window, undefined); }",
+	];
+	for (const write of shadowedUndefinedWrites) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, false), true, `shadowed undefined classic var: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${write} ${use}`, false), false, `shadowed undefined classic let: ${write}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${write} ${use}`, true), false, `shadowed undefined module var: ${write}`);
+	}
+
+	const globalUndefinedControls = [
+		"Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' });",
+		"Object.defineProperty((undefined), 'key', { value: 'dispatchEvent' });",
+		"Reflect.set(undefined, 'key', 'dispatchEvent');",
+		"Object.assign(window, undefined);",
+		"Object.assign(window, (undefined), { other: 1 });",
+		"const t = undefined; Object.defineProperty(t, 'key', { value: 'dispatchEvent' });",
+		"{ const undefined = window; } Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' });",
+		"{ const undefined = { key: 'dispatchEvent' }; } Object.assign(window, undefined);",
+		"{ const undefined = {}; Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); }",
+		"(x => { Object.defineProperty(undefined, 'key', { value: 'dispatchEvent' }); })(window);",
+		"(x => { Object.assign(window, undefined); })({ key: 'dispatchEvent' });",
+	];
+	for (const control of globalUndefinedControls) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${control} ${use}`, false), false, `global undefined control: ${control}`);
+	}
+
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (body) => audit(`${card}<script>${body}</script>`, page);
+	const base = `const c = document.querySelector('#c1'); const s = c.querySelector('script'); var src = s.textContent;`;
+	assert.equal(
+		run(`${base} (function(undefined) { Object.defineProperty(undefined, 'src', { value: 'x' }); })(window); mermaid.render('x', src);`).status,
+		1,
+		"shadowed undefined reflective write in rendererSuffix must not be skipped"
+	);
+	assert.equal(
+		run(`${base} (function(undefined) { Object.assign(window, undefined); })({ src: 'x' }); mermaid.render('x', src);`).status,
+		1,
+		"shadowed undefined Object.assign source in rendererSuffix must not be skipped"
+	);
+	assert.equal(
+		run(`${base} Object.defineProperty(undefined, 'src', { value: 'x' }); Object.assign(window, undefined); mermaid.render('x', src);`).status,
+		0,
+		"unshadowed global undefined in rendererSuffix must remain skipped"
+	);
+});
+
+test("collects catch bindings using matched delimiters when computed keys contain nested parentheses", () => {
+	const shadowedCatchCases = [
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [getProp()]: key }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [foo(bar())]: key }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [(a)]: { [b()]: key } }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [getProp()]: key = fallback() }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ([{ [getProp()]: key }]) { window[key](0, 0); }",
+	];
+	for (const code of shadowedCatchCases) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `catch-bound key must stay unresolved (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), true, `catch-bound key must stay unresolved (module): ${code}`);
+	}
+
+	const nonShadowingCatchControls = [
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [getProp(key)]: other }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [getProp()]: other = fallback(key) }) { window[key](0, 0); }",
+		"const key = 'scrollTo'; try { throw obj; } catch ({ [getProp()]: key }) {} window[key](0, 0);",
+	];
+	for (const code of nonShadowingCatchControls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `non-shadowing catch control (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `non-shadowing catch control (module): ${code}`);
+	}
+});

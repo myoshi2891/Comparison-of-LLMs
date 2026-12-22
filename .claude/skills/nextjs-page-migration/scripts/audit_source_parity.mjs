@@ -725,9 +725,17 @@ function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name
   return matchedBodyStart;
 }
 
-function catchHeaderBindsName(beforeBlock, name) {
-  const catchMatch = /(?<![\p{ID_Continue}$.])catch\s*\(([^()]*)\)\s*$/u.exec(beforeBlock);
-  return catchMatch !== null && collectDeclaredBindings(catchMatch[1], 0, false, false).some(b => b.name === name);
+function catchHeaderBindsName(beforeBlock, name, delimiters = null) {
+  const trimmed = beforeBlock.trimEnd();
+  if (!trimmed.endsWith(")")) return false;
+  const closeParen = trimmed.length - 1;
+  const openParen = delimiters?.parenOpen?.get(closeParen) ?? findMatchingOpenParen(trimmed, closeParen);
+  if (openParen < 0) return false;
+  const beforeParen = trimmed.slice(0, openParen).trimEnd();
+  const catchHead = /(?<![\p{ID_Continue}$.])catch$/u.exec(beforeParen);
+  if (!catchHead || /\.\s*$/.test(beforeParen.slice(0, catchHead.index))) return false;
+  const header = trimmed.slice(openParen + 1, closeParen);
+  return collectDeclaredBindings(header, 0, false, false).some(b => b.name === name);
 }
 
 function forHeaderDeclares(beforeBlock, bindingName, allowVar = false) {
@@ -4442,6 +4450,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, result);
     return result;
   };
+  const isProvenGlobalUndefinedAt = refPos => getIsBindingVisibleAt()("undefined", -1, [], refPos);
   const canSpanBeGlobalTarget = (rawLo, rawHi, seen = new Set()) => {
     const resolvedDelimiters = getDelimiters();
     const { lo, hi } = stripOuterParensSpan(executable, rawLo, rawHi, resolvedDelimiters.parenClose);
@@ -4451,7 +4460,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     if (executable[lo] === "{" && resolvedDelimiters.braceClose.get(lo) === hi - 1) return false;
     if (executable[lo] === "[" && resolvedDelimiters.bracketClose.get(lo) === hi - 1) return false;
     if (
-      /^(?:null|undefined|true|false)$/.test(expr) ||
+      /^(?:null|true|false)$/.test(expr) ||
+      (expr === "undefined" && isProvenGlobalUndefinedAt(lo)) ||
       /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(expr) ||
       /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(expr)
     ) {
@@ -4892,7 +4902,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         for (let idx = 1; idx < realArgs.length; idx++) {
           const { lo: sLo, hi: sHi } = stripOuterParensSpan(executable, realArgs[idx].lo, realArgs[idx].hi, resolvedDelimiters.parenClose);
           const sExpr = executable.slice(sLo, sHi);
-          if (/^(?:null|undefined|true|false)$/.test(sExpr) ||
+          if (/^(?:null|true|false)$/.test(sExpr) ||
+              (sExpr === "undefined" && isProvenGlobalUndefinedAt(sLo)) ||
               /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(sExpr)) {
             continue;
           }
@@ -5264,7 +5275,7 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
     // Reject if any enclosing catch or for-header block narrower than declPath shadows bindingName.
     for (const block of refPath.slice(declPath.length)) {
       const beforeBlock = executable.slice(0, block);
-      if (catchHeaderBindsName(beforeBlock, bindingName) || forHeaderDeclares(beforeBlock, bindingName, true)) return false;
+      if (catchHeaderBindsName(beforeBlock, bindingName, delimiters) || forHeaderDeclares(beforeBlock, bindingName, true)) return false;
     }
     // Reject if any enclosing `with` statement narrower than declPath can intercept the lookup.
     for (const ws of getWithStatements()) {
