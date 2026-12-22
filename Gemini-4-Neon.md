@@ -485,6 +485,9 @@ flowchart TD
 
 ```python
 import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import math
 import time
 from google import genai
 from google.genai import errors, types
@@ -548,6 +551,53 @@ def is_transient_poll_error(exc: Exception) -> bool:
     }
 
 
+def get_retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+
+    def read_header(target: str) -> str | None:
+        if hasattr(headers, "items"):
+            for name, value in headers.items():
+                if str(name).lower() == target:
+                    return str(value).strip()
+        elif hasattr(headers, "get"):
+            value = headers.get(target)
+            if value is not None:
+                return str(value).strip()
+        return None
+
+    candidates: list[float] = []
+    raw_ms = read_header("retry-after-ms")
+    if raw_ms:
+        try:
+            delay_ms = float(raw_ms)
+        except ValueError:
+            delay_ms = -1.0
+        if math.isfinite(delay_ms) and delay_ms >= 0:
+            candidates.append(delay_ms / 1000.0)
+
+    raw = read_header("retry-after")
+    if raw:
+        try:
+            delay = float(raw)
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                retry_at = None
+            if retry_at is not None:
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                candidates.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+        else:
+            if math.isfinite(delay) and delay >= 0:
+                candidates.append(delay)
+
+    return max(candidates) if candidates else None
+
+
 async def poll_until_done(initial_interaction):
     current = initial_interaction
     poll_retries = 0
@@ -606,8 +656,12 @@ async def poll_until_done(initial_interaction):
                     poll_retries += 1
                     if poll_retries > MAX_POLL_RETRIES:
                         raise
-                    check_deadline(current.status)
-                    next_wait = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
+                    remaining = check_deadline(current.status)
+                    backoff = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
+                    retry_after = get_retry_after_seconds(exc)
+                    if retry_after is not None and retry_after >= remaining:
+                        raise timeout_error(current.status)
+                    next_wait = max(backoff, retry_after) if retry_after is not None else backoff
     finally:
         poll_client.close()
 
