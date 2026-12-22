@@ -1394,25 +1394,25 @@ body.has-common-header {
   }
 
   /*
-   * 表示するカテゴリは常に 1 つ。優先順位: ホバー中 > クリックで開いたもの > 既定
-   * （現在地を含むカテゴリ、無ければ先頭）。ホバーとクリックの 2 枚が重ならず、
-   * パネルを開いた直後に右側が空にもならない。
+   * 表示するカテゴリは常に 1 つ。優先順位: 開いたもの（クリック／キーボード操作） > ホバー中 > 既定
+   * （現在地を含むカテゴリ、無ければ先頭）。開いたカテゴリがある間は別カテゴリへのホバーで
+   * 隠れず、キーボード操作で展開したカテゴリのリンクへ確実に到達できるようにする。
    */
   .ch-megamenu > .ch-subdropdown > .ch-subsubmenu {
     display: none;
   }
 
-  .ch-megamenu > .ch-subdropdown:hover > .ch-subsubmenu,
-  .ch-megamenu:not(:has(> .ch-subdropdown:hover)) > .ch-subdropdown-open > .ch-subsubmenu,
-  .ch-megamenu:not(:has(> .ch-subdropdown:hover, > .ch-subdropdown-open))
+  .ch-megamenu > .ch-subdropdown-open > .ch-subsubmenu,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subsubmenu,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover))
     > .ch-subdropdown-default
     > .ch-subsubmenu {
     display: grid;
   }
 
-  .ch-megamenu > .ch-subdropdown:hover > .ch-subdropdown-toggle,
-  .ch-megamenu:not(:has(> .ch-subdropdown:hover)) > .ch-subdropdown-open > .ch-subdropdown-toggle,
-  .ch-megamenu:not(:has(> .ch-subdropdown:hover, > .ch-subdropdown-open))
+  .ch-megamenu > .ch-subdropdown-open > .ch-subdropdown-toggle,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subdropdown-toggle,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover))
     > .ch-subdropdown-default
     > .ch-subdropdown-toggle {
     background-color: rgba(88, 166, 255, 0.1);

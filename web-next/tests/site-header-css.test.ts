@@ -289,17 +289,18 @@ describe("site header Providers mega menu", () => {
     expect(rem(insetLeft)).toBe(panelPadding + railWidth);
   });
 
-  // 表示の優先順位: ホバー中 > クリックで開いたもの > 既定（現在地または先頭）。
-  // 該当しないカテゴリは隠し、ホバーとクリックの 2 枚が重ならないようにする。
-  it("shows exactly one category by hover, then click, then default", () => {
+  // 表示の優先順位: 開いたもの（クリック／キーボード操作） > ホバー中 > 既定（現在地または先頭）。
+  // 開いたカテゴリがある間は別カテゴリへのホバーで隠れず、キーボードでリンクへ到達できる。
+  // 該当しないカテゴリは隠し、常に 1 枚だけを表示する。
+  it("shows exactly one category by open, then hover, then default", () => {
     expect(singleRule(DESKTOP, [".ch-megamenu > .ch-subdropdown > .ch-subsubmenu"])).toEqual({
       display: "none",
     });
     expect(
       singleRule(DESKTOP, [
-        ".ch-megamenu > .ch-subdropdown:hover > .ch-subsubmenu",
-        ".ch-megamenu:not(:has(> .ch-subdropdown:hover)) > .ch-subdropdown-open > .ch-subsubmenu",
-        ".ch-megamenu:not(:has(> .ch-subdropdown:hover, > .ch-subdropdown-open)) > .ch-subdropdown-default > .ch-subsubmenu",
+        ".ch-megamenu > .ch-subdropdown-open > .ch-subsubmenu",
+        ".ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subsubmenu",
+        ".ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover)) > .ch-subdropdown-default > .ch-subsubmenu",
       ])
     ).toEqual({ display: "grid" });
   });
@@ -307,9 +308,9 @@ describe("site header Providers mega menu", () => {
   it("highlights the rail item of the shown category with the same precedence", () => {
     expect(
       singleRule(DESKTOP, [
-        ".ch-megamenu > .ch-subdropdown:hover > .ch-subdropdown-toggle",
-        ".ch-megamenu:not(:has(> .ch-subdropdown:hover)) > .ch-subdropdown-open > .ch-subdropdown-toggle",
-        ".ch-megamenu:not(:has(> .ch-subdropdown:hover, > .ch-subdropdown-open)) > .ch-subdropdown-default > .ch-subdropdown-toggle",
+        ".ch-megamenu > .ch-subdropdown-open > .ch-subdropdown-toggle",
+        ".ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subdropdown-toggle",
+        ".ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover)) > .ch-subdropdown-default > .ch-subdropdown-toggle",
       ])
     ).toEqual({
       "background-color": "rgba(88, 166, 255, 0.1)",
