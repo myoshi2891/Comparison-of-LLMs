@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Updated 2026-12-20
+Updated 2026-12-23
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -10,7 +10,7 @@ AIモデルの時間別コスト計算機 + AI ツール導入ガイド群。Pyt
 
 ## アーキテクチャ
 
-グローバルナビを更新（2026-12-20）。Providers ▸ Google 21 件・Claude 15 件の縦 1 列フライアウトが画面外へはみ出していたため、Providers をメガメニューに変更した。左にカテゴリのレール、右に縦スクロールできる多列グリッドを置き、表示はホバー > クリック > 既定（現在地のカテゴリ、無ければ先頭）の順で決まる。フラットなドロップダウンとモバイルメニューは画面の高さで打ち切ってスクロールさせ、パネルは不透明に近い背景にした。ヘッダーのハンバーガー切替は 1200px へ引き上げた。DOM 構造・nav-links・registry は変更していない。全体 Vitest 246 files／3,229 tests・型検査・対象 Biome が成功。npm・ビルドは未実行で、目視確認はユーザー担当。詳細は `docs/PROGRESS.md` を参照。
+グローバルナビを更新（2026-12-20）。Providers ▸ Google 21 件・Claude 15 件の縦 1 列フライアウトが画面外へはみ出していたため、Providers をメガメニューに変更した。左にカテゴリのレール、右に縦スクロールできる多列グリッドを置き、表示は開いたカテゴリ（クリック／キーボード操作） > ホバー > 既定（現在地のカテゴリ、無ければ先頭）の順で決まる。フラットなドロップダウンとモバイルメニューは画面の高さで打ち切ってスクロールさせ、パネルは不透明に近い背景にした。ヘッダーのハンバーガー切替は 1200px へ引き上げた。DOM 構造・nav-links・registry は変更していない。全体 Vitest 246 files／3,229 tests・型検査・対象 Biome が成功。npm・ビルドは未実行で、目視確認はユーザー担当。詳細は `docs/PROGRESS.md` を参照。
 
 Gemini 4 Hydrogen `/google/hydrogen-guide` を追加（2026-12-20）。指定HTMLの全 21 見出し・12 段落・6 リスト（31 項目）・12 表 81 行・3 コード例（highlight.js 11.9.0 全 133 トークン）・6 Mermaid 図解・callout 3 件（`.note`×1 / `.warn`×2）・11 目次リンク・25 外部リンク・42 CSS 規則を Pure JSX と CSS Modules へ完全転写。原本固定の 40 契約（ページ 31／操作 9）、全体 Vitest 245 files／3,204 tests、型検査・対象 Biome 8 files・HTML 原本監査 exit 0・6 図構文解析が成功。`TocObserver` は行／関数／文 100%、分岐 90.32%。270px 固定目次・900px 通常フロー目次・点と番号・入れ子・全列左寄せ・コード空白を保持。registry の Google カテゴリ（109 ルート／109 エントリ）へ登録し、追加・確認日は 2026-12-20、本文の情報基準日 2026-12-03 を維持。HTML／Markdown 原本は `archive/html/Google/`・`archive/md/Google/` へ内容無変更保存。npm・ビルド未実行、目視確認はユーザー担当（`localhost:3000/google/hydrogen-guide`）。詳細は `docs/PROGRESS.md` を参照。
 
@@ -601,7 +601,7 @@ Playwright ブラウザバイナリ（`/root/.cache/ms-playwright/`）はバイ�
 - **ページレジストリ（`web-next/lib/page-registry.ts`）が全ページメタデータの SSoT**: 鮮度表示（`PageFreshness`）・What's New（`/whats-new`）・`sitemap.ts`・**ナビゲーション**・**RSS（`/rss.xml`）**・**横断検索（`/search`）**・**関連ページリンク（`RelatedPages`）** はすべて registry から導出する。属性を各 page.tsx に複製しない（複製した結果 sitemap が 24/55 ルートで腐った経緯がある）。**新規ページを追加したら registry への登録が必須** — 登録すればナビにも自動的に載る。`web-next/tests/page-registry-coverage.test.ts` が登録漏れ・幽霊エントリを、`web-next/tests/nav-derivation.test.ts` が registry ⇔ ナビの全単射を機械検知する。`lastReviewed`（最終確認日）は月次更新で当日日付へ書き戻す（`.claude/skills/monthly-update/`）
 - **ナビは registry からの導出。`nav-links.ts` への直書きは禁止**（F-4' / `plans/008-nav-regrouping-f4.md`, 2026-07-14）: `web-next/components/site/nav-links.ts` は `buildNavLinks(pageRegistry)` の結果であり、手書きのリンクデータを持たない（以前は 170 行の手書きデータで registry と二重管理になっていた）。トップレベルは 8 グループ（Home / Providers / Agent 開発 / 開発プロセス / 運用・品質 / モデル・データ / 検索 / What's New。F-5 で「検索」を追加）で、**2 段ネストするのは Providers のみ**。グループの並び順とネスト対象は `web-next/lib/nav-taxonomy.ts` が持つ（registry のエントリは slug 昇順のため表示順を表現できない）。ドロップダウン内のリーフは `addedAt` 昇順 → `slug` 昇順。未知の `group` や Providers の `category` 欠落はビルド時に throw する（silent drop でページがナビから消えるのを防ぐため）
 - **グローバルナビは件数が増えても画面内に収まる構造を CSS で保つ**（2026-12-20）:
-  - サブグループを持つドロップダウン（Providers）には、`SiteHeader.tsx` が `.ch-dropdown-mega`／`.ch-megamenu`／`.ch-subdropdown-default` を付ける。`globals.css` はこれをメガメニューとして描く（レールと多列グリッド。表示の優先順位は `:has()` でホバー > クリック > 既定）。
+  - サブグループを持つドロップダウン（Providers）には、`SiteHeader.tsx` が `.ch-dropdown-mega`／`.ch-megamenu`／`.ch-subdropdown-default` を付ける。`globals.css` はこれをメガメニューとして描く（レールと多列グリッド。表示の優先順位は `:has()` で開いたカテゴリ > ホバー > 既定。カテゴリを開いている間は、別カテゴリへホバーしても切り替わらない）。
   - パネルは必ず画面の高さで打ち切り、`overflow-y: auto` にする。**`.ch-megamenu` と素の `.ch-submenu` には overflow を付けない**（内側の絶対配置パネルが切り取られるため）。
   - `.ch-nav` の `backdrop-filter` が backdrop root になるので、内側のパネルの `backdrop-filter` は効かない。パネルの背景は `--ch-panel-bg`（不透明度 0.98）で描く。
   - ヘッダーのブレークポイントは 1200px／1201px。トップ行が約 1,200px を必要とするためで、免責バナーの 768px／480px とは独立している。

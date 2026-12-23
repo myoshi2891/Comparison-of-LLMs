@@ -2,7 +2,7 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-12-20**
+> - 最終更新日: **Updated 2026-12-23**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
@@ -11,7 +11,7 @@
 - 背景: registry の増加で Providers ▸ Google が 21 件・Claude が 15 件になり、2 段目フライアウト（`.ch-subsubmenu`）が縦 1 列・高さ上限なしで画面下へはみ出していた。モバイルの `.ch-links` も展開時にスクロールできなかった。パネルは 0.85 透過で、入れ子の `backdrop-filter` も効かない（`.ch-nav` が backdrop root のため）。そのため背後の表が透けていた。
 - 実装: Providers をヘッダー直下の幅広パネルへ変更した。
   - 左はカテゴリのレール（12rem）、右は `repeat(auto-fill, minmax(15rem, 1fr))` の縦スクロール可能なグリッド。
-  - 表示の優先順位は `:has()` で決める（ホバー中 > クリックで開いたもの > 既定［現在地のカテゴリ、無ければ先頭］）。
+  - 表示の優先順位は `:has()` で決める（開いたカテゴリ［クリック／キーボード操作］ > ホバー中 > 既定［現在地のカテゴリ、無ければ先頭］）。当初はホバーを最優先にしていたが、`dbee938f`（2026-12-22）で変更した。
   - `SiteHeader.tsx` は `.ch-dropdown-mega`／`.ch-megamenu`／`.ch-subdropdown-default` を付けるだけで、DOM 構造は変えていない。`nav-links.ts`・taxonomy・registry・`SiteHeaderClient.tsx` は無変更。
 - その他の調整:
   - フラットなドロップダウンは画面の高さで打ち切り、縦スクロールにした。最大幅は 26rem で、長い題名は折り返す。
