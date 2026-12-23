@@ -3394,7 +3394,10 @@ function loopExtents(executable) {
   return loops;
 }
 
-/** Collect matching `[...]` pairs and each opener's immediately preceding token type in one pass over masked JS `src`. */
+/**
+ * Collect matching `[...]` pairs and each opener's immediately preceding token type in one pass over masked JS `src`.
+ * `prevIsObjectExpr` tells `{...}[key]` member access apart from an array literal that follows a block's `}`.
+ */
 function collectBracketPairsWithPrevToken(src) {
   let depth = 0;
   let bracketDepth = 0;
@@ -3405,6 +3408,9 @@ function collectBracketPairsWithPrevToken(src) {
   const controlParens = [];
   const templateBraceDepths = [];
   const bracketStack = [];
+  const pendingTernaries = [];
+  const objectBraces = [];
+  let closedObjectExpr = false;
   const pairs = [];
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
   const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/y;
@@ -3444,6 +3450,12 @@ function collectBracketPairsWithPrevToken(src) {
       topControl.needsMember = false;
     }
   };
+  // A `{` opens an object expression only where an operand is expected; elsewhere it opens a block or a body.
+  // A lone `.` before `{` can only be the end of a spread, and `default {` only an `export default`.
+  const expectsOperand = () =>
+    lastTokenType === "op"
+      ? !/^(?:;|=>|\+\+|--|statement-colon)$/.test(lastToken)
+      : /^(?:[([.]|for-of|return|throw|case|default|delete|void|typeof|instanceof|in|new|await|yield|extends)$/.test(lastToken);
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -3590,6 +3602,7 @@ function collectBracketPairsWithPrevToken(src) {
       continue;
     }
     if (ch === "{") {
+      objectBraces.push(expectsOperand());
       depth += 1;
       lastToken = "{";
       lastTokenType = "open-brace";
@@ -3601,6 +3614,7 @@ function collectBracketPairsWithPrevToken(src) {
         inTemplate = true;
         continue;
       }
+      closedObjectExpr = objectBraces.pop() ?? false;
       lastToken = "}";
       lastTokenType = "close-brace";
       forAwaitPending = false;
@@ -3618,7 +3632,8 @@ function collectBracketPairsWithPrevToken(src) {
       lastTokenType = parenKind !== "" ? "control-end" : "close-paren";
       forAwaitPending = false;
     } else if (ch === "[") {
-      const slot = { openIdx: i, closeIdx: -1, prevType: lastTokenType };
+      const prevIsObjectExpr = lastTokenType === "close-brace" && closedObjectExpr;
+      const slot = { openIdx: i, closeIdx: -1, prevType: lastTokenType, prevIsObjectExpr };
       pairs.push(slot);
       bracketStack.push(slot);
       const topControl = controlParens.at(-1);
@@ -3673,6 +3688,17 @@ function collectBracketPairsWithPrevToken(src) {
         else if (!(ch === "*" && lastTokenType === "keyword" && lastToken === "function")) topControl.sawNonLhs = true;
       }
       lastToken = ch;
+      if (ch === "?") {
+        pendingTernaries.push({ depth, parens: controlParens.length, brackets: bracketDepth });
+      } else if (ch === ":") {
+        // A ternary or property colon expects an operand; a label, `case` or `default` colon starts a statement.
+        const ternary = pendingTernaries.at(-1);
+        if (ternary?.depth === depth && ternary.parens === controlParens.length && ternary.brackets === bracketDepth) {
+          pendingTernaries.pop();
+        } else if (!objectBraces.at(-1)) {
+          lastToken = "statement-colon";
+        }
+      }
       lastTokenType = "op";
       forAwaitPending = false;
     }
@@ -4109,7 +4135,7 @@ function hasSyntheticDispatchInScope({
   const budget = { remaining: DEFAULT_WORK_BUDGET };
   const computedCallRe = /\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\s*\()/y;
   const bracketPairs = collectBracketPairsWithPrevToken(executable);
-  for (const { openIdx, closeIdx, prevType } of bracketPairs) {
+  for (const { openIdx, closeIdx, prevType, prevIsObjectExpr } of bracketPairs) {
     if (closeIdx < 0) continue;
     let nextNonWs = closeIdx + 1;
     while (nextNonWs < executable.length && /\s/.test(executable[nextNonWs])) nextNonWs++;
@@ -4121,6 +4147,7 @@ function hasSyntheticDispatchInScope({
       prevType === "close-paren" ||
       prevType === "close-bracket" ||
       prevType === "literal" ||
+      prevIsObjectExpr ||
       executable[nextNonWs] === ":";
     if (!isPropertyAccess) continue;
     const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);

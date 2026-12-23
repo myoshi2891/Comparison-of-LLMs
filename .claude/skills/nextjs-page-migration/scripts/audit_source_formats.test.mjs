@@ -5932,3 +5932,59 @@ test("collects catch bindings using matched delimiters when computed keys contai
 		assert.equal(hasSyntheticDispatchInScript(code, true), false, `non-shadowing catch control (module): ${code}`);
 	}
 });
+
+test("treats a brace ending an object expression as a computed-access receiver but not one ending a statement block", () => {
+	const key = `["dispatch" + "Event"]`;
+	const objectReceivers = [
+		`const fire = { ...EventTarget.prototype }${key}; fire.call(document, ev);`,
+		`const fire = { __proto__: document }\n${key}; fire.call(document, ev);`,
+		`({ __proto__: document }${key}).call(document, ev);`,
+		`run(0, { __proto__: document }${key});`,
+		`run(...{ __proto__: document }${key});`,
+		`const all = [{ __proto__: document }${key}];`,
+		`const fire = cached ?? { __proto__: document }${key};`,
+		`const fire = ready ? null : { __proto__: document }${key};`,
+		`const fire = a ? b ? c : d : { __proto__: document }${key};`,
+		`switch (mode) { case 1: fire = ready ? null : { __proto__: document }${key}; }`,
+		`const table = { fire: { __proto__: document }${key} };`,
+		`function get() { return { __proto__: document }${key}; }`,
+		`const get = () => ({ __proto__: document }${key});`,
+		`class Fire extends { ...EventTarget.prototype }${key} {}`,
+		"const s = `${{ __proto__: document }" + key + "}`;",
+		`({ __proto__: document }[getKey()](ev));`,
+	];
+	for (const code of objectReceivers) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `object receiver (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), true, `object receiver (module): ${code}`);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`export default { __proto__: document }${key};`, true), true);
+
+	const controls = [
+		`if (ready) { draw(); }\n${key}.forEach(log);`,
+		`{ draw(); }\n${key}.forEach(log);`,
+		`function draw() {}\n${key}.forEach(log);`,
+		`class Chart { draw() {} }\n${key}.forEach(log);`,
+		`for (const c of charts) { draw(c); }\n${key}.forEach(log);`,
+		`try { draw(); } catch { retry(); }\n${key}.forEach(log);`,
+		`outer: { draw(); }\n${key}.forEach(log);`,
+		`const n = a ? b : c\nouter: { draw(); }\n${key}.forEach(log);`,
+		`switch (mode) { case a ? b : c: { draw(); }\n${key}.forEach(log); }`,
+		`switch (mode) { default: { draw(); }\n${key}.forEach(log); }`,
+		`const table = { draw() { outer: { log(); }\n${key}.forEach(log); } };`,
+		`const draw = () => { log(); }\n${key}.forEach(log);`,
+		`({ scrollTo() {} }["scroll" + "To"](0, 0));`,
+		`const label = { a: "x" }[kind];`,
+	];
+	for (const code of controls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `non-dispatch control (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `non-dispatch control (module): ${code}`);
+	}
+
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const lifecycle = `function draw() { const src = ${JSON.stringify(chart)}; mermaid.render('x', src); } function detach() { document.removeEventListener('DOMContentLoaded', alias); } const alias = draw; document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', detach);`;
+	const run = (body) => audit(`${card}<script>${lifecycle} ${body}</script>`, page).status;
+	assert.equal(run(`const fire = { ...EventTarget.prototype }${key}; fire.call(window, new Event('load'));`), 1);
+	assert.equal(run(`if (ready) { log(); }\n${key}.forEach(log);`), 0);
+});
