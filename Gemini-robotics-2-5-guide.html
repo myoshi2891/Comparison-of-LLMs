@@ -3468,15 +3468,16 @@
       // sidebar navigation
       const links = [...document.querySelectorAll('.nav-a')];
       const secs = links.map((a) => document.querySelector(a.getAttribute('href')));
+      const inView = new Set();
       const io = new IntersectionObserver(
         (es) => {
-          es.forEach((e) => {
-            if (e.isIntersecting) {
-              links.forEach((l) =>
-                l.classList.toggle('active', l.getAttribute('href') === '#' + e.target.id),
-              );
-            }
-          });
+          es.forEach((e) => (e.isIntersecting ? inView.add(e.target) : inView.delete(e.target)));
+          // 離脱時も選び直す。判定帯に複数あれば文書順で最後、1つも無ければ直前の選択を保つ
+          const current = secs.filter((s) => inView.has(s)).pop();
+          if (!current) return;
+          links.forEach((l) =>
+            l.classList.toggle('active', l.getAttribute('href') === '#' + current.id),
+          );
         },
         { rootMargin: '-20% 0px -70% 0px' },
       );
