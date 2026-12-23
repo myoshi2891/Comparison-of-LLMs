@@ -889,6 +889,54 @@ class TestZhipu:
         assert m.price_out == price_out
         assert m.scrape_status == "success"
 
+    # 自分のレコードが不完全なとき、別モデルのレコードの価格で組を完成させないこと。
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<p>GLM-5.4 contact sales</p><p>GLM-5.3 output $4.45</p><p>GLM-5.3 $1.45</p>",
+            "<p>GLM-5.4 $1.50</p><p>GLM-5.4 output TBD</p><p>GLM-5.3 output $4.45</p>",
+            "<p>GLM-5.4 TBD</p><p>GLM-5.4 output $4.70</p>",
+            "<p>GLM-5.4 cached input $0.26</p><p>GLM-5.4 output $4.70</p>",
+            "<div>GLM-5.4 soon</div><div>GLM-OCR output $0.03</div>",
+            "<div>GLM-5.4 soon</div><div>GLM 5.3 output $4.45</div>",
+            "<tr><td>GLM-5.4</td><td>TBD</td></tr><tr><td>CogView-4</td><td>output $0.01</td></tr>",
+            "<p>GLM-5.4-Air $0.20</p><p>GLM-5.4-Air output $1.10</p>",
+            "<p>GLM-5.4V $0.30</p><p>GLM-5.4V output $0.90</p>",
+            "<div>GLM-5.4 " + "note " * 40 + "output $4.70</div>",
+        ],
+        ids=[
+            "neighbor-only", "neighbor-output", "own-output-only", "own-cached-only",
+            "neighbor-unregistered", "neighbor-space-name", "neighbor-row-other-family",
+            "variant-suffix", "variant-letter", "distant-price",
+        ],
+    )
+    def test_incomplete_record_keeps_fallback(self, html):
+        with patch("scraper.providers.zhipu.get_page_text", return_value=html):
+            model = _find(zhipu.scrape(), "GLM-5.4")
+        assert (model.price_in, model.price_out) == zhipu._FALLBACKS["GLM-5.4"]
+        assert model.scrape_status == "fallback"
+
+    _LONG_ATTR = f'<span class="{"text-sm " * 30}">'
+
+    @pytest.mark.parametrize(
+        "html",
+        [
+            "<p>GLM-5.4 $1.50</p><p>GLM-5.4 output $4.70</p>"
+            "<p>GLM-5.3 $1.45</p><p>GLM-5.3 output $4.45</p>",
+            "<p>GLM-5.4-Air $0.20</p><p>GLM-5.4-Air output $1.10</p>"
+            "<p>GLM-5.4 $1.50</p><p>GLM-5.4 output $4.70</p>",
+            "<p>GLM-5.4, the new GLM flagship: $1.50</p><p>GLM-5.4 output $4.70</p>",
+            f"<p>GLM-5.4 {_LONG_ATTR}$1.50</span></p>"
+            f"<p>GLM-5.4 {_LONG_ATTR}output</span> {_LONG_ATTR}$4.70</span></p>",
+        ],
+        ids=["before-neighbor", "after-variant", "family-name-in-text", "long-tag-attributes"],
+    )
+    def test_complete_record_keeps_own_prices(self, html):
+        with patch("scraper.providers.zhipu.get_page_text", return_value=html):
+            model = _find(zhipu.scrape(), "GLM-5.4")
+        assert (model.price_in, model.price_out) == (1.50, 4.70)
+        assert model.scrape_status == "success"
+
 
 # --------------------------------------------------------------------------- #
 # 3層フォールバックの優先順位
