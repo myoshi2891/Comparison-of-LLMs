@@ -272,6 +272,23 @@ function isTextContentKey(write, rawSource) {
 const JS_IDENT_STICKY_RE = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
 const JS_IDENT_CONT_END_RE = /[\p{ID_Continue}$\u200C\u200D]$/u;
 
+/**
+ * Start of the identifier-character run ending at `end` (inclusive), or `end + 1` when there is none.
+ * Accepts the characters JS_IDENT_STICKY_RE does, reading a surrogate pair as one character;
+ * escaped identifiers never get here because the lexer reports them as uncertain.
+ */
+function identifierRunStart(src, end) {
+  let start = end + 1;
+  while (start > 0) {
+    if (/[\w$]/.test(src[start - 1])) { start--; continue; }
+    if (src.charCodeAt(start - 1) < 0x80) break;
+    const lead = start > 1 && /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(src.slice(start - 2, start)) ? 2 : 1;
+    if (!JS_IDENT_CONT_END_RE.test(src.slice(start - lead, start))) break;
+    start -= lead;
+  }
+  return start;
+}
+
 function findMatchingOpenParen(src, closeParen) {
   let depth = 0;
   for (let k = closeParen; k >= 0; k--) {
@@ -676,7 +693,7 @@ function functionHeaderBindsName(src, enc, name) {
       return collectDeclaredBindings(head.slice(openParen + 1, closeParen), 0, false, false).some(b => b.name === name);
     }
   }
-  const singleParam = /^\s*([A-Za-z_$][\w$]*)\s*=>/.exec(head);
+  const singleParam = /^\s*([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)\s*=>/u.exec(head);
   return singleParam !== null && singleParam[1] === name;
 }
 
@@ -694,9 +711,9 @@ function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name
       if (pOpen < searchStart) continue;
       paramsText = executable.slice(pOpen + 1, pEnd);
     } else {
-      const idm = /([A-Za-z_$][\w$]*)$/.exec(executable.slice(searchStart, pEnd + 1));
-      if (!idm) continue;
-      paramsText = idm[1];
+      const pStart = Math.max(identifierRunStart(executable, pEnd), searchStart);
+      if (pStart > pEnd) continue;
+      paramsText = executable.slice(pStart, pEnd + 1);
     }
     if (!collectDeclaredBindings(paramsText, 0, false, false).some(b => b.name === name)) continue;
     const bodyStart = arrowAbs + am[0].length;
@@ -4495,7 +4512,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       return false;
     }
     if (/^(?:(?:window|globalThis|self)\s*\.\s*)*(?:window|globalThis|self)$/.test(expr)) return true;
-    if (/^[A-Za-z_$][\w$]*$/.test(expr)) return !isProvenLocalNonGlobalIdent(expr, lo, seen);
+    if (/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(expr)) return !isProvenLocalNonGlobalIdent(expr, lo, seen);
     return true;
   };
   const NON_RECEIVER_KEYWORDS = new Set([
@@ -4515,15 +4532,14 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     const headOpen = resolvedDelimiters.parenOpen.get(closePos);
     if (headOpen === undefined) return false;
     const kwEnd = headOpen < prevNonWs.length ? prevNonWs[headOpen] : -1;
-    if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return false;
-    let kwStart = kwEnd;
-    while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
+    if (kwEnd < 0) return false;
+    const kwStart = identifierRunStart(executable, kwEnd);
+    if (kwStart > kwEnd) return false;
     const kw = executable.slice(kwStart, kwEnd + 1);
     const beforeKw = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
     if (kw === "await") {
-      if (beforeKw < 0 || !/[\w$]/.test(executable[beforeKw])) return false;
-      let fStart = beforeKw;
-      while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
+      if (beforeKw < 0) return false;
+      const fStart = identifierRunStart(executable, beforeKw);
       if (executable.slice(fStart, beforeKw + 1) !== "for") return false;
       const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
       return beforeFor < 0 || executable[beforeFor] !== ".";
@@ -4539,16 +4555,14 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     if (prev < 0) return false;
     const pch = executable[prev];
     if ("([,=?&|+-*/%^!~<>:".includes(pch)) return true;
-    if (/[\w$]/.test(pch)) {
-      let wStart = prev;
-      while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+    const wStart = identifierRunStart(executable, prev);
+    if (wStart <= prev) {
       const word = executable.slice(wStart, prev + 1);
       const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
       if (beforeWord >= 0 && executable[beforeWord] === ".") return false;
       if (word === "default") {
-        if (beforeWord < 0 || !/[\w$]/.test(executable[beforeWord])) return false;
-        let eStart = beforeWord;
-        while (eStart > 0 && /[\w$]/.test(executable[eStart - 1])) eStart--;
+        if (beforeWord < 0) return false;
+        const eStart = identifierRunStart(executable, beforeWord);
         return executable.slice(eStart, beforeWord + 1) === "export";
       }
       return /^(?:return|throw|yield|await|typeof|void|delete|in|of|instanceof)$/.test(word);
@@ -4568,9 +4582,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       return open !== undefined && isExpressionBraceAt(open);
     }
     if (ch === "'" || ch === '"' || ch === "`") return true;
-    if (/[\w$]/.test(ch)) {
-      let wStart = pos;
-      while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+    const wStart = identifierRunStart(executable, pos);
+    if (wStart <= pos) {
       const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
       if (beforeWord >= 0 && executable[beforeWord] === ".") return true;
       return !NON_RECEIVER_KEYWORDS.has(executable.slice(wStart, pos + 1));
@@ -4580,9 +4593,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
   const includePrecedingNew = startPos => {
     const { prevNonWs } = getDelimiterHierarchy();
     const prev = startPos < prevNonWs.length ? prevNonWs[startPos] : -1;
-    if (prev < 0 || !/[\w$]/.test(executable[prev])) return startPos;
-    let wStart = prev;
-    while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+    if (prev < 0) return startPos;
+    const wStart = identifierRunStart(executable, prev);
     if (executable.slice(wStart, prev + 1) !== "new") return startPos;
     const beforeNew = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
     return beforeNew < 0 || executable[beforeNew] !== "." ? wStart : startPos;
@@ -4634,9 +4646,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
           break;
         }
         if (pch === ".") { result = -2; break; }
-        if (/[\w$]/.test(pch)) {
-          let wStart = prev;
-          while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+        const wStart = identifierRunStart(executable, prev);
+        if (wStart <= prev) {
           const word = executable.slice(wStart, prev + 1);
           const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
           if (beforeWord >= 0 && executable[beforeWord] === ".") {
@@ -4709,9 +4720,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         result = openTick;
         break;
       }
-      if (/[\w$]/.test(ch)) {
-        let wStart = cur;
-        while (wStart > 0 && /[\w$]/.test(executable[wStart - 1])) wStart--;
+      const wStart = identifierRunStart(executable, cur);
+      if (wStart <= cur) {
         const prev = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
         if (prev >= 0 && executable[prev] === ".") {
           const dotIdx = prev > 0 && executable[prev - 1] === "?" ? prev - 1 : prev;
@@ -5202,7 +5212,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         }
         const char = executable[open];
         const prevIdx = open < prevNonWs.length ? prevNonWs[open] : -1;
-        const hasMemberOrCallPrefix = prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx]);
+        const hasMemberOrCallPrefix = prevIdx >= 0 &&
+          (/[)\]]/.test(executable[prevIdx]) || identifierRunStart(executable, prevIdx) <= prevIdx);
         // Grouping parens around a bare target (e.g. `[(src)] = x`) do not end the pattern;
         // call parens or expressions inside parens do.
         if (char === "(") {
@@ -5316,7 +5327,7 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
       const kind = kw[1];
       const afterKw = kw.index + kw[0].length;
       if (kind.startsWith("function") || kind === "class") {
-        const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
+        const idMatch = /^\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)/u.exec(executable.slice(afterKw));
         if (!idMatch || idMatch[1] !== bindingName) continue;
         const namePos = afterKw + idMatch[0].length - bindingName.length;
         if (namePos === bindingNameIndex) continue;

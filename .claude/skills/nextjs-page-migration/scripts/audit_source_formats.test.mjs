@@ -5988,3 +5988,51 @@ test("treats a brace ending an object expression as a computed-access receiver b
 	assert.equal(run(`const fire = { ...EventTarget.prototype }${key}; fire.call(window, new Event('load'));`), 1);
 	assert.equal(run(`if (ready) { log(); }\n${key}.forEach(log);`), 0);
 });
+
+test("scans Unicode receivers like ASCII ones in dotted and bracket global writes", () => {
+	const use = "window[key](new Event('load'));";
+	const run = (body, isModule = false) => hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${body} ${use}`, isModule);
+	// ASCII、BMP、混在、末尾だけASCII、サロゲートペア、ZWJ、予約語で終わる識別子。
+	const names = ["target", "対象", "t対象", "対象x", "𠮷", "a\u200d", "対if", "対return"];
+	const writes = (receiver) => [`${receiver}['key'] = 'dispatchEvent';`, `${receiver}.key = 'dispatchEvent';`];
+	for (const name of names) {
+		const aliased = [
+			...writes(name).map((w) => `const ${name} = window; ${w}`),
+			...writes(`o.${name}`).map((w) => `const o = { ${name}: window }; ${w}`),
+			...writes(`${name}()`).map((w) => `const ${name} = () => window; ${w}`),
+			...writes(`${name}[0]`).map((w) => `const ${name} = [window]; ${w}`),
+			...writes(name).map((w) => `const ${name} = {}; (function (${name}) { ${w} })(window);`),
+			...writes(name).map((w) => `const ${name} = {}; (${name} => { ${w} })(window);`),
+			...writes(name).map((w) => `const ${name} = {}; (${name} => ${w.slice(0, -1)})(window);`),
+			...writes(name).map((w) => `const ${name} = {}; try { throw window; } catch (${name}) { ${w} }`),
+			...writes(name).map((w) => `const ${name} = {}; for (const ${name} of [window]) { ${w} }`),
+			...writes(name).map((w) => `const ${name} = {}; { let ${name} = window; ${w} }`),
+			...writes(name).map((w) => `const ${name} = {}; { function ${name}() {} ${name} = window; ${w} }`),
+			`const ${name} = window; ${name}[key] = 'dispatchEvent';`,
+		];
+		for (const body of aliased) assert.equal(run(body), true, `possible global receiver: ${body}`);
+
+		const unrelated = [
+			...writes(name).map((w) => `const ${name} = {}; ${w}`),
+			...writes(name).map((w) => `const ${name} = {}; (other => { ${w} })(window);`),
+			`const ${name} = {}; Object.assign(${name}, { key: 'dispatchEvent' });`,
+			// `受け手[key] = …` はメンバーへの書き込みで、key への分割代入ではない。
+			`const ${name} = {}; ${name}[key] = 1;`,
+			`const ${name} = {}; for (${name}[key] of [1]) {}`,
+		];
+		for (const body of unrelated) {
+			assert.equal(run(body), false, `proven unrelated receiver: ${body}`);
+			assert.equal(run(body, true), false, `proven unrelated receiver (module): ${body}`);
+		}
+
+		// module の束縛は window のプロパティにならない。
+		for (const w of writes(name)) assert.equal(run(`const ${name} = window; ${w}`, true), false, `module isolation: ${w}`);
+	}
+
+	// ASCII の末尾だけを読むと、無関係と証明済みの別の束縛と取り違える。
+	for (const w of writes("対象x")) {
+		assert.equal(run(`const x = {}; const 対象x = window; ${w}`), true, `suffix must not resolve to another binding: ${w}`);
+	}
+	// 文の直後の配列リテラルは受け手を持たない。
+	assert.equal(run("if (対象) { draw(); }\n['key'].forEach(log);"), false);
+});
