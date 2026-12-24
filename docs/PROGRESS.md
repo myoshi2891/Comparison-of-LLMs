@@ -2,9 +2,21 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-12-23**
+> - 最終更新日: **Updated 2026-12-25**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## `bun audit` 14件への対応と Decisions ガイドの目次追従（2026-12-25）
+
+- 依存: `overrides` を更新し、14件中5件（critical 1・high 2・moderate 2）を解消した。`vite` 8.1.7、`dompurify` 3.5.2、`semver` 7.8.6、`parse5` 8.1.1。`rolldown` 1.1.8 などが連動して変わる。
+- 除外: 残り9件（high 2・moderate 7）は `.github/workflows/test.yaml` の監査ステップで `--ignore` に指定した。すべて `cheerio` 経由の `css-what` と `domutils`。
+  - `cheerio` 1.2.0 に修正版がない。`domutils` 4.1.2 と `css-what` 8.1.0 を `overrides` で強制すると監査は0件になるが、`adapter.isTag is not a function` で `/governance/ai-governance` と `/local-llm/finetuning-best-practices` が描画できない。`css-select` 7.0.0 を足しても `_compileToken` がなく動かない。
+  - アプリで `cheerio` が読むのは固定の `sourceHtml` だけで、外部入力は届かない。外部入力を渡す変更をするときは、この除外を見直す。
+  - 解除条件: `cheerio` の修正版が出るか、上記2ページの `cheerio` を `parse5` などへ置き換えたとき。
+  - `make audit` と `bun run audit` は除外なしのため、9件を表示して失敗する。
+- 目次: `Gemini-decisions-api-guide.html` は、見出しが判定範囲から出たときも現在地を選び直す。境界線より上にある最後の見出しを選ぶ。
+- 検証: 上記2ページの描画HTMLが更新前とバイト単位で一致。全体 Vitest **246 files／3,229 tests**（4分割で並列実行）と `bun run typecheck` が成功。CIの監査コマンドは exit 0。目次は修正前に失敗する再現ケースで確認した。
+- 未検証: `bun run build` と、`dompurify` 更新後の実ブラウザでのMermaid表示。
 
 ## グローバルナビのメガメニュー化（2026-12-20）
 
