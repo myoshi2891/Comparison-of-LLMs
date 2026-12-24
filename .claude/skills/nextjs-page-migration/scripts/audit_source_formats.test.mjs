@@ -5933,6 +5933,108 @@ test("collects catch bindings using matched delimiters when computed keys contai
 	}
 });
 
+test("resolves references inside a catch parameter pattern against the catch binding", () => {
+	const inCatch = (param, body = "") => `const key = 'scrollTo'; try { throw obj; } catch (${param}) {${body}}`;
+	const patternReferences = [
+		inCatch("{ key, x = window[key](ev) }"),
+		inCatch("{ x = window[key](ev), key }"),
+		inCatch("{ key, [window[key](ev)]: x }"),
+		inCatch("{ key, x: { y = (0, window[key])(ev) } }"),
+		inCatch("[key, x = window[key](ev)]"),
+		inCatch("{ [pick(a())]: key, x = window[key](ev) }"),
+		inCatch("{ key, x = () => window[key](ev) }"),
+		inCatch("{ key, x = window[key](ev) }").replace("catch", `catch /* ${"note ".repeat(20)}*/`),
+	];
+	for (const code of patternReferences) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `catch pattern reference (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), true, `catch pattern reference (module): ${code}`);
+	}
+
+	const controls = [
+		inCatch("{ x = window[key](0, 0) }"),
+		inCatch("{ key: other, x = window[key](0, 0) }"),
+		inCatch("{ x }", " window[key](0, 0); "),
+		`${inCatch("{ key, x = 1 }")} window[key](0, 0);`,
+		"const key = 'scrollTo'; try { window[key](0, 0); } catch ({ key }) {}",
+		"const key = 'scrollTo'; job.catch(({ key }) => {}, window[key](0, 0));",
+		"const key = 'scrollTo'; job.catch(key, window[key](0, 0));",
+	];
+	for (const code of controls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `catch pattern control (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `catch pattern control (module): ${code}`);
+	}
+});
+
+test("recognizes optional chaining in computed call suffixes and window aliases as computed-access receivers", () => {
+	const suffixes = [
+		"(ev)", "?.(ev)",
+		".call(document, ev)", "?.call(document, ev)", ".call?.(document, ev)", "?.call?.(document, ev)",
+		".apply(document, [ev])", "?.apply(document, [ev])", ".apply?.(document, [ev])", "?.apply?.(document, [ev])",
+		".bind(document)(ev)", "?.bind(document)(ev)", ".bind?.(document)(ev)",
+		"\n  ?. call ?. (document, ev)",
+	];
+	for (const suffix of suffixes) {
+		for (const receiver of ["document", "target", "getTarget()"]) {
+			const dispatch = `${receiver}[getKey()]${suffix};`;
+			assert.equal(hasSyntheticDispatchInScript(dispatch, false), true, `computed call (classic): ${dispatch}`);
+			assert.equal(hasSyntheticDispatchInScript(dispatch, true), true, `computed call (module): ${dispatch}`);
+			const safe = `const key = 'scrollTo'; ${receiver}['scrollTo']${suffix}; ${receiver}[key]${suffix};`;
+			assert.equal(hasSyntheticDispatchInScript(safe, false), false, `proven key (classic): ${safe}`);
+			assert.equal(hasSyntheticDispatchInScript(safe, true), false, `proven key (module): ${safe}`);
+		}
+	}
+
+	const read = "const fire = target[getKey()]; fire.call(target, ev);";
+	const aliases = [
+		`const target = window; ${read}`,
+		`const target = globalThis\n${read}`,
+		`let target = (self); ${read}`,
+		`const n = 1, target = window.self; ${read}`,
+		`let target; target = window; ${read}`,
+		`target = window; ${read}`,
+		`function run(target) { target = window; ${read} }`,
+		`const root = window; const target = root; ${read}`,
+		`let root; const target = root = window; ${read}`,
+		`const target = window || {}; ${read}`,
+		`const target = window; function run() { ${read} }`,
+		`function run() { ${read} } var target = window; run();`,
+		`function run(target = window) { ${read} }`,
+		`const run = (target = window) => { ${read} };`,
+		"const 対象 = window; const fire = 対象[getKey()]; fire.call(対象, ev);",
+		"const target = window; const fire = (target)?.[getKey()]; fire.call(target, ev);",
+	];
+	for (const code of aliases) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `window alias (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), true, `window alias (module): ${code}`);
+	}
+
+	const controls = [
+		"const target = window; const key = 'scrollTo'; const go = target[key]; go(0, 0); target['scrollTo'](0, 0);",
+		"function draw(rows, i) { return rows[i]; }",
+		"let rows = []; const row = rows[getIndex()]; draw(row);",
+		"const target = window; function pick(target, i) { return target[i]; }",
+		"const target = window; { const target = []; draw(target[getIndex()]); }",
+		"function run(target = window) { boot(target); } function pick(target, i) { return target[i]; }",
+		"function init(target) { target = window; boot(target); } function pick(target, i) { return target[i]; }",
+		"const target = window; draw(o.target[getIndex()]);",
+		"const target = window.rows; draw(target[getIndex()]);",
+		"const target = window\n  .rows; draw(target[getIndex()]);",
+		"const target = window && rows; draw(target[getIndex()]);",
+		"const target = window == top; draw(target[getIndex()]);",
+		"const target = root => root.rows; const root = window; draw(target[getIndex()]);",
+		"o.target = window; const target = []; draw(target[getIndex()]);",
+		"function pick(root) { const target = root; return target[getIndex()]; } const root = window;",
+		"const x = window; const 対象x = []; draw(対象x[getIndex()]);",
+		"const 対window = []; draw(対window[getIndex()]);",
+		"const v = rows[getIndex()] ?.5 : 1; draw(v);",
+		"rows[getIndex()]?.callback(ev); rows[getIndex()].apply2?.(ev);",
+	];
+	for (const code of controls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `non-dispatch control (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `non-dispatch control (module): ${code}`);
+	}
+});
+
 test("treats a brace ending an object expression as a computed-access receiver but not one ending a statement block", () => {
 	const key = `["dispatch" + "Event"]`;
 	const objectReceivers = [

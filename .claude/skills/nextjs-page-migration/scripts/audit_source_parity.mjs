@@ -4123,6 +4123,75 @@ function hasSyntheticDispatchInScope({
     }
     return false;
   };
+  const GLOBAL_OBJECT_RE = /^(?:window|globalThis|self)$/;
+  // Assignments whose whole value is a global object or a bare identifier: name -> [{ pos, value, valuePos }].
+  // Only this positive evidence makes a receiver an alias; unknown receivers stay ordinary (`rows[i]`).
+  let aliasAssignments = null;
+  const getAliasAssignments = () => {
+    if (aliasAssignments) return aliasAssignments;
+    aliasAssignments = new Map();
+    const ident = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*`;
+    const continuesExpr = String.raw`\.(?!\d)|[[(\x60&*/%^<>]|\?(?!\?)|\|(?!\|)|==|=>|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$])`;
+    // The value is matched in a lookahead so each link of `a = b = window` is collected.
+    const assignRe = new RegExp(
+      String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})\s*=(?![=>])` +
+      String.raw`(?=(\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)*)(${ident})(?![\p{ID_Continue}$\u200C\u200D])(?!\s*(?:${continuesExpr})|(?:\s*\))+\s*(?:\.(?!\d)|\?\.|\[)))`,
+      "gu"
+    );
+    for (const m of executable.matchAll(assignRe)) {
+      const list = aliasAssignments.get(m[1]) ?? [];
+      list.push({ pos: m.index, value: m[3], valuePos: m.index + m[0].length + m[2].length });
+      aliasAssignments.set(m[1], list);
+    }
+    return aliasAssignments;
+  };
+  let variableDeclarations = null;
+  const getVariableDeclarations = name => {
+    if (!variableDeclarations) {
+      variableDeclarations = new Map();
+      for (const kw of matchDeclarationKeywords(executable)) {
+        if (!/^(?:var|let|const)$/.test(kw[1])) continue;
+        const rawPath = blockPathAt(kw.index);
+        let path = rawPath;
+        if (kw[1] === "var") {
+          const encFn = resolvedVarScopes.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+          path = encFn ? rawPath.slice(0, rawPath.indexOf(encFn.body) + 1) : [];
+        }
+        const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
+        for (const binding of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
+          const list = variableDeclarations.get(binding.name) ?? [];
+          list.push({ pos: binding.pos, path });
+          variableDeclarations.set(binding.name, list);
+        }
+      }
+    }
+    return variableDeclarations.get(name) ?? [];
+  };
+  // Identity of the binding `name` resolves to at `pos`: a variable declaration's position, a negative id
+  // for the function whose parameters bind it, or -1 when undeclared.
+  const resolveBindingId = (name, pos) => {
+    const refPath = blockPathAt(pos);
+    let best = null;
+    for (const decl of getVariableDeclarations(name)) {
+      if (decl.pos === pos) return pos;
+      if (!isPathPrefix(decl.path, refPath) || (best && decl.path.length < best.path.length)) continue;
+      if (isBindingVisibleAt(name, decl.pos, decl.path, pos)) best = decl;
+    }
+    if (best) return best.pos;
+    const fn = resolvedVarScopes.filter(f => f.start <= pos && pos < f.end && functionHeaderBindsName(executable, f, name)).at(-1);
+    return fn ? -2 - fn.start : -1;
+  };
+  const isWindowAlias = (name, pos, seen = new Set()) => {
+    const assignments = getAliasAssignments().get(name);
+    if (!assignments) return false;
+    if (typeof isBindingVisibleAt !== "function") return true;
+    const binding = resolveBindingId(name, pos);
+    return assignments.some(a => {
+      if (seen.has(a.pos) || resolveBindingId(name, a.pos) !== binding) return false;
+      seen.add(a.pos);
+      return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen);
+    });
+  };
   const isGlobalWindowReceiver = openIdx => {
     let end = openIdx;
     while (end > 0 && /\s/.test(executable[end - 1])) end--;
@@ -4139,18 +4208,18 @@ function hasSyntheticDispatchInScope({
       end--;
       while (end > start && /\s/.test(executable[end - 1])) end--;
     }
-    let identStart = end;
-    while (identStart > start && /[\w$]/.test(executable[identStart - 1])) identStart--;
+    if (end <= start) return false;
+    const identStart = Math.max(identifierRunStart(executable, end - 1), start);
     const ident = executable.slice(identStart, end);
-    if (ident !== "window" && ident !== "globalThis" && ident !== "self") return false;
     let beforeIdent = identStart - 1;
     while (beforeIdent >= 0 && /\s/.test(executable[beforeIdent])) beforeIdent--;
-    return beforeIdent < 0 || executable[beforeIdent] !== ".";
+    if (beforeIdent >= 0 && executable[beforeIdent] === ".") return false;
+    return GLOBAL_OBJECT_RE.test(ident) || isWindowAlias(ident, identStart);
   };
   const memo = new Map();
   const provenMemo = new Map();
   const budget = { remaining: DEFAULT_WORK_BUDGET };
-  const computedCallRe = /\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\s*\()/y;
+  const computedCallRe = /\s*(?:(?:\?\.\s*)?\(|\??\.\s*(?:call|apply|bind)\s*(?:\?\.\s*)?\()/y;
   const bracketPairs = collectBracketPairsWithPrevToken(executable);
   for (const { openIdx, closeIdx, prevType, prevIsObjectExpr } of bracketPairs) {
     if (closeIdx < 0) continue;
@@ -5306,6 +5375,15 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
         if (collectDeclaredBindings(executable.slice(k + 1, closeP), 0, false, false).some(b => b.name === bindingName)) {
           return false;
         }
+      }
+      // A default value or computed key inside `catch (...)` resolves against the catch binding, not the outer one.
+      let headEnd = k;
+      while (headEnd > 0 && /\s/.test(executable[headEnd - 1])) headEnd--;
+      if (
+        executable.endsWith("catch", headEnd) &&
+        catchHeaderBindsName(executable.slice(0, closeP + 1), bindingName, delimiters)
+      ) {
+        return false;
       }
     }
     // Reject if any enclosing expression-bodied arrow function narrower than declPath shadows bindingName via parameter.
