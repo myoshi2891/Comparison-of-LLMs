@@ -160,13 +160,13 @@ flowchart TD
 ### 2-1. 事前準備
 
 1. **[第三者]** Neon は無料ティアでは使えません。Google AI Studio で API キーを作り、**請求が有効なプロジェクト**に紐づけます。
-2. Python 例(自動継続を含む)を実行する場合は **Python 3.11 以上** を用意し、`google-genai` 2.34.0 以上をインストールします。
+2. Python 例(自動継続を含む)を実行する場合は **Python 3.11 以上** を用意し、`google-genai` 3.0.0 以上をインストールします(継続トークンの自動処理は 2.34.0 から使えますが、[5-3](#5-3-background-実行の最小例) のポーリング例は SDK 内部リトライを無効化できる 3.0.0 以上が必要です)。
 3. `GEMINI_API_KEY` を環境変数に設定します。
 4. [3-6](#3-6-自社データで4レベルを測るスクリプト) の REST 計測スクリプトを実行する場合は、事前に `jq` をインストールしておきます(`brew install jq` / `apt-get install -y jq` など)。
 
 ```bash
 export GEMINI_API_KEY="YOUR_API_KEY"
-pip install -U "google-genai>=2.34.0"
+pip install -U "google-genai>=3.0.0"
 ```
 
 ### 2-2. Interactions API(推奨される新しい形)
@@ -604,7 +604,7 @@ async def poll_until_done(initial_interaction):
     next_wait = POLL_INTERVAL_SECONDS
     poll_client = genai.Client(
         http_options=types.HttpOptions(
-            retry_options=types.HttpRetryOptions(attempts=1),  # 2.34.0 の interactions では SDK 内部リトライ / Retry-After 待機は無効化されないため、期限超過時は下でキャンセルする
+            retry_options=types.HttpRetryOptions(attempts=1),  # SDK 内部リトライを無効化し、再送と Retry-After 待機は下のループだけで行う(google-genai 3.0.0 以上が必要。2.34.0 では 1 回再送される)
         ),
     )
 
@@ -616,7 +616,7 @@ async def poll_until_done(initial_interaction):
                     poll_aio.interactions.get(id=interaction_id, timeout=remaining)
                 )
                 try:
-                    # 期限切れ時は進行中のリクエストと SDK リトライ待機をキャンセルし、ワーカー停止まで待機
+                    # 期限切れ時は進行中のリクエストをキャンセルし、ワーカー停止まで待機
                     _, pending = await asyncio.wait({task}, timeout=check_deadline(status))
                     if pending:
                         task.cancel()
