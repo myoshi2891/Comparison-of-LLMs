@@ -3009,13 +3009,18 @@ F --> G["本番トラフィックで定期的に再校正"]`,
         if ('IntersectionObserver' in window) {
           var io = new IntersectionObserver(
             function (es) {
-              es.forEach(function (e) {
-                if (e.isIntersecting && map[e.target.id]) {
-                  links.forEach(function (l) {
-                    l.classList.remove('on');
-                  });
-                  map[e.target.id].classList.add('on');
-                }
+              // 進入・離脱のどちらでも選び直す。境界線より上にある最後の見出しを現在地とする
+              var line = es[0].rootBounds
+                ? es[0].rootBounds.bottom
+                : document.documentElement.clientHeight * 0.25;
+              var current = heads
+                .filter(function (h) {
+                  return map[h.id] && h.getBoundingClientRect().top <= line;
+                })
+                .pop();
+              if (!current) return;
+              links.forEach(function (l) {
+                l.classList.toggle('on', l === map[current.id]);
               });
             },
             { rootMargin: '0px 0px -75% 0px' },
