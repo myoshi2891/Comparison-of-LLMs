@@ -7,7 +7,15 @@
 from __future__ import annotations
 import logging
 
-from scraper.browser import get_page_text, extract_price, model_key_pattern, sanity_check
+from scraper.browser import (
+    RECORD_END_TAG,
+    VARIANT_GUARD,
+    bounded_gap,
+    extract_price,
+    get_page_text,
+    model_key_pattern,
+    sanity_check,
+)
 from scraper.models import ApiModel
 from scraper.provenance import FallbackResolver
 
@@ -23,17 +31,10 @@ _GLM_5_3_FLASHX = "GLM-5.3-FlashX"
 _GLM_5_3_FLASH = "GLM-5.3-Flash"
 
 # 別モデル名（本文中の "GLM flagship" 等は除く）とレコードの終端。ここを越えた価格は別レコードのもの。
-_RECORD_END = r"\bglm(?!\s+[a-z])|</(?:p|tr|li|dl|section|article)\b|<dt\b"
-
-
-def _gap(stop: str) -> str:
-    """stop と $ を越えずに 80 単位まで読む断片を返す（長い属性で届かなくならないようタグは 1 単位と数える）。"""
-    return rf"(?:(?!{stop})(?:<[^<>]*>|[^$<])){{0,80}}?"
-
-
+_RECORD_END = rf"\bglm(?!\s+[a-z])|{RECORD_END_TAG}"
 # 標準入力の価格は output・cached のラベルを越えて探さない。
-_INPUT_GAP = _gap(rf"{_RECORD_END}|\b(?:output|cached)\b")
-_GAP = _gap(_RECORD_END)
+_INPUT_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:output|cached)\b")
+_GAP = bounded_gap(_RECORD_END)
 
 # フォールバック価格（USD / 1M tokens）。https://docs.z.ai/guides/overview/pricing (2026-12-19)
 _FALLBACKS: dict[str, tuple[float, float]] = {
@@ -104,8 +105,7 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
     for name in _FALLBACKS:
         # ハードコード値ではなく fallback_map を見る（既存のスクレイプ成功値を尊重）
         fb_in, fb_out = fallback_map[name]
-        # 未登録の派生版（"GLM-5.4-Air" / "GLM-5.4V" 等）は別モデルなので一致させない。
-        key = model_key_pattern(name, _FALLBACKS) + r"(?![-.]?[a-z\d])"
+        key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
         in_price = extract_price(html, [
             rf"{key}{_INPUT_GAP}\$([\d.]+)",
         ])

@@ -6,13 +6,37 @@
 from __future__ import annotations
 import logging
 
-from scraper.browser import get_page_text, extract_price, model_key_pattern, sanity_check
+from scraper.browser import (
+    RECORD_END_TAG,
+    VARIANT_GUARD,
+    bounded_gap,
+    extract_price,
+    get_page_text,
+    model_key_pattern,
+    sanity_check,
+)
 from scraper.models import ApiModel
 from scraper.provenance import FallbackResolver
 
 logger = logging.getLogger(__name__)
 
 _URL = "https://openai.com/api/pricing/"
+
+# 別モデル名（本文中の "GPT models" 等は除く）とレコードの終端。ここを越えた価格は別レコードのもの。
+_MODEL_NAME = r"\bchatgpt-|\bgpt(?!\s+[a-z])|\bo\d"
+_RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}"
+# 標準入力の価格は output・cached のラベルを越えて探さない。
+_NOT_INPUT = r"\b(?:output|cached)\b"
+_INPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_INPUT}")
+_GAP = bounded_gap(_RECORD_END)
+# 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
+# ブロックの先頭からモデル名までを、別モデル名とブロックの区切りを挟まずに読む。
+_BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
+_BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
+_REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
+_REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}")
+# 逆に、同じブロックで価格の後ろに別モデル名が続くなら、その価格は後ろのモデルのもの。
+_NOT_NEXT_MODEL = rf"(?!{bounded_gap(rf'{_MODEL_NAME}|{_BLOCK_TAG}|<br')}(?:{_MODEL_NAME}))"
 
 _GPT_6_3_ASTRA = "GPT-6.3 Astra"
 _GPT_6_2_ASTRA = "GPT-6.2 Astra"
@@ -255,15 +279,14 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         # ハードコード値ではなく fallback_map を見る（既存のスクレイプ成功値を尊重）
         fb_in, fb_out = fallback_map[name]
         # モデル名をキーに周辺の価格テキストを探す
-        key = model_key_pattern(name, _FALLBACKS)
+        key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
         in_price = extract_price(html, [
-            rf"{key}[^$]*?\$([\d.]+)\s*/\s*1M.*?input",
-            rf"{key}[^$]*?\$([\d.]+)\s*per\s*(?:1M|million).*?input",
-            rf"input[^$]*?\$([\d.]+)[^$]*?{key}",
+            rf"{key}{_INPUT_GAP}\$([\d.]+)\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{_NOT_NEXT_MODEL}",
+            rf"{_BLOCK_START}{_REVERSE_INPUT_GAP}\binput\b{_REVERSE_INPUT_GAP}\$([\d.]+){_REVERSE_INPUT_GAP}{key}",
         ])
         out_price = extract_price(html, [
-            rf"{key}[^$]*?output[^$]*?\$([\d.]+)",
-            rf"output[^$]*?\$([\d.]+)[^$]*?{key}",
+            rf"{key}{_GAP}\boutput\b{_GAP}\$([\d.]+)(?![\d.]){_NOT_NEXT_MODEL}",
+            rf"{_BLOCK_START}{_REVERSE_GAP}\boutput\b{_REVERSE_GAP}\$([\d.]+){_REVERSE_GAP}{key}",
         ])
         pi, si = sanity_check(in_price, f"OpenAI/{name}/in", fb_in)
         po, so = sanity_check(out_price, f"OpenAI/{name}/out", fb_out)

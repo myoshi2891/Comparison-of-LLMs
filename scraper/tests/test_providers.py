@@ -183,6 +183,112 @@ class TestOpenAI:
         assert m.price_out == price_out
         assert m.scrape_status == "success"
 
+    # 自分のレコードに価格が無いとき、前後のレコードの価格で組を完成させないこと。
+    @pytest.mark.parametrize(
+        ("name", "html"),
+        [
+            (
+                "GPT-6.2 Sol",
+                "<div>GPT-6.3 Astra Input: $8.10 / 1M tokens Cached input: $0.81 / 1M tokens"
+                " Output: $40.10 / 1M tokens</div>"
+                "<div>GPT-6.2 Sol Input: $2.10 / 1M tokens Cached input: $0.21 / 1M tokens"
+                " Output: $10.10 / 1M tokens</div>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<p>GPT-6.2 Sol output $10.10</p><p>GPT-6.3 Astra TBD</p>"
+                "<p>GPT-6.1 Terra $1.10 / 1M input</p>",
+            ),
+            (
+                "GPT-6.1 Terra",
+                "<p>GPT-6.2 Sol input and output $2.10</p><p>GPT-6.1 Terra TBD</p>",
+            ),
+            (
+                "GPT-6.1 Terra",
+                "<div>GPT-6.2 Sol input and output $2.10</div><div>GPT-6.1 Terra TBD</div>",
+            ),
+            (
+                "GPT-6.2 Astra",
+                "<div>GPT-6.2 Sol</div><div>input and output $2.10</div><div>GPT-6.2 Astra</div>",
+            ),
+            (
+                "GPT-6.2 Astra",
+                "GPT-6.2 Sol input and output $2.10<br>GPT-6.2 Astra TBD",
+            ),
+            (
+                "GPT-6.2 Astra",
+                "<p>GPT-6.2 Astra TBD</p><p>o3 output and input $2.10 / 1M input</p>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<div>Input $8.10 GPT-6.3 Astra</div><div>Output $10.10 GPT-6.2 Sol</div>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<div>GPT-6.3 Astra</div><div>$2.10 / 1M input, GPT-6.2 Sol</div>"
+                "<div>GPT-6.3 Astra output $40.10</div>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<p>GPT-6.3 Astra $40.10 / 1M output</p><p>GPT-6.3 Astra output $40.10</p>"
+                "<p>GPT-6.2 Sol input</p>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<p>GPT-6.3 Astra cached $0.81 / 1M input</p><p>GPT-6.3 Astra output $40.10</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol Pro $9.00 / 1M input</p><p>GPT-6.2 Sol Pro output $90.00</p>",
+            ),
+            (
+                "GPT-6.1 Terra",
+                "<p>GPT-6.1 Terra-mini $0.30 / 1M input</p><p>GPT-6.1 Terra-mini output $1.30</p>",
+            ),
+            (
+                "GPT-6.3 Astra",
+                "<div>GPT-6.3 Astra " + "note " * 40 + "$8.10 / 1M input</div>"
+                "<div>GPT-6.3 Astra " + "note " * 40 + "output $40.10</div>",
+            ),
+        ],
+        ids=[
+            "card-previous-output", "both-neighbors", "previous-paragraph", "previous-div",
+            "previous-split-divs", "previous-inline", "next-other-family", "next-price-first-output",
+            "next-price-first-input", "output-as-input",
+            "own-cached-only", "variant-space", "variant-hyphen", "distant-price",
+        ],
+    )
+    def test_incomplete_record_keeps_fallback(self, name, html):
+        with patch("scraper.providers.openai.get_page_text", return_value=html):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
+    # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
+    @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
+    @pytest.mark.parametrize(
+        "own",
+        [
+            "<p>{name} $3.10 / 1M tokens input</p><p>{name} output cost is $15.10</p>",
+            "<p>{name} $3.10 per million tokens input</p><p>{name} output $15.10</p>",
+            "<p>Input $3.10 {name}</p><p>Output $15.10 {name}</p>",
+            "<tr><td>Input</td><td>$3.10</td><td>{name}</td></tr>"
+            "<tr><td>Output</td><td>$15.10</td><td>{name}</td></tr>",
+            "<div>{name}</div><div>$3.10 / 1M input</div><div>{name} output $15.10<br>GPT-5.2 TBD</div>",
+        ],
+        ids=["per-1m", "per-million", "reverse", "reverse-row", "split-divs"],
+    )
+    def test_complete_record_keeps_own_prices(self, name, own):
+        html = (
+            "<p>GPT-5.5 $5.50 / 1M tokens input</p><p>GPT-5.5 output $31.50</p>"
+            + own.format(name=name)
+            + "<p>GPT-5.4 $2.60 / 1M tokens input</p><p>GPT-5.4 output $15.60</p>"
+        )
+        with patch("scraper.providers.openai.get_page_text", return_value=html):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (3.10, 15.10)
+        assert model.scrape_status == "success"
+
 
 # --------------------------------------------------------------------------- #
 # Google AI（Google AI ページのみ抽出。Vertex は常に fallback）
@@ -901,13 +1007,15 @@ class TestZhipu:
             "<div>GLM-5.4 soon</div><div>GLM 5.3 output $4.45</div>",
             "<tr><td>GLM-5.4</td><td>TBD</td></tr><tr><td>CogView-4</td><td>output $0.01</td></tr>",
             "<p>GLM-5.4-Air $0.20</p><p>GLM-5.4-Air output $1.10</p>",
+            "<p>GLM-5.4 Air $0.20</p><p>GLM-5.4 Air output $1.10</p>",
+            "<p>GLM-5.4&nbsp;Air $0.20</p><p>GLM-5.4&nbsp;Air output $1.10</p>",
             "<p>GLM-5.4V $0.30</p><p>GLM-5.4V output $0.90</p>",
             "<div>GLM-5.4 " + "note " * 40 + "output $4.70</div>",
         ],
         ids=[
             "neighbor-only", "neighbor-output", "own-output-only", "own-cached-only",
             "neighbor-unregistered", "neighbor-space-name", "neighbor-row-other-family",
-            "variant-suffix", "variant-letter", "distant-price",
+            "variant-suffix", "variant-space", "variant-nbsp", "variant-letter", "distant-price",
         ],
     )
     def test_incomplete_record_keeps_fallback(self, html):
@@ -926,10 +1034,17 @@ class TestZhipu:
             "<p>GLM-5.4-Air $0.20</p><p>GLM-5.4-Air output $1.10</p>"
             "<p>GLM-5.4 $1.50</p><p>GLM-5.4 output $4.70</p>",
             "<p>GLM-5.4, the new GLM flagship: $1.50</p><p>GLM-5.4 output $4.70</p>",
+            "<p>GLM-5.4 input $1.50</p><p>GLM-5.4 output $4.70</p>",
+            "<p>GLM-5.4&nbsp;Input: $1.50</p><p>GLM-5.4&nbsp;Output: $4.70</p>",
+            "<p>GLM-5.4 Air $0.20</p><p>GLM-5.4 Air output $1.10</p>"
+            "<p>GLM-5.4 $1.50</p><p>GLM-5.4 output $4.70</p>",
             f"<p>GLM-5.4 {_LONG_ATTR}$1.50</span></p>"
             f"<p>GLM-5.4 {_LONG_ATTR}output</span> {_LONG_ATTR}$4.70</span></p>",
         ],
-        ids=["before-neighbor", "after-variant", "family-name-in-text", "long-tag-attributes"],
+        ids=[
+            "before-neighbor", "after-variant", "family-name-in-text", "space-labels",
+            "nbsp-labels", "after-space-variant", "long-tag-attributes",
+        ],
     )
     def test_complete_record_keeps_own_prices(self, html):
         with patch("scraper.providers.zhipu.get_page_text", return_value=html):
