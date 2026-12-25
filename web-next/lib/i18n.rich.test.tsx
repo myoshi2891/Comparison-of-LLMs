@@ -56,6 +56,21 @@ describe("tRich - apiNote", () => {
     const bolds = Array.from(container.querySelectorAll("strong")).map((el) => el.textContent);
     expect(bolds).toContain("24/7 continuous usage");
   });
+
+  it.each([
+    [
+      "ja",
+      "リクエストの入力長で単価が変わるモデルも、各行に表示した in / out 単価だけで試算し、長い入力の割増は含みません（トークン/時からは1リクエストの長さを判定できないため）。",
+    ],
+    [
+      "en",
+      "For models whose rates depend on request input length, totals use only the in / out rates shown in each row and exclude long-input surcharges (tokens per hour do not reveal request size).",
+    ],
+  ] as const)("%s: labels totals as estimates at the displayed rate tier", (lang, notice) => {
+    const { container } = renderNode(tRich("apiNote", lang));
+    expect(container.textContent).toContain(notice);
+    expect(t("apiNote", lang)).toContain(notice);
+  });
 });
 
 describe("tRich - refNote / disclaimer inline colors", () => {
