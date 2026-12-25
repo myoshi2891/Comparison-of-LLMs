@@ -2,9 +2,19 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-12-25**
+> - 最終更新日: **Updated 2026-12-26**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## レビュー4件: ガードレール図・長い入力の単価・ER の訳語（2026-12-26）
+
+- `Gemini-decisions-api-guide`: Step 9-1 の図を `screen_input` に合わせて3分岐にした。転送するのは、注入の確率が 0.5 未満かつ confidence が THRESHOLD 以上のときだけ。HTML の2か所と Markdown の計3か所は同じ内容。
+- コスト計算機: API 表の注記（`web-next/lib/i18n.tsx` の `apiNote`）に、試算は各行に表示した単価だけを使い、長い入力の割増を含まないことを明記した。計算式・価格データ・スキーマは変更していない。
+  - 入力欄はトークン/時で、1リクエストの長さが分からない。そのため上位の単価は自動で選ばない。
+- `Gemini-robotics-2-5-guide`: Embodied Reasoning の訳を「身体性推論」に直した（HTML・Markdown 各3か所）。
+- 見送り: `.github/workflows/test.yaml` の監査除外9件。`bun audit` の再実行でも9件すべてが `cheerio` 経由で、アプリでの入力は固定の `sourceHtml` だけだった。解除条件は次の項目のとおり。
+- 検証: 注記は失敗するテスト2件を先に確認してから実装した。全体 Vitest **246 files／3,231 tests**、`bun run typecheck`、変更した2ファイルの Biome が成功。図は3か所の一致と、mermaid 10.9.8 での構文解析を確認した。
+- 未検証: `bun run build` と、実ブラウザでの図の表示（HTML が読み込むのは mermaid 9.4.3）。
 
 ## `bun audit` 14件への対応と Decisions ガイドの目次追従（2026-12-25）
 
