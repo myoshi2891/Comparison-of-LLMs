@@ -75,7 +75,7 @@ Gemini Robotics は **「頭脳」と「身体制御」を別モデルに分け�
 | モデル | 役割 | 最新バージョン | 入手経路(公式の記載) |
 |---|---|---|---|
 | **Gemini Robotics 2.5** | VLA: 画像+言語を **モーター制御** に変換(手・腕・人型) | 2026-11-10 | ロボティクスパートナーに順次提供 |
-| **Gemini Robotics ER 2** | 埋め込み推論(ER): シーン理解、多段計画、進捗追跡、ツール呼び出し | 2026-07-30 | Gemini API / Google AI Studio(preview)、Gemini Enterprise Agent Platform(private preview) |
+| **Gemini Robotics ER 2** | 身体性推論(ER): シーン理解、多段計画、進捗追跡、ツール呼び出し | 2026-07-30 | Gemini API / Google AI Studio(preview)、Gemini Enterprise Agent Platform(private preview) |
 | **Gemini Robotics On-Device 2** | ローカル実行向けの軽量 VLA。新ロボットへ短時間で適応 | 2026-07-30 | アーリーアクセスパートナー |
 | **Gemini 4 Argon** | 汎用フロンティアモデル。GR 2.5 の開発(シミュレーション/分析)に利用 | 2026-10-13 | Gemini API(`gemini-4-argon`)ほか |
 
@@ -1168,7 +1168,7 @@ def wilson_interval(successes: int, trials: int, z: float = 1.96) -> tuple[float
 | 用語 | 意味 |
 |---|---|
 | **VLA** | Vision-Language-Action。画像と言語を入力に、ロボットの運動を出力するモデル |
-| **ER** | Embodied Reasoning(埋め込み推論)。空間・時間・計画を扱う視覚言語モデル |
+| **ER** | Embodied Reasoning(身体性推論)。空間・時間・計画を扱う視覚言語モデル |
 | **エンボディメント** | ロボットの身体の形態(腕の数、関節、センサ、ハンドの種類など) |
 | **Motion Transfer** | 異なるロボットのデータを 1 つのモデルで学習し、スキルを転移する仕組み(1.5 で導入) |
 | **Embodied Thinking** | 行動の前に自然言語で考える仕組み(1.5 で導入) |
@@ -1176,7 +1176,7 @@ def wilson_interval(successes: int, trials: int, z: float = 1.96) -> tuple[float
 | **ハインドサイトラベリング** | 結果を見たあとに、動画に目標・サブタスク・品質ラベルを付ける手法 |
 | **キッティング** | 部品をバルクから取り出し、組立順に容器へ並べる作業 |
 | **barge-in** | 生成中に新しい入力が来て、推論を打ち切って割り込むこと |
-| **ERQA** | 埋め込み推論の質問応答ベンチマーク(Argon は 87%) |
+| **ERQA** | 身体性推論の質問応答ベンチマーク(Argon は 87%) |
 | **ASIMOV-Jailbreak** | ロボット向けに、危険な依頼を偽装したプロンプトを集めたオープンソースのベンチマーク |
 | **Wilson 区間** | 試行回数が少ない成功率にも使える信頼区間 |
 
