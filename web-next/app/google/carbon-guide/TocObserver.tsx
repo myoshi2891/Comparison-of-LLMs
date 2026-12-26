@@ -14,12 +14,6 @@ export default function TocObserver() {
     const mobileBar = document.getElementById("carbon-mobile-bar");
     const links = Array.from(sidebar?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
     const main = root?.querySelector<HTMLElement>("[data-guide-content]") ?? null;
-    const siteHeader = document.getElementById("common-header");
-    const siteHeaderControls = Array.from(
-      siteHeader?.querySelectorAll<HTMLElement>(
-        ".ch-hamburger, .ch-dropdown-toggle, .ch-subdropdown-toggle"
-      ) ?? []
-    );
     const sections = links.map((link) =>
       document.getElementById((link.getAttribute("href") ?? "").slice(1))
     );
@@ -27,6 +21,7 @@ export default function TocObserver() {
     const background = new Map<HTMLElement, boolean>();
     const keep = [drawer, backdrop].filter((el): el is HTMLElement => el !== null);
 
+    // サイトヘッダーも対象に含む。ヘッダーを使うには、先に Escape・閉じるボタン・背景・目次リンクで閉じる。
     const inertBackground = () => {
       if (background.size > 0) return;
       const ancestors = new Set<Element>();
@@ -56,7 +51,7 @@ export default function TocObserver() {
 
     const isMobile = () => window.innerWidth <= 900;
 
-    const sync = (open: boolean, restoreFocus = true) => {
+    const sync = (open: boolean) => {
       root?.classList.toggle(styles.open, open);
       menu?.setAttribute("aria-expanded", String(open));
       menu?.setAttribute("aria-label", open ? "目次を閉じる" : "目次を開く");
@@ -80,7 +75,7 @@ export default function TocObserver() {
       if (!modal) restoreBackground();
       if (sidebar) {
         const hidden = mobile && !open;
-        if (restoreFocus && hidden && (wasOpen || sidebar.contains(document.activeElement))) {
+        if (hidden && (wasOpen || sidebar.contains(document.activeElement))) {
           menu?.focus();
         }
         sidebar.inert = hidden;
@@ -92,11 +87,6 @@ export default function TocObserver() {
     };
 
     const close = () => sync(false);
-    const closeForSiteHeader = (event: Event) => {
-      if (!wasOpen) return;
-      sync(false, false);
-      (event.currentTarget as HTMLElement | null)?.focus();
-    };
     const toggle = () => sync(!root?.classList.contains(styles.open));
 
     const containFocus = (event: KeyboardEvent) => {
@@ -172,9 +162,6 @@ export default function TocObserver() {
     };
 
     menu?.addEventListener("click", toggle);
-    siteHeaderControls.forEach((control) => {
-      control.addEventListener("click", closeForSiteHeader);
-    });
     closeButton?.addEventListener("click", close);
     backdrop?.addEventListener("click", close);
     document.addEventListener("keydown", key);
@@ -190,9 +177,6 @@ export default function TocObserver() {
     return () => {
       observer?.disconnect();
       menu?.removeEventListener("click", toggle);
-      siteHeaderControls.forEach((control) => {
-        control.removeEventListener("click", closeForSiteHeader);
-      });
       closeButton?.removeEventListener("click", close);
       backdrop?.removeEventListener("click", close);
       document.removeEventListener("keydown", key);
