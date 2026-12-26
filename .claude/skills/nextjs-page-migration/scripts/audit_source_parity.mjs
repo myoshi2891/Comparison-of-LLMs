@@ -289,6 +289,18 @@ function identifierRunStart(src, end) {
   return start;
 }
 
+/**
+ * True when the identifier at `index` is a member name whose dot is separated by whitespace (`obj. key`).
+ * A spread (`... key`) or the trailing dot of a decimal literal (`1.` before a newline) is not member access.
+ */
+function isSpacedMemberName(executable, index) {
+  let dot = index - 1;
+  while (dot >= 0 && /\s/.test(executable[dot])) dot--;
+  if (dot < 0 || executable[dot] !== ".") return false;
+  if (dot >= 2 && executable.startsWith("...", dot - 2)) return false;
+  return !/^\d[\d_]*$/.test(executable.slice(identifierRunStart(executable, dot - 1), dot));
+}
+
 function findMatchingOpenParen(src, closeParen) {
   let depth = 0;
   for (let k = closeParen; k >= 0; k--) {
@@ -4068,15 +4080,16 @@ function hasSyntheticDispatchInScope({
     }
     return undefined;
   };
+  const resolveProvenKey = (lo, hi, provenMemo, budget) =>
+    resolvePureStaticPropertyKey(executable, rawSource, lo, hi, resolvedDelimiters, budget) ??
+    resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
   const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
     const { lo, hi } = stripParensSpan(start, end);
     const execSlice = executable.slice(lo, hi);
     if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
       return true;
     }
-    const staticKey = resolvePureStaticPropertyKey(executable, rawSource, lo, hi, resolvedDelimiters, budget);
-    if (staticKey !== undefined) return staticKey !== "dispatchEvent";
-    const val = resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
+    const val = resolveProvenKey(lo, hi, provenMemo, budget);
     return val !== undefined && val !== BUDGET_EXHAUSTED && val !== "dispatchEvent";
   };
   const isNonGroupingParenPrefix = open => {
@@ -4220,6 +4233,21 @@ function hasSyntheticDispatchInScope({
   const provenMemo = new Map();
   const budget = { remaining: DEFAULT_WORK_BUDGET };
   const computedCallRe = /\s*(?:(?:\?\.\s*)?\(|\??\.\s*(?:call|apply|bind)\s*(?:\?\.\s*)?\()/y;
+  const adapterOpenRe = /\s*(?:\?\.\s*)?\[/y;
+  const adapterCallRe = /\s*(?:\?\.\s*)?\(/y;
+  const ADAPTER_KEYS = new Set(["call", "apply", "bind"]);
+  // `fn['call'](…)` invokes `fn` like `fn.call(…)`. Only a proven adapter key counts here: an unproven
+  // key makes the adapter access itself an unresolved computed call.
+  const isBracketAdapterCall = afterIdx => {
+    adapterOpenRe.lastIndex = afterIdx;
+    if (!adapterOpenRe.test(executable)) return false;
+    const adapterOpen = adapterOpenRe.lastIndex - 1;
+    const adapterClose = resolvedDelimiters.bracketClose.get(adapterOpen);
+    if (adapterClose === undefined) return false;
+    adapterCallRe.lastIndex = adapterClose + 1;
+    return adapterCallRe.test(executable) &&
+      ADAPTER_KEYS.has(resolveProvenKey(adapterOpen + 1, adapterClose, provenMemo, budget));
+  };
   const bracketPairs = collectBracketPairsWithPrevToken(executable);
   for (const { openIdx, closeIdx, prevType, prevIsObjectExpr } of bracketPairs) {
     if (closeIdx < 0) continue;
@@ -4240,7 +4268,8 @@ function hasSyntheticDispatchInScope({
     if (resolved === BUDGET_EXHAUSTED) return true;
     if (resolved.values?.has("dispatchEvent")) return true;
     computedCallRe.lastIndex = closeIdx + 1;
-    const isComputedCall = prevType !== "literal" && computedCallRe.test(executable);
+    const isComputedCall = prevType !== "literal" &&
+      (computedCallRe.test(executable) || isBracketAdapterCall(closeIdx + 1));
     const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
     if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
   }
@@ -4411,29 +4440,40 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     const len = executable.length;
     const enclosingOpen = new Int32Array(len);
     const prevNonWs = new Int32Array(len);
+    // 1 when the position follows an assignment `=` in the same comma-separated item of its delimiter.
+    const inInitializer = new Uint8Array(len);
     const parentOpen = new Map();
     const closeOf = new Map();
     const openOf = new Map();
     const stack = [];
+    const initializerStack = [];
     let lastNonWs = -1;
     for (let idx = 0; idx < len; idx++) {
       enclosingOpen[idx] = stack.length > 0 ? stack[stack.length - 1] : -1;
       prevNonWs[idx] = lastNonWs;
+      inInitializer[idx] = initializerStack.at(-1) ?? 0;
       const ch = executable[idx];
       if (!/\s/.test(ch)) lastNonWs = idx;
       if (ch === "(" || ch === "[" || ch === "{") {
         parentOpen.set(idx, stack.length > 0 ? stack[stack.length - 1] : -1);
         stack.push(idx);
+        initializerStack.push(0);
       } else if (ch === ")" || ch === "]" || ch === "}") {
         if (stack.length > 0) {
           const open = stack.pop();
+          initializerStack.pop();
           closeOf.set(open, idx);
           openOf.set(idx, open);
+        }
+      } else if (initializerStack.length > 0) {
+        if (ch === ",") initializerStack[initializerStack.length - 1] = 0;
+        else if (ch === "=" && !/[=>]/.test(executable[idx + 1] ?? "") && !/[=!<>]/.test(executable[idx - 1])) {
+          initializerStack[initializerStack.length - 1] = 1;
         }
       }
     }
     while (stack.length > 0) closeOf.set(stack.pop(), len);
-    delimiterHierarchy = { enclosingOpen, prevNonWs, parentOpen, closeOf, openOf };
+    delimiterHierarchy = { enclosingOpen, prevNonWs, inInitializer, parentOpen, closeOf, openOf };
     return delimiterHierarchy;
   };
   const blockPathAtLocal = pos => {
@@ -5142,7 +5182,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd());
     };
     for (const m of executable.matchAll(new RegExp(`(?<![\\w$.])${id}((?:\\s*\\))*)(\\s*)(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|(\\+\\+|--))`, "g"))) {
-      if (isWriteTarget(m.index, m[1], m[2], m[3])) found.add(m.index);
+      if (!isSpacedMemberName(executable, m.index) && isWriteTarget(m.index, m[1], m[2], m[3])) found.add(m.index);
     }
     for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${id}(?![\\w$])`, "g"))) {
       if (isPostfixUpdateOp(executable, m.index)) continue;
@@ -5236,7 +5276,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       }
     }
     const destructuringPattern = new RegExp(`(?<![\\w$.])${id}(?![\\w$])`, "g");
-    const destructuringCandidates = Array.from(executable.matchAll(destructuringPattern));
+    const destructuringCandidates = Array.from(executable.matchAll(destructuringPattern))
+      .filter(m => !isSpacedMemberName(executable, m.index));
     if (includeGlobalProps) {
       for (const { start, end } of globalDottedTargets ?? []) {
         if (/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(end))) continue;
@@ -5253,7 +5294,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         destructuringCandidates.push({ index: target.start, 0: executable.slice(target.start, target.end), dynamicTarget: target });
       }
     }
-    const { enclosingOpen, prevNonWs, parentOpen, closeOf } = getDelimiterHierarchy();
+    const { enclosingOpen, prevNonWs, inInitializer, parentOpen, closeOf } = getDelimiterHierarchy();
     const MAX_DESTRUCTURING_SCAN_STEPS = 4096;
     let scanSteps = 0;
     const afterColonOrMemberRe = /\s*:|(?:\s*\))*\s*(?:\.(?!\d)|\[|\?\.(?!\d))/y;
@@ -5271,6 +5312,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       if (afterColonOrMemberRe.test(executable)) continue;
       let open = m.index < enclosingOpen.length ? enclosingOpen[m.index] : -1;
       let innerEnd = m.index;
+      let cur = m.index;
       while (open >= 0) {
         if (++scanSteps > MAX_DESTRUCTURING_SCAN_STEPS || (budget && --budget.remaining < 0)) {
           if (budget) budget.remaining = -1;
@@ -5279,6 +5321,9 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
           if (m.index + 1 < executable.length) found.add(m.index + 1);
           break;
         }
+        // `[x = key] = values` reads `key` as a default; only the left side of that `=` is a target.
+        if (inInitializer[cur]) break;
+        cur = open;
         const char = executable[open];
         const prevIdx = open < prevNonWs.length ? prevNonWs[open] : -1;
         const hasMemberOrCallPrefix = prevIdx >= 0 &&

@@ -6138,3 +6138,109 @@ test("scans Unicode receivers like ASCII ones in dotted and bracket global write
 	// 文の直後の配列リテラルは受け手を持たない。
 	assert.equal(run("if (対象) { draw(); }\n['key'].forEach(log);"), false);
 });
+
+test("treats bracket-form call, apply and bind like their dotted adapters after an unresolved computed access", () => {
+	const args = "(el, new Event('load'))";
+	const adapters = [
+		`el[getKey()].call${args};`,
+		`el[getKey()]['call']${args};`,
+		`el[getKey()]["apply"](el, [new Event('load')]);`,
+		`el[getKey()]['bind'](el)(new Event('load'));`,
+		`el[getKey()][\`call\`]${args};`,
+		`el[getKey()]['ca' + 'll']${args};`,
+		`el[getKey()]['\\x63all']${args};`,
+		`el[getKey()][('call')]${args};`,
+		`el[getKey()]?.['call']?.${args};`,
+		`el[getKey()]\n  [ 'call' ] ${args};`,
+		`const via = 'call'; el[getKey()][via]${args};`,
+	];
+	for (const code of adapters) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `possible dispatch (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), true, `possible dispatch (module): ${code}`);
+	}
+
+	const controls = [
+		// 1段目のキーが dispatchEvent ではないと証明できる。
+		`el['focus']['call'](el);`,
+		`const key = 'focus'; el[key]['call'](el);`,
+		`rows[0]['call'](el);`,
+		// 2段目が call / apply / bind ではない、または呼び出しではない。
+		`rows[i]['push'](1);`,
+		`const via = 'push'; rows[i][via](1);`,
+		`const fn = rows[i]['call'];`,
+		`function a() { const via = 'call'; return via; } function b() { const via = 'push'; rows[i][via](1); }`,
+	];
+	for (const code of controls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `non-dispatch control (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `non-dispatch control (module): ${code}`);
+	}
+});
+
+test("does not read spaced member names or destructuring defaults as writes to the bare binding", () => {
+	const use = "window[key](0, 0);";
+	const run = (body, isModule = false) => hasSyntheticDispatchInScript(`${body} ${use}`, isModule);
+	const reads = [
+		// 空白・改行・コメントを挟んだメンバー名は、key 束縛への書き込みではない。
+		"const key = 'scrollTo'; const o = {}; o. key = 'x';",
+		"const key = 'scrollTo'; const o = {}; o . key += 'x';",
+		"const key = 'scrollTo'; const o = {}; o.\n  key = 'x';",
+		"const key = 'scrollTo'; const o = {}; o./* c */key = 'x';",
+		"const key = 'scrollTo'; const o = {}; o. key++;",
+		"const key = 'scrollTo'; const o1 = {}; o1.\nkey = 'x';",
+		"const key = 'scrollTo'; const o = {}; [o. key] = [1];",
+		"let key = 'scrollTo'; window. key = getKey();",
+		// 分割代入の既定値は読み取りで、代入先ではない。
+		"const key = 'scrollTo'; let x; [x = key] = [];",
+		"const key = 'scrollTo'; let x; [x = (key)] = [];",
+		"const key = 'scrollTo'; let x; [x = [key]] = [];",
+		"const key = 'scrollTo'; let x; [x = { key }] = [];",
+		"const key = 'scrollTo'; let x; [x = a == key] = [];",
+		"const key = 'scrollTo'; let x, y; [y, x = key] = [];",
+		"const key = 'scrollTo'; let x; [[x = key]] = [[]];",
+		"const key = 'scrollTo'; let x; ({ x = key } = {});",
+		"const key = 'scrollTo'; let x; ({ a: x = key } = {});",
+		"const key = 'scrollTo'; const [x = key] = [];",
+		"const key = 'scrollTo'; for (const [x = key] of rows) {}",
+		"var key = 'scrollTo'; let x; [x = window.key] = [];",
+	];
+	for (const body of reads) assert.equal(run(body), false, `not a write to key: ${body}`);
+	assert.equal(run("var key = 'scrollTo'; window. key = getKey();", true), false);
+
+	const writes = [
+		"let key = 'scrollTo'; key = getKey();",
+		"let key = 'scrollTo'; key++;",
+		// 数値リテラルの末尾の小数点とスプレッドは、メンバーアクセスのドットではない。
+		"let key = 'scrollTo'; let n = 1.\nkey = getKey();",
+		"let key = 'scrollTo'; let n = 1_0.\nkey++;",
+		"let key = 'scrollTo'; [... key] = getKeys();",
+		"var key = 'scrollTo'; window. key = getKey();",
+		// 既定値を持つ代入先、既定値の後ろの代入先、既定値の中の代入は書き込みのまま。
+		"let key = 'scrollTo'; [key] = values;",
+		"let key = 'scrollTo'; [key = 'a'] = values;",
+		"let key = 'scrollTo'; let x; [x = 1, key] = values;",
+		"let key = 'scrollTo'; let x; [x = 1, [key]] = values;",
+		"let key = 'scrollTo'; let x; [[key] = ['a']] = values;",
+		"let key = 'scrollTo'; let x; ({ x = 1, key } = values);",
+		"let key = 'scrollTo'; ({ a: key = 1 } = values);",
+		"let key = 'scrollTo'; let x; [x = key = 'dispatchEvent'] = [];",
+		"let key = 'scrollTo'; let x; [x = [key] = values] = [];",
+		"let key = 'scrollTo'; let x; [x = ([key] = values)] = [];",
+		"var key = 'scrollTo'; [window.key] = values;",
+		"var key = 'scrollTo'; [window.key = 'a'] = values;",
+	];
+	for (const body of writes) assert.equal(run(body), true, `possible write to key: ${body}`);
+
+	// CLI の図ソース解決も同じ書き込み収集を使う。
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const status = (body) =>
+		audit(
+			`${card}<script>const o = {}; let x; const c = document.querySelector('#c1'); let src = c.querySelector('script').textContent; ${body} mermaid.render('x', src);</script>`,
+			page,
+		).status;
+	for (const body of ["", "o. src = 'x';", "[x = src] = [];"]) assert.equal(status(body), 0, `resolved source: ${body}`);
+	for (const body of ["src = o.y;", "[src] = values;", "[x = 1, src] = values;"]) {
+		assert.equal(status(body), 1, `unresolved source: ${body}`);
+	}
+});
