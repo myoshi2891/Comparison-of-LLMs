@@ -6,6 +6,16 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー2件: Neon のキャンセル伝播・Hydrogen の途中保存（2026-12-26）
+
+- `Gemini-4-Neon.md`（`62a6cb1c`）: ポーリングの期限切れでリクエストを後始末している間に呼び出し元がキャンセルすると、`CancelledError` が `PollingTimeoutError` に置き換わっていた。後始末を `asyncio.gather(task, return_exceptions=True)` の1か所にまとめ、呼び出し元のキャンセルをそのまま伝播させる。期限切れだけのときは、これまでどおり `PollingTimeoutError`。
+- Hydrogen `/google/hydrogen-guide`（`549f2f03`・`831ec420`）: Long Decode の例で、`partial-<id>.txt` への保存を継続リクエストの前へ移した。継続の `create` やその後のポーリングが失敗しても、受信済みのテキストが残る。
+  - HTML 原本・`page.tsx`・契約2件を同期した。コードは3行の移動だけで、トークンは133個のまま。
+  - 継続して完了した場合も `partial-<id>.txt` は残る。表示される結果は変わらない。
+  - Markdown 原本は例のコードが異なり、各 hop のテキストと ID を永続化するよう本文で案内しているため、変更していない。
+- 検証: ガイドのコードを抜き出し、SDK をスタブにして実行した。Neon は9シナリオ（Python 3.11〜3.14）、Hydrogen は6シナリオが成功し、修正前の失敗も確認した。Hydrogen の契約3件は `page.tsx` の修正前に失敗した。原本監査 exit 0、全体 Vitest **246 files／3,233 tests**（8分割で並列実行）、pytest **299件＋39 subtests**、`bun run typecheck`、`bun run lint` が成功。
+- 未検証: `bun run build` と、実際の SDK・API での動作。
+
 ## レビュー5件: 変更メソッドの別名・別名の深さ・目次の境界線・Carbon のドロワー（2026-12-26）
 
 - 原本監査（`audit_source_parity.mjs`、`915f912e`）:
@@ -681,7 +691,7 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `7917534e`（2026-12-26 の OpenAI 価格抽出の修正までコミット済み）。このあとのレビュー5件の修正は `915f912e`・`6bc89946`・`39907e04`（冒頭の節を参照）。
+- **最新実装 HEAD**: `831ec420`（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
     - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
@@ -1169,7 +1179,7 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 7917534e（2026-12-26 の OpenAI 価格抽出の修正までコミット済み）。このあとのレビュー5件の修正は 915f912e・6bc89946・39907e04（冒頭の節を参照）。
+最新実装HEAD: 831ec420（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
 次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices
