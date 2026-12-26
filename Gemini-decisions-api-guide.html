@@ -3011,27 +3011,35 @@ F --> G["本番トラフィックで定期的に再校正"]`,
         });
         var heads = Array.prototype.slice.call(document.querySelectorAll('article h2, article h3'));
         if ('IntersectionObserver' in window) {
-          var io = new IntersectionObserver(
-            function (es) {
-              // 進入・離脱のどちらでも選び直す。境界線より上にある最後の見出しを現在地とする
-              var line = es[0].rootBounds
-                ? es[0].rootBounds.bottom
-                : document.documentElement.clientHeight * 0.25;
-              var current = heads
-                .filter(function (h) {
-                  return map[h.id] && h.getBoundingClientRect().top <= line;
-                })
-                .pop();
-              if (!current) return;
-              links.forEach(function (l) {
-                l.classList.toggle('on', l === map[current.id]);
-              });
-            },
-            { rootMargin: '0px 0px -75% 0px' },
-          );
-          heads.forEach(function (h) {
-            io.observe(h);
-          });
+          var io;
+          // rootMargin の % は仕様上、高さではなく幅を基準に解決される。境界線を高さの 25% に保つため px で渡す
+          var observeHeads = function () {
+            if (io) io.disconnect();
+            var below = Math.round(document.documentElement.clientHeight * 0.75);
+            io = new IntersectionObserver(
+              function (es) {
+                // 進入・離脱のどちらでも選び直す。境界線より上にある最後の見出しを現在地とする
+                var line = es[0].rootBounds
+                  ? es[0].rootBounds.bottom
+                  : document.documentElement.clientHeight * 0.25;
+                var current = heads
+                  .filter(function (h) {
+                    return map[h.id] && h.getBoundingClientRect().top <= line;
+                  })
+                  .pop();
+                if (!current) return;
+                links.forEach(function (l) {
+                  l.classList.toggle('on', l === map[current.id]);
+                });
+              },
+              { rootMargin: '0px 0px -' + below + 'px 0px' },
+            );
+            heads.forEach(function (h) {
+              io.observe(h);
+            });
+          };
+          observeHeads();
+          window.addEventListener('resize', observeHeads);
         }
       })();
     </script>
