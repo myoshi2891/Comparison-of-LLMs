@@ -616,25 +616,15 @@ async def poll_until_done(initial_interaction):
                     poll_aio.interactions.get(id=interaction_id, timeout=remaining)
                 )
                 try:
-                    # 期限切れ時は進行中のリクエストをキャンセルし、ワーカー停止まで待機
                     _, pending = await asyncio.wait({task}, timeout=check_deadline(status))
                     if pending:
-                        task.cancel()
-                        try:
-                            await task
-                        except asyncio.CancelledError:
-                            if not task.cancelled():
-                                raise
-                        except Exception:
-                            pass
                         raise timeout_error(status)
                 except BaseException:
+                    # 期限切れ・中断時は進行中のリクエストをキャンセルし、停止まで待機。リクエスト側の例外は
+                    # gather の戻り値になるため、ここで出る CancelledError は呼び出し元のキャンセルだけ(そのまま伝播させる)
                     if not task.done():
                         task.cancel()
-                        try:
-                            await task
-                        except BaseException:
-                            pass
+                        await asyncio.gather(task, return_exceptions=True)
                     raise
                 try:
                     return task.result()
