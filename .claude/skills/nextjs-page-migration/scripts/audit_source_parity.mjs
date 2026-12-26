@@ -5444,6 +5444,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     let scanSteps = 0;
     const afterColonOrMemberRe = /\s*:|(?:\s*\))*\s*(?:\.(?!\d)|\[|\?\.(?!\d))/y;
     const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
+    const afterComputedKeyRe = /\s*:/y;
     for (const m of destructuringCandidates) {
       if (++scanSteps > MAX_DESTRUCTURING_SCAN_STEPS || (budget && --budget.remaining < 0)) {
         if (budget) budget.remaining = -1;
@@ -5487,6 +5488,9 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         // obj[key] = value writes a member.
         if (char === "[" && hasMemberOrCallPrefix) break;
         const close = closeOf.get(open) ?? executable.length;
+        // `{ [key]: target }` reads `key` to name the property; only the value after the colon is a target.
+        afterComputedKeyRe.lastIndex = close + 1;
+        if (char === "[" && afterComputedKeyRe.test(executable)) break;
         afterCloseWriteRe.lastIndex = close + 1;
         if (afterCloseWriteRe.test(executable)) {
           if (!m.dynamicTarget || couldDynamicKeyName(m.dynamicTarget)) {
@@ -8701,15 +8705,20 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
   };
   const hasDirectPropertyMutation = (propName, receiverCheck = null) => {
     const esc = propName.replace(/\$/g, "\\$");
+    // `if (doc.createElement) ++n` and `doc.createElement\n++n` read the member and update the next target.
+    const updatesNextTarget = m =>
+      /(?:\+\+|--)$/.test(m[0]) && !isPostfixUpdateOp(executable, m.index + m[0].length - 2);
     const propWriteRe = new RegExp(
       String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)`,
       "g"
     );
     for (const m of literalSource.matchAll(propWriteRe)) {
+      if (updatesNextTarget(m)) continue;
       if (executable[m.index] === literalSource[m.index] && !receiverCheck?.(m.index)) return true;
     }
     const templatePropWriteRe = /\[\s*(\x60[ \t\r\n]*\x60)\s*\](?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)/g;
     for (const m of executable.matchAll(templatePropWriteRe)) {
+      if (updatesNextTarget(m)) continue;
       const keyStart = m.index + m[0].indexOf("`");
       const decoded = decodeStaticStringKey(rawSource.slice(keyStart, keyStart + m[1].length));
       if ((decoded === undefined || decoded === propName) && !receiverCheck?.(m.index)) return true;
@@ -8736,6 +8745,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const targetScanBudget = { remaining: 4096, exhausted: false };
     const afterMemberOpRe = /(?:\(|\[|\.(?!\d)|\?\.(?!\d))/y;
     const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
+    const afterComputedKeyRe = /\s*:/y;
     const isDestructuringOrForTarget = (memberStart, memberEnd) => {
       let after = memberEnd;
       while (after < executable.length && /[\s)]/.test(executable[after])) {
@@ -8815,6 +8825,9 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         if (ch === "[" && prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
         if (close < 0) return true;
+        // A computed key (`{ [doc.createElement]: target }`) is read, not assigned.
+        afterComputedKeyRe.lastIndex = close + 1;
+        if (ch === "[" && afterComputedKeyRe.test(executable)) return false;
         afterCloseWriteRe.lastIndex = close + 1;
         if (afterCloseWriteRe.test(executable)) return true;
         cur = open;

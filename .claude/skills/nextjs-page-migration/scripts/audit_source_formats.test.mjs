@@ -6372,3 +6372,63 @@ test("bounds alias depth in receiver proofs and treats deeper chains as possibly
 		assert.ok(deepest.data.unresolvedMermaidSources.length > 0);
 	}
 });
+
+test("separates computed-key reads and updates of a following target from writes to the scanned binding", () => {
+	// 算出キーは読み取りで、コロンの後ろの値だけが代入先になる。
+	const use = "window[key](0, 0);";
+	for (const body of [
+		"let key = 'scrollTo'; let value; ({ [key]: value } = {});",
+		"let key = 'scrollTo'; let a, value; ({ a, [(key)] : value } = {});",
+		"let key = 'scrollTo'; let value; [{ ['' + key]: value }] = rows;",
+		"let key = 'scrollTo'; let value; for ({ [key]: value } of rows) {}",
+		"const key = 'scrollTo'; const { [key]: value } = {};",
+		"var key = 'scrollTo'; let value; ({ [window.key]: value } = {});",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${body} ${use}`, false), false, `computed key read: ${body}`);
+	}
+	for (const body of [
+		"let key = 'scrollTo'; ({ value: key } = source);",
+		"let key = 'scrollTo'; ({ [name]: key } = source);",
+		"let key = 'scrollTo'; ({ [key]: key } = source);",
+		"let key = 'scrollTo'; ({ [name]: [key] } = source);",
+		"let key = 'scrollTo'; let value; ({ [key = 'dispatchEvent']: value } = {});",
+		"let key = 'scrollTo'; let value; ({ [([key] = values)]: value } = {});",
+		"var key = 'scrollTo'; ({ value: window.key } = source);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${body} ${use}`, false), true, `possible write to key: ${body}`);
+	}
+
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const status = (body) =>
+		audit(
+			`${card}<script>let n = 0; let v; ${body} const item = document.createElement('span'); target.append(item); const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+			page,
+		).status;
+	for (const member of [".createElement", "['createElement']", "[`createElement`]"]) {
+		const read = `document${member}`;
+		// 制御ヘッダーの閉じ括弧の後ろと、改行の後ろの `++`／`--` は、次の対象を更新する。
+		for (const body of [
+			`if (${read}) ++n;`,
+			`while ((${read})) --n;`,
+			`const f = ${read}\n++n;`,
+			`const f = (${read}) /* a\nb */ --n;`,
+			`({ [${read}]: v } = {});`,
+		]) {
+			assert.equal(status(body), 0, `creator read: ${body}`);
+		}
+		for (const body of [
+			`${read}++;`,
+			`((${read}) )--;`,
+			`(${read}\n)++;`,
+			`if (n) (${read})++;`,
+			`if ((${read})++) n = 1;`,
+			`${read}\n= fn;`,
+			`const é = document; (é${member})++;`,
+			`({ [n]: ${read} } = source);`,
+		]) {
+			assert.equal(status(body), 1, `creator write: ${body}`);
+		}
+	}
+});
