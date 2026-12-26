@@ -6,6 +6,16 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー2件: 監査の算出キーと後置更新の誤検出（2026-12-26）
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - `({ [key]: value } = {})` の `key` は算出キーの読み取りとして扱い、書き込みに数えない。`({ value: key } = source)` と、キーの中の代入（`[key = 1]: v` など）は書き込みのまま。`document.createElement` などの差し替えを調べる走査にも同じ誤りがあったため、同様に直した。
+  - `if (document.createElement) ++n` と、改行を挟んだ `document.createElement` → `++n` を、`createElement` の差し替えとみなさない。ドット・引用符・補間のないテンプレートのキーが対象。`document.createElement++` や `if (ok) (document.createElement)++` は差し替えのまま。
+- 検証: 追加した1テストは修正前に失敗し、4か所の修正を1つずつ外しても失敗することを確認した。監査 **247件**（6分割で並列実行）が成功。原本67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。`web-next/` と `scraper/` は変更していないため、Vitest と pytest は再実行していない。
+- 未対応（今回の変更前からある問題）:
+  - `n++` の改行後に続く `document.createElement(…)` と、`++document.createElement.calls`・`delete document.createElement.calls` を、差し替えと誤認する（未解決として止まる側の誤り）。
+  - `const é = document; (é['create' + 'Element'])++` のように、受け手が非ASCII識別子で、キーが連結式の括弧付き更新を検出しない。
+
 ## レビュー2件: Neon のキャンセル伝播・Hydrogen の途中保存（2026-12-26）
 
 - `Gemini-4-Neon.md`（`62a6cb1c`）: ポーリングの期限切れでリクエストを後始末している間に呼び出し元がキャンセルすると、`CancelledError` が `PollingTimeoutError` に置き換わっていた。後始末を `asyncio.gather(task, return_exceptions=True)` の1か所にまとめ、呼び出し元のキャンセルをそのまま伝播させる。期限切れだけのときは、これまでどおり `PollingTimeoutError`。
