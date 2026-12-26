@@ -252,7 +252,11 @@ it("ResizeObserverでモバイルバーの高さを監視し、unmount時にdisc
   expect(r.style.getPropertyValue("--mobile-bar-height")).toBe("");
 });
 
-it("サイトヘッダー操作でドロワーを閉じフォーカスをヘッダーに残す", () => {
+it.each([
+  ["Escape", () => fireEvent.keyDown(document, { key: "Escape" })],
+  ["閉じるボタン", () => fireEvent.click(closeBtn())],
+  ["背景", () => fireEvent.click(backdrop())],
+])("サイトヘッダーは%sでドロワーを閉じるまで操作できない", (_name, dismiss) => {
   render(
     <>
       <header id="common-header">
@@ -263,15 +267,14 @@ it("サイトヘッダー操作でドロワーを閉じフォーカスをヘッ�
       <Harness />
     </>
   );
-  const hamburger = document.querySelector(".ch-hamburger") as HTMLElement;
+  const header = document.getElementById("common-header") as HTMLElement;
   fireEvent.click(menu());
   state(true);
-  fireEvent.click(hamburger);
+  expect(header.inert).toBe(true);
+  dismiss();
   state(false);
-  expect(document.activeElement).toBe(hamburger);
-  // 既に閉状態のクリックでは何もしない
-  fireEvent.click(hamburger);
-  state(false);
+  expect(header.inert).toBe(false);
+  expect(document.activeElement).toBe(menu());
 });
 
 it("モバイル開時に背景要素をinert化し、閉じた際に元のinert状態へ厳密復元する", () => {
