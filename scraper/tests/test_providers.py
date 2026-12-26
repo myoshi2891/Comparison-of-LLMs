@@ -437,6 +437,29 @@ class TestGoogle:
             assert (alias.price_in, alias.price_out) == expected
             assert (alias.price_in, alias.price_out) == (target.price_in, target.price_out)
 
+    def test_snapshot_resolves_all_prices_with_one_utc_date(self):
+        """1回の scrape() 中に UTC 日付が変わっても、全モデルを同じ日付の料金で解決する。
+
+        日付をモデルごとに取得すると、期限をまたいだ瞬間に非推奨エイリアスと後継モデルの価格が食い違う。
+        """
+        # 3.8 Flash を期限内の日付で解決した直後に、翌日へ変わる状況を再現する
+        calls_through_38 = list(google._FALLBACKS).index("Gemini 3.8 Flash") + 1
+        calls = 0
+
+        def _rolling_today() -> date:
+            nonlocal calls
+            calls += 1
+            return date(2026, 12, 31) if calls <= calls_through_38 else date(2027, 1, 1)
+
+        with patch("scraper.providers.google._today_utc", side_effect=_rolling_today):
+            models = google.scrape()
+
+        for alias_name, target_name in google._FLASH_ALIAS_TARGETS.items():
+            alias = _find(models, alias_name)
+            target = _find(models, target_name)
+            assert (alias.price_in, alias.price_out) == (target.price_in, target.price_out), alias_name
+        assert calls == 1
+
     def test_omni_flash_ga_and_deprecated_preview(self):
         """Omni 1.1 Flash は 2026-12-10 に停止して 1.2 Flash へルーティングされ、Preview の後継も 1.2 Flash になる。"""
         expected = {

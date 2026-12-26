@@ -46,12 +46,13 @@ def _today_utc() -> date:
     return datetime.now(timezone.utc).date()
 
 
-def _resolve_price(name: str, price_in: float, price_out: float) -> tuple[float, float]:
+def _resolve_price(
+    name: str, price_in: float, price_out: float, today: date
+) -> tuple[float, float]:
     target = _FLASH_ALIAS_TARGETS.get(name)
     if target is not None:
         target_in, target_out = _FALLBACKS[target][:2]
-        return _resolve_price(target, target_in, target_out)
-    today = _today_utc()
+        return _resolve_price(target, target_in, target_out, today)
     if name in _FLASH_PROMO_NAMES and today > _FLASH_PROMO_EXPIRY:
         return _FLASH_STANDARD_PRICE
     if name in {_ARGON_NAME, "Gemini 4 Carbon"} and today > _ARGON_PROMO_EXPIRY:
@@ -113,9 +114,11 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
     """
     logger.info("Google AI / Vertex AI: フォールバック値を使用（ライブ抽出は無効）")
 
+    # 実行中に UTC 日付が変わっても、エイリアスと後継モデルの価格が食い違わないよう1回だけ取得する。
+    today = _today_utc()
     models: list[ApiModel] = []
     for name, (price_in, price_out, provider, tag, cls, sub_ja, sub_en) in _FALLBACKS.items():
-        price_in, price_out = _resolve_price(name, price_in, price_out)
+        price_in, price_out = _resolve_price(name, price_in, price_out, today)
         models.append(
             ApiModel(
                 provider=provider,
