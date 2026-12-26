@@ -6244,3 +6244,127 @@ test("does not read spaced member names or destructuring defaults as writes to t
 		assert.equal(status(body), 1, `unresolved source: ${body}`);
 	}
 });
+
+test("tracks simple aliases of reflective mutators and treats escaped mutators as possible global writes", () => {
+	const use = "window[key](0, 0);";
+	const v = "'dispatchEvent'";
+	const writes = [
+		// 単純な const の別名は、元のメソッドと同じ引数解析を受ける。
+		`const set = Reflect.set; set(window, 'key', ${v});`,
+		`const set = (Reflect.set); set(window, 'k' + 'ey', ${v});`,
+		`const set = Reflect['set']; set({}, 'key', ${v}, window);`,
+		`const set = window.Reflect.set\nset(window, 'key', ${v});`,
+		`const def = Object.defineProperty; def(window, 'key', { value: ${v} });`,
+		`const { set } = Reflect; set(window, 'key', ${v});`,
+		`const { get, set: put } = Reflect; put(window, 'key', ${v});`,
+		`const { assign } = Object; assign(window, { key: ${v} });`,
+		`const set = Reflect.set; set.call(Reflect, window, 'key', ${v});`,
+		`const set = Reflect.set; set.apply(Reflect, [window, 'key', ${v}]);`,
+		`const set = Reflect.set; set?.(window, 'key', ${v});`,
+		`const set = Reflect.set; (0, set)(window, 'key', ${v});`,
+		`const set = Reflect.set; const put = set; put(window, 'key', ${v});`,
+		`const R = Reflect; R.set(window, 'key', ${v});`,
+		`const O = Object; const { assign: a } = O; a(window, { key: ${v} });`,
+		`function f() { set(window, 'key', ${v}); } const set = Reflect.set; f();`,
+		`const $設定 = Reflect.set; $設定(window, 'key', ${v});`,
+		// 追跡できない経路へ渡ったメソッドは、どの名前にも書き込みうる。
+		"run(Reflect.set);",
+		"run(Reflect.set)({});",
+		"run(Reflect);",
+		`let set = Reflect.set; set(window, 'key', ${v});`,
+		`var set = Reflect.set; set(window, 'key', ${v});`,
+		`let set; set = Reflect.set; set(window, 'key', ${v});`,
+		`let set; ({ set } = Reflect); set(window, 'key', ${v});`,
+		`const o = { set: Reflect.set }; o.set(window, 'key', ${v});`,
+		`const set = Reflect.set; const o = { set }; o.set(window, 'key', ${v});`,
+		"const set = Reflect.set; run(set);",
+		`const { ...r } = Reflect; r.set(window, 'key', ${v});`,
+		`const { [name]: f } = Reflect; f(window, 'key', ${v});`,
+		`const { set = noop } = Reflect; set(window, 'key', ${v});`,
+		`const f = Reflect[getName()]; f(window, 'key', ${v});`,
+		`const f = ok ? Reflect.set : noop; f(window, 'key', ${v});`,
+		`(ok ? Reflect.set : noop)(window, 'key', ${v});`,
+		`Reflect.set['call'](Reflect, window, 'key', ${v});`,
+	];
+	for (const w of writes) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${w} ${use}`, false), true, `possible write: ${w}`);
+		// 字句束縛・関数内の var・module の束縛は、window のプロパティにならない。
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${w} ${use}`, false), false, `classic let: ${w}`);
+		assert.equal(hasSyntheticDispatchInScript(`function g() { var key = 'scrollTo'; ${w} ${use} }`, false), false, `function var: ${w}`);
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${w} ${use}`, true), false, `module var: ${w}`);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; with (Reflect) { set(window, 'key', ${v}); } ${use}`, false), true);
+
+	const controls = [
+		// 別のプロパティ、または無関係と証明できる対象への書き込み。
+		"const set = Reflect.set; set(window, 'other', 'x');",
+		"const set = Reflect.set; const o = {}; set(o, 'key', 'x');",
+		"const { set: put } = Reflect; put({}, 'key', 'x');",
+		"const { assign } = Object; assign({}, { key: 'x' }); assign(window, { other: 1 });",
+		"const O = Object; O.assign({}, { key: 'x' }); O.keys(window);",
+		// 変更しないメソッドの別名。
+		"const { keys, entries } = Object; keys(window);",
+		"const { get } = Reflect; get(window, 'key');",
+		"const keys = Object.keys; run(keys);",
+		// 同じ綴りの別の束縛・メンバー・プロパティ名・メソッド定義。
+		"const set = Reflect.set; function f(set) { set(window, 'key', 'x'); }",
+		"const set = Reflect.set; function f() { const set = log; set(window, 'key', 'x'); }",
+		"{ const set = Reflect.set; set({}, 'a', 1); } set(window, 'key', 'x');",
+		"const set = Reflect.set; map.set(window, 'key'); map. set(window, 'key');",
+		"const set = Reflect.set; const o = { set: 1 };",
+		"const set = Reflect.set; const o = { set(k, value) { log(k, value); } };",
+		"const set = Reflect.set; const o = { set size(value) { log(value); } };",
+		// 値を渡さない参照。
+		"if (typeof Reflect.set === 'function') log(1);",
+		"if (Object.assign) log(1);",
+		"if (!Object.assign) log(1);",
+		"Object.assign && log(1);",
+		"if (o instanceof Object || o.constructor === Object) log(Object(o), new Object());",
+	];
+	for (const c of controls) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${c} ${use}`, false), false, `unrelated: ${c}`);
+	}
+
+	// CLI の図ソース解決も同じ索引を使う。
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const status = (body, kind = "var") =>
+		audit(
+			`${card}<script>const c = document.querySelector('#c1'); ${kind} src = c.querySelector('script').textContent; ${body} mermaid.render('x', src);</script>`,
+			page,
+		).status;
+	assert.equal(status("const set = Reflect.set; set(window, 'src', 'x');"), 1);
+	assert.equal(status("run(Reflect.set);"), 1);
+	assert.equal(status("const set = Reflect.set; set(window, 'src', 'x');", "const"), 0);
+	assert.equal(status("const set = Reflect.set; set(window, 'other', 'x');"), 0);
+});
+
+test("bounds alias depth in receiver proofs and treats deeper chains as possibly global", () => {
+	const chain = (n) =>
+		["const a0 = {};", ...Array.from({ length: n - 1 }, (_, i) => `const a${i + 1} = a${i};`)].join("\n");
+	const writes = [(a) => `${a}.key = 'x';`, (a) => `${a}['key'] = 'x';`, (a) => `Reflect.set(${a}, 'key', 'x');`];
+	for (const write of writes) {
+		const run = (n) =>
+			hasSyntheticDispatchInScript(`${chain(n)}\nvar key = 'scrollTo'; ${write(`a${n - 1}`)} window[key](0, 0);`, false);
+		assert.equal(run(8), false, `short chain is proven unrelated: ${write("a")}`);
+		assert.equal(run(100), true, `deep chain is possibly global: ${write("a")}`);
+	}
+
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const run = (n, edit) =>
+		audit(
+			`${card}<script>${chain(n)}\n${edit(`a${n - 1}`)} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); var src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
+			page,
+		);
+	for (const edit of [(a) => `Reflect.set(${a}, 'src', 'x');`, (a) => `Reflect.set(${a}, 'createElement', fn);`]) {
+		assert.equal(run(8, edit).status, 0, `short chain resolves: ${edit("a")}`);
+		assert.equal(run(100, edit).status, 1, `deep chain is unresolved: ${edit("a")}`);
+		// クラッシュも終了コード 1 になる（出力は空で JSON 解析に失敗する）ため、未解決の報告まで確認する。
+		const deepest = run(5000, edit);
+		assert.equal(deepest.status, 1);
+		assert.ok(deepest.data.unresolvedMermaidSources.length > 0);
+	}
+});
