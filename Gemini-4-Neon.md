@@ -160,13 +160,13 @@ flowchart TD
 ### 2-1. 事前準備
 
 1. **[第三者]** Neon は無料ティアでは使えません。Google AI Studio で API キーを作り、**請求が有効なプロジェクト**に紐づけます。
-2. Python 例(自動継続を含む)を実行する場合は **Python 3.11 以上** を用意し、`google-genai` 2.34.0 以上をインストールします。
+2. Python 例(自動継続を含む)を実行する場合は **Python 3.11 以上** を用意し、`google-genai` 3.0.0 以上をインストールします(継続トークンの自動処理は 2.34.0 から使えますが、[5-3](#5-3-background-実行の最小例) のポーリング例は SDK 内部リトライを無効化できる 3.0.0 以上が必要です)。
 3. `GEMINI_API_KEY` を環境変数に設定します。
 4. [3-6](#3-6-自社データで4レベルを測るスクリプト) の REST 計測スクリプトを実行する場合は、事前に `jq` をインストールしておきます(`brew install jq` / `apt-get install -y jq` など)。
 
 ```bash
 export GEMINI_API_KEY="YOUR_API_KEY"
-pip install -U "google-genai>=2.34.0"
+pip install -U "google-genai>=3.0.0"
 ```
 
 ### 2-2. Interactions API(推奨される新しい形)
@@ -315,6 +315,7 @@ flowchart TD
 command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
 
 prompt='Find the race condition in this retry loop: ...'
+failed=0
 
 for level in low medium high xhigh; do
   start=$(date +%s)
@@ -336,9 +337,25 @@ for level in low medium high xhigh; do
     echo "$level HTTP $status_code: $body" >&2
     exit 1
   fi
-  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
+  interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
+    echo "$level invalid JSON response: $body" >&2
+    failed=1
+    continue
+  }
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
+    echo "$level failed to parse usage: $body" >&2
+    failed=1
+    continue
+  }
+  if [[ "$interaction_status" != "completed" ]]; then
+    echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
+    failed=1
+    continue
+  fi
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
+
+(( failed == 0 )) || exit 1
 ```
 
 **[開発者]** Simon Willison は、同じ「自転車に乗るペリカンをSVGで描く」プロンプトを Neon の3レベルで実行しています(11月18日)。この1回の例では、`low` が出力4,974トークン・約7.5セント・43秒、`medium` が7,846トークン・約11.8セント・54秒、`high` が9,691トークン・約14.6セント・1分11秒でした。絵の細部の作り込みはレベルが上がるほど増えますが、どのレベルでもペリカンと自転車として成立していたと述べています。**品質向上の価値はタスク次第**なので、自社の指標で測る必要があります。
@@ -467,9 +484,13 @@ flowchart TD
 **[第三者]** Apidog が Google のガイドをもとに示した形です。`background` を指定しても `max_output_tokens` を指定しないと、65,536トークンで止まります。上限は 1,048,576 から入力トークンを引いた値までです。
 
 ```python
-import os
+import asyncio
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+import math
 import time
 from google import genai
+from google.genai import errors, types
 
 client = genai.Client()
 
@@ -488,16 +509,156 @@ print(f"interaction_id={interaction_id}")
 
 # ポーリング(期限付き)
 deadline = time.monotonic() + 900  # 例: 15分でポーリングを打ち切る
-while interaction.status in ("in_progress", "queued"):
+TRANSIENT_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+POLL_INTERVAL_SECONDS = 5.0
+MAX_POLL_RETRIES = 5  # 一時障害(503等)のリトライ予算
+
+
+class PollingTimeoutError(TimeoutError):
+    pass
+
+
+def timeout_error(status: str) -> PollingTimeoutError:
+    return PollingTimeoutError(
+        f"polling timed out (status={status}, id={interaction_id}); "
+        "同じ interaction_id で client.interactions.get(id=...) による再開や "
+        "client.interactions.cancel(id=...) によるキャンセルを行ってください"
+    )
+
+
+def check_deadline(status: str) -> float:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
-        raise TimeoutError(
-            f"polling timed out (status={interaction.status}, id={interaction_id}); "
-            "同じ interaction_id で client.interactions.get(id=...) による再開や "
-            "client.interactions.cancel(id=...) によるキャンセルを行ってください"
-        )
-    time.sleep(min(5, remaining))
-    interaction = client.interactions.get(id=interaction_id)
+        raise timeout_error(status)
+    return remaining
+
+
+def is_transient_poll_error(exc: Exception) -> bool:
+    if isinstance(exc, errors.APIError):
+        return exc.code in TRANSIENT_HTTP_CODES
+    # interactions.get の例外は errors.APIError を継承せず、HTTP エラーなら status_code を持つ
+    status_code = getattr(exc, "status_code", None)
+    if status_code is not None:
+        return status_code in TRANSIENT_HTTP_CODES
+    return isinstance(exc, (ConnectionError, TimeoutError)) or exc.__class__.__name__ in {
+        "APIConnectionError",
+        "APITimeoutError",
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "RemoteProtocolError",
+        "TransportError",
+    }
+
+
+def get_retry_after_seconds(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+
+    def read_header(target: str) -> str | None:
+        if hasattr(headers, "items"):
+            for name, value in headers.items():
+                if str(name).lower() == target:
+                    return str(value).strip()
+        elif hasattr(headers, "get"):
+            value = headers.get(target)
+            if value is not None:
+                return str(value).strip()
+        return None
+
+    candidates: list[float] = []
+    raw_ms = read_header("retry-after-ms")
+    if raw_ms:
+        try:
+            delay_ms = float(raw_ms)
+        except ValueError:
+            delay_ms = -1.0
+        if math.isfinite(delay_ms) and delay_ms >= 0:
+            candidates.append(delay_ms / 1000.0)
+
+    raw = read_header("retry-after")
+    if raw:
+        try:
+            delay = float(raw)
+        except ValueError:
+            try:
+                retry_at = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, OverflowError):
+                retry_at = None
+            if retry_at is not None:
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                candidates.append(max(0.0, (retry_at - datetime.now(timezone.utc)).total_seconds()))
+        else:
+            if math.isfinite(delay) and delay >= 0:
+                candidates.append(delay)
+
+    return max(candidates) if candidates else None
+
+
+async def poll_until_done(initial_interaction):
+    current = initial_interaction
+    poll_retries = 0
+    next_wait = POLL_INTERVAL_SECONDS
+    poll_client = genai.Client(
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=1),  # SDK 内部リトライを無効化し、再送と Retry-After 待機は下のループだけで行う(google-genai 3.0.0 以上が必要。2.34.0 では 1 回再送される)
+        ),
+    )
+
+    try:
+        async with poll_client.aio as poll_aio:
+            async def get_with_deadline(status: str):
+                remaining = check_deadline(status)
+                task = asyncio.create_task(
+                    poll_aio.interactions.get(id=interaction_id, timeout=remaining)
+                )
+                try:
+                    _, pending = await asyncio.wait({task}, timeout=check_deadline(status))
+                    if pending:
+                        raise timeout_error(status)
+                except BaseException:
+                    # 期限切れ・中断時は進行中のリクエストをキャンセルし、停止まで待機。リクエスト側の例外は
+                    # gather の戻り値になるため、ここで出る CancelledError は呼び出し元のキャンセルだけ(そのまま伝播させる)
+                    if not task.done():
+                        task.cancel()
+                        await asyncio.gather(task, return_exceptions=True)
+                    raise
+                try:
+                    return task.result()
+                except Exception:
+                    check_deadline(status)
+                    raise
+
+            while current.status in ("in_progress", "queued"):
+                remaining = check_deadline(current.status)
+                await asyncio.sleep(min(next_wait, remaining))
+                try:
+                    current = await get_with_deadline(current.status)
+                    next_wait = POLL_INTERVAL_SECONDS
+                except PollingTimeoutError:
+                    raise
+                except Exception as exc:
+                    if not is_transient_poll_error(exc):
+                        raise
+                    poll_retries += 1
+                    if poll_retries > MAX_POLL_RETRIES:
+                        raise
+                    remaining = check_deadline(current.status)
+                    backoff = min(30.0, POLL_INTERVAL_SECONDS * (2 ** (poll_retries - 1)))
+                    retry_after = get_retry_after_seconds(exc)
+                    if retry_after is not None and retry_after >= remaining:
+                        raise timeout_error(current.status)
+                    next_wait = max(backoff, retry_after) if retry_after is not None else backoff
+    finally:
+        poll_client.close()
+
+    return current
+
+
+interaction = asyncio.run(poll_until_done(interaction))  # 期限はポーリング中だけ適用し、受信済みの終端結果は捨てない
 
 if interaction.status == "failed":
     raise RuntimeError(f"failed (id={interaction_id}): {interaction.errors}")  # クォータ枯渇など失敗詳細の判別

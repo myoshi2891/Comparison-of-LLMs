@@ -73,7 +73,20 @@ jobs:
 
       - name: Dependency vulnerability audit
         working-directory: web-next
-        run: bun audit
+        # 除外は cheerio 経由の css-what（先頭3件）と domutils（残り6件）のみ。cheerio に修正版がなく、
+        # overrides で強制すると cheerio が動かない。入力はリポジトリ内の固定HTMLだけで外部入力は届かない。
+        # cheerio の修正版が出るか、cheerio の使用をやめたら除外を外す。
+        run: >-
+          bun audit
+          --ignore=GHSA-4x64-245j-54h4
+          --ignore=GHSA-2xp8-p559-r942
+          --ignore=GHSA-9j36-46c5-8qff
+          --ignore=GHSA-42h4-gpjh-8xhf
+          --ignore=GHSA-qx47-vpjg-465w
+          --ignore=GHSA-f3vc-4w2g-4762
+          --ignore=GHSA-5pwf-qwq7-cwxj
+          --ignore=GHSA-pvqx-4ghw-x6gp
+          --ignore=GHSA-67qx-9g9r-35qr
 
       - name: Test web
         working-directory: web-next

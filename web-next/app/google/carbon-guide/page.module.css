@@ -1,0 +1,538 @@
+/* Faithful source styles from archive/html/Google/Gemini-4-carbon-guide.html; diagram geometry belongs to MermaidDiagram. */
+
+.root {
+  --bg: #07111e;
+  --bg2: #0b1a2b;
+  --bg3: #102338;
+  --line: #1f3552;
+  --text: #e6edf7;
+  --muted: #9fb3cf;
+  --accent: #7c9eff;
+  --accent2: #5eead4;
+  --warn: #fbbf24;
+  --sidebar: 290px;
+}
+.root * {
+  box-sizing: border-box;
+}
+.root {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.85;
+  -webkit-font-smoothing: antialiased;
+}
+.root :global(a) {
+  color: var(--accent);
+}
+.root .sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: var(--sidebar);
+  background: var(--bg2);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  padding: 24px 14px 32px;
+  z-index: 50;
+}
+.root .brand {
+  font-weight: 700;
+  font-size: 1.1rem;
+  line-height: 1.5;
+  padding: 0 10px 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.root .brand :global(small) {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 1rem;
+}
+.root .nav-a {
+  display: block;
+  padding: 8px 12px;
+  margin: 2px 0;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 1rem;
+  line-height: 1.5;
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+.root .nav-a:hover {
+  background: var(--bg3);
+  color: var(--text);
+}
+.root .nav-a.active {
+  background: var(--bg3);
+  color: #fff;
+  border-left-color: var(--accent);
+}
+.root .layout {
+  display: block;
+}
+.root .main {
+  margin-left: var(--sidebar);
+  min-width: 0;
+}
+.root .hero {
+  padding: 64px 56px 40px;
+  background: linear-gradient(135deg, #0d2038 0%, #07111e 70%);
+  border-bottom: 1px solid var(--line);
+}
+.root .hero :global(h1) {
+  margin: 0 0 20px;
+  font-size: 2.4rem;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  background: linear-gradient(90deg, #9db8ff, #5eead4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+.root .hero :global(blockquote) {
+  margin: 0;
+  padding: 18px 22px;
+  background: rgba(124, 158, 255, 0.08);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+}
+.root .hero :global(blockquote) :global(p) {
+  margin: 6px 0;
+}
+.root .section {
+  padding: 48px 56px 12px;
+}
+.root .section :global(h2) {
+  font-size: 1.75rem;
+  margin: 0 0 20px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--line);
+  line-height: 1.4;
+}
+.root .section :global(h3) {
+  font-size: 1.3rem;
+  margin: 34px 0 12px;
+  color: #bcd0ff;
+  line-height: 1.5;
+}
+.root :global(p),
+.root :global(li) {
+  overflow-wrap: break-word;
+}
+.root :global(ul),
+.root :global(ol) {
+  padding-left: 1.5em;
+}
+.root :global(li) {
+  margin: 4px 0;
+}
+.root :global(strong) {
+  color: #fff;
+}
+.root :global(code) {
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-size: 1rem;
+  background: #12263d;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  color: #c7d7ff;
+  overflow-wrap: anywhere;
+}
+.root :global(pre) {
+  margin: 16px 0;
+  background: #0a1626;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-x: auto;
+  padding: 0;
+}
+.root :global(pre) :global(code) {
+  display: block;
+  background: transparent;
+  border: 0;
+  padding: 16px 18px;
+  color: inherit;
+  line-height: 1.65;
+  overflow-wrap: normal;
+}
+.root :global(pre) :global(code).hljs {
+  background: #0a1626;
+  padding: 16px 18px;
+}
+.root :global(blockquote) {
+  margin: 18px 0;
+  padding: 12px 20px;
+  background: rgba(251, 191, 36, 0.07);
+  border-left: 4px solid var(--warn);
+  border-radius: 8px;
+  color: #f3e8c4;
+}
+.root :global(blockquote) :global(p) {
+  margin: 6px 0;
+}
+.root .table-wrap {
+  overflow-x: auto;
+  min-width: 0;
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg2);
+}
+.root :global(table) {
+  border-collapse: collapse;
+  width: 100%;
+}
+.root :global(th),
+.root :global(td) {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.root :global(th) {
+  background: #112843;
+  color: #dbe7ff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.root :global(tr):last-child :global(td) {
+  border-bottom: 0;
+}
+.root :global(tbody) :global(tr):hover {
+  background: rgba(124, 158, 255, 0.06);
+}
+.root .cite {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #10253c;
+  color: var(--accent2);
+  text-decoration: none;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.root .cite:hover {
+  border-color: var(--accent2);
+}
+.root .diagram-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  margin: 20px 0;
+  padding: 18px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.root .diagram-wrap > * {
+  min-width: 0;
+}
+.root .diagram-fallback {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.root .footer {
+  padding: 36px 56px 64px;
+  color: var(--muted);
+}
+.root .mobile-bar {
+  display: none;
+}
+.root .mobile-bar :global(button) {
+  font-size: 1rem;
+}
+.root .overlay {
+  display: none;
+}
+@media (max-width: 900px) {
+  .root .sidebar {
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.25s,
+      visibility 0s linear 0.25s;
+    width: min(320px, 86vw);
+  }
+  .root.open .sidebar {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform 0.25s,
+      visibility 0s;
+  }
+  .root.open .overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 40;
+  }
+  .root .main {
+    margin-left: 0;
+  }
+  .root .mobile-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+  }
+  .root .mobile-bar :global(button) {
+    background: var(--bg3);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-family: inherit;
+  }
+  .root .hero {
+    padding: 36px 20px 28px;
+  }
+  .root .hero :global(h1) {
+    font-size: 1.8rem;
+  }
+  .root .section {
+    padding: 36px 18px 8px;
+  }
+  .root .section :global(h2) {
+    font-size: 1.45rem;
+  }
+  .root .footer {
+    padding: 28px 18px 48px;
+  }
+  .root .diagram-wrap {
+    padding: 10px;
+  }
+}
+
+/* Restore browser defaults removed by the shared reset and isolate shared calculator styles. */
+.layout {
+  width: 100%;
+}
+.root {
+  width: 100%;
+  color-scheme: dark;
+}
+.root .main {
+  width: calc(100% - var(--sidebar));
+}
+.root :global(h1),
+.root :global(h2),
+.root :global(h3),
+.root :global(h4),
+.root :global(strong) {
+  font-weight: 700;
+}
+.root :global(h4) {
+  font-size: 1.1rem;
+  margin: 22px 0 10px;
+  color: #d8e5ff;
+  line-height: 1.5;
+}
+.root :global(p) {
+  margin: 1em 0;
+}
+.root :global(ul),
+.root :global(ol) {
+  margin: 1em 0;
+}
+.root :global(ul) {
+  list-style-type: disc;
+}
+.root :global(ol) {
+  list-style-type: decimal;
+}
+.root :global(ul) :global(ul) {
+  list-style-type: circle;
+}
+.root :global(ul) :global(ul) :global(ul) {
+  list-style-type: square;
+}
+.root :global(a) {
+  text-decoration: underline;
+}
+.root .nav-a,
+.root .cite {
+  text-decoration: none;
+}
+.root :global(th),
+.root :global(td) {
+  text-align: left !important;
+}
+.root .section,
+.root :global(h1),
+.root :global(h2),
+.root :global(h3),
+.root :global(h4),
+.root :global(td[id^="src-"]) {
+  scroll-margin-top: calc(var(--header-height, 60px) + 80px);
+}
+.root .sidebar {
+  top: calc(
+    var(--ch-height, 60px) +
+    var(--ch-disclaimer-height, 0px) +
+    var(--mobile-bar-height, 0px)
+  );
+  z-index: 61;
+}
+.root .mobile-bar {
+  top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px));
+  z-index: 63;
+}
+.root :global(pre code) {
+  background: none;
+  border: none;
+  color: inherit;
+}
+.codeLine {
+  white-space: pre;
+}
+.root .diagram-canvas:has(:global(.mermaid:not(:empty))) .diagram-fallback {
+  display: none;
+}
+.root .heroDates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 24px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.root .close-btn {
+  margin-top: 16px;
+  width: 100%;
+  padding: 8px 12px;
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.root :global(button:focus-visible),
+.root :global(a:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  .root .sidebar {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .root.open .sidebar {
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .root .main {
+    width: 100%;
+  }
+  .root .section,
+  .root :global(h1),
+  .root :global(h2),
+  .root :global(h3),
+  .root :global(h4),
+  .root :global(td[id^="src-"]) {
+    scroll-margin-top: max(
+      calc(var(--header-height, 60px) + 80px),
+      calc(
+        var(--ch-height, 60px) +
+        var(--ch-disclaimer-height, 0px) +
+        var(--mobile-bar-height, 0px) +
+        16px
+      )
+    );
+  }
+  .root.open .overlay {
+    top: calc(
+      var(--ch-height, 60px) +
+      var(--ch-disclaimer-height, 0px) +
+      var(--mobile-bar-height, 0px)
+    );
+    border: 0;
+    z-index: 60;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .root .sidebar {
+    transition: none;
+  }
+}
+body:has(.root):global(.has-common-header) {
+  margin-top: 0;
+  padding-top: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px));
+  background: #07111e;
+  color-scheme: dark;
+}
+body:has(.root) :global(#site-freshness-bar) {
+  display: none;
+}
+body:has(.root) :global(nav[aria-label="関連ページ"]) {
+  margin-left: 290px !important;
+  background: #07111e;
+  color: #e6edf7;
+  border-color: #1f3552;
+  --line: #1f3552;
+  --card: #0b1a2b;
+  --fg: #e6edf7;
+  --muted: #9fb3cf;
+  --accent: #7c9eff;
+}
+body:has(.root) :global(nav[aria-label="関連ページ"] a) {
+  color: #7c9eff;
+  background: #0b1a2b;
+  border-color: #1f3552;
+}
+@media (max-width: 900px) {
+  body:has(.root) :global(nav[aria-label="関連ページ"]) {
+    margin-left: 0 !important;
+  }
+}
+.root .table-wrap :global(table) {
+  font-size: inherit;
+}
+.root .table-wrap :global(thead) {
+  position: static;
+}
+.root .table-wrap :global(th) {
+  font-family: inherit;
+  font-size: 1rem;
+  text-transform: none;
+  letter-spacing: normal;
+  min-width: 0;
+}
+.root .table-wrap :global(td) {
+  font-family: inherit;
+}
+.root .table-wrap :global(tbody tr) {
+  border-bottom: none;
+}
+.root .footer {
+  border-top: none;
+  display: block;
+  font-size: inherit;
+  font-family: inherit;
+  max-width: none;
+  margin: 0;
+}

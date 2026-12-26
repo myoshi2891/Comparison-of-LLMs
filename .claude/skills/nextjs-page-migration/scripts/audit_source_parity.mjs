@@ -22,8 +22,9 @@
  *   2 = 引数エラー / ファイル未検出
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { MERMAID_DIAGRAM_DECLARATION } from "../../fix-mermaid/scripts/mermaid-diagram-types.mjs";
 
 /** リスト項目の照合に使う先頭文字数。長大な項目の全文一致を求めないための上限。 */
@@ -271,11 +272,211 @@ function isTextContentKey(write, rawSource) {
 const JS_IDENT_STICKY_RE = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
 const JS_IDENT_CONT_END_RE = /[\p{ID_Continue}$\u200C\u200D]$/u;
 
+// Alias links followed when proving a receiver or tracing a method alias. Deeper chains stay unproven,
+// which bounds both the recursion and the `seen` copies made per link.
+const MAX_ALIAS_PROOF_DEPTH = 32;
+
+/**
+ * Start of the identifier-character run ending at `end` (inclusive), or `end + 1` when there is none.
+ * Accepts the characters JS_IDENT_STICKY_RE does, reading a surrogate pair as one character;
+ * escaped identifiers never get here because the lexer reports them as uncertain.
+ */
+function identifierRunStart(src, end) {
+  let start = end + 1;
+  while (start > 0) {
+    if (/[\w$]/.test(src[start - 1])) { start--; continue; }
+    if (src.charCodeAt(start - 1) < 0x80) break;
+    const lead = start > 1 && /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(src.slice(start - 2, start)) ? 2 : 1;
+    if (!JS_IDENT_CONT_END_RE.test(src.slice(start - lead, start))) break;
+    start -= lead;
+  }
+  return start;
+}
+
+/**
+ * True when the identifier at `index` is a member name whose dot is separated by whitespace (`obj. key`).
+ * A spread (`... key`) or the trailing dot of a decimal literal (`1.` before a newline) is not member access.
+ */
+function isSpacedMemberName(executable, index) {
+  let dot = index - 1;
+  while (dot >= 0 && /\s/.test(executable[dot])) dot--;
+  if (dot < 0 || executable[dot] !== ".") return false;
+  if (dot >= 2 && executable.startsWith("...", dot - 2)) return false;
+  return !/^\d[\d_]*$/.test(executable.slice(identifierRunStart(executable, dot - 1), dot));
+}
+
 function findMatchingOpenParen(src, closeParen) {
   let depth = 0;
   for (let k = closeParen; k >= 0; k--) {
     if (src[k] === ")") depth++;
     else if (src[k] === "(" && --depth === 0) return k;
+  }
+  return -1;
+}
+
+function stripOuterParensSpan(src, start = 0, end = src.length, parenClose = null) {
+  let lo = start;
+  let hi = end;
+  while (lo < hi && /\s/.test(src[lo])) lo++;
+  while (hi > lo && /\s/.test(src[hi - 1])) hi--;
+  if (hi - lo < 2 || src[lo] !== "(" || src[hi - 1] !== ")") return { lo, hi };
+  if (parenClose) {
+    while (hi - lo >= 2 && src[lo] === "(" && parenClose.get(lo) === hi - 1) {
+      lo++;
+      hi--;
+      while (lo < hi && /\s/.test(src[lo])) lo++;
+      while (hi > lo && /\s/.test(src[hi - 1])) hi--;
+    }
+    return { lo, hi };
+  }
+  const openPositions = [];
+  const closePositions = [];
+  const innerBounds = [];
+  let l = lo;
+  let r = hi;
+  while (r - l >= 2 && src[l] === "(" && src[r - 1] === ")") {
+    openPositions.push(l);
+    closePositions.push(r - 1);
+    l++;
+    r--;
+    while (l < r && /\s/.test(src[l])) l++;
+    while (r > l && /\s/.test(src[r - 1])) r--;
+    innerBounds.push({ lo: l, hi: r });
+  }
+  const pairCount = openPositions.length;
+  const matched = new Array(pairCount).fill(false);
+  const stack = [];
+  let nextPair = 0;
+  for (let i = openPositions[0]; i <= closePositions[0]; i++) {
+    const ch = src[i];
+    if (ch === "(") {
+      if (nextPair < pairCount && i === openPositions[nextPair]) {
+        stack.push(nextPair++);
+      } else {
+        stack.push(-1);
+      }
+    } else if (ch === ")") {
+      if (stack.length === 0) break;
+      const pairIdx = stack.pop();
+      if (pairIdx >= 0) {
+        if (i === closePositions[pairIdx]) {
+          matched[pairIdx] = true;
+        } else if (pairIdx === 0) {
+          return { lo, hi };
+        }
+      }
+    }
+  }
+  let stripped = 0;
+  while (stripped < pairCount && matched[stripped]) stripped++;
+  return stripped > 0 ? innerBounds[stripped - 1] : { lo, hi };
+}
+
+function countOpeningParens(text) {
+  return (text.match(/\(/g) ?? []).length;
+}
+
+function countClosingParens(text) {
+  return (text.match(/\)/g) ?? []).length;
+}
+
+function findEnclosingOpenParen(src, index, closeCount) {
+  if (closeCount === 0) return index;
+  let i = index - 1;
+  let opens = 0;
+  let outerOpen = -1;
+  while (i >= 0 && opens < closeCount) {
+    if (/\s/.test(src[i])) { i--; continue; }
+    if (src[i] === "(") { outerOpen = i; opens++; i--; continue; }
+    return -1;
+  }
+  return opens === closeCount ? outerOpen : -1;
+}
+
+function isForOfHeaderDelimiter(executable, wordIndex) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let openParen = -1;
+  for (let k = wordIndex - 1; k >= 0; k--) {
+    const ch = executable[k];
+    if (ch === ")") paren++;
+    else if (ch === "]") bracket++;
+    else if (ch === "}") brace++;
+    else if (ch === "(") {
+      if (paren === 0 && bracket === 0 && brace === 0) {
+        openParen = k;
+        break;
+      }
+      if (paren > 0) paren--;
+      else return false;
+    } else if (ch === "[") {
+      if (bracket > 0) bracket--;
+      else return false;
+    } else if (ch === "{") {
+      if (brace > 0) brace--;
+      else return false;
+    } else if (paren === 0 && bracket === 0 && brace === 0 && /[;,?:=+\-*/%&|^<>!~]/.test(ch)) {
+      return false;
+    }
+  }
+  if (openParen < 0) return false;
+  if (!/(?<![\p{ID_Continue}$.])for(?:\s+await)?$/u.test(executable.slice(0, openParen).trimEnd())) return false;
+  const lhs = executable.slice(openParen + 1, wordIndex).trim();
+  return lhs !== "" && !/^(?:var|let|const)$/.test(lhs);
+}
+
+function isPostfixUpdateOp(executable, opIndex) {
+  if (opIndex > 0 && executable[opIndex - 1] === executable[opIndex]) return true;
+  let j = opIndex - 1;
+  while (j >= 0 && /\s/.test(executable[j])) {
+    if (/[\r\n\u2028\u2029]/.test(executable[j])) return false;
+    j--;
+  }
+  if (j < 0) return false;
+  const prevCh = executable[j];
+  if (prevCh === "]") return true;
+  if (prevCh === ")") {
+    const open = findMatchingOpenParen(executable, j);
+    if (open < 0) return false;
+    return !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, open).trimEnd());
+  }
+  if (JS_IDENT_CONT_END_RE.test(prevCh) || prevCh === "}") {
+    const prevWord = /(?<![\p{ID_Continue}$\u200C\u200D])(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*$/u.exec(executable.slice(0, j + 1));
+    if (!prevWord) return false;
+    if (/\.\s*$/.test(executable.slice(0, prevWord.index))) return true;
+    if (prevWord[0] === "of" && isForOfHeaderDelimiter(executable, prevWord.index)) return false;
+    return !/^(?:return|throw|case|default|else|do|typeof|void|delete|in|instanceof|new|await|yield)$/.test(prevWord[0]);
+  }
+  return false;
+}
+
+function findTopLevelForInOfKeyword(header) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  for (let k = 0; k < header.length; k++) {
+    const ch = header[k];
+    if (ch === "(") paren++;
+    else if (ch === ")") { if (paren > 0) paren--; }
+    else if (ch === "[") bracket++;
+    else if (ch === "]") { if (bracket > 0) bracket--; }
+    else if (ch === "{") brace++;
+    else if (ch === "}") { if (brace > 0) brace--; }
+    else if (paren === 0 && bracket === 0 && brace === 0) {
+      if (ch === ";") return -1;
+      if (
+        (ch === "o" || ch === "i") &&
+        (header.startsWith("of", k) || header.startsWith("in", k)) &&
+        (k === 0 || !/[\w$.]/.test(header[k - 1])) &&
+        (k + 2 >= header.length || !/[\w$]/.test(header[k + 2]))
+      ) {
+        const before = header.slice(0, k).trimEnd();
+        if (before !== "" && !/\.\s*$/.test(before) && !/^(?:var|let|const)$/.test(before)) {
+          return k;
+        }
+      }
+    }
   }
   return -1;
 }
@@ -508,18 +709,30 @@ function functionHeaderBindsName(src, enc, name) {
       return collectDeclaredBindings(head.slice(openParen + 1, closeParen), 0, false, false).some(b => b.name === name);
     }
   }
-  const singleParam = /^\s*([A-Za-z_$][\w$]*)\s*=>/.exec(head);
+  const singleParam = /^\s*([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)\s*=>/u.exec(head);
   return singleParam !== null && singleParam[1] === name;
 }
 
 function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name) {
   if (searchStart >= refIndex) return -1;
-  const exprArrowRe = /(?:\(([^(){}]*)\)|([A-Za-z_$][\w$]*))\s*=>\s*(?!\{)/g;
   let matchedBodyStart = -1;
-  for (const am of executable.slice(searchStart, refIndex).matchAll(exprArrowRe)) {
-    const paramsText = am[1] ?? am[2] ?? "";
+  for (const am of executable.slice(searchStart, refIndex).matchAll(/=>\s*(?!\{)/g)) {
+    const arrowAbs = searchStart + am.index;
+    let pEnd = arrowAbs - 1;
+    while (pEnd >= searchStart && /\s/.test(executable[pEnd])) pEnd--;
+    if (pEnd < searchStart) continue;
+    let paramsText = "";
+    if (executable[pEnd] === ")") {
+      const pOpen = findMatchingOpenParen(executable, pEnd);
+      if (pOpen < searchStart) continue;
+      paramsText = executable.slice(pOpen + 1, pEnd);
+    } else {
+      const pStart = Math.max(identifierRunStart(executable, pEnd), searchStart);
+      if (pStart > pEnd) continue;
+      paramsText = executable.slice(pStart, pEnd + 1);
+    }
     if (!collectDeclaredBindings(paramsText, 0, false, false).some(b => b.name === name)) continue;
-    const bodyStart = searchStart + am.index + am[0].length;
+    const bodyStart = arrowAbs + am[0].length;
     let depth = 0;
     let closed = false;
     for (let k = bodyStart; k < refIndex; k++) {
@@ -531,7 +744,7 @@ function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name
       } else if (depth === 0 && (ch === ";" || ch === ",")) {
         closed = true;
         break;
-      } else if (depth === 0 && (ch === "\r" || ch === "\n")) {
+      } else if (depth === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
         const bodyBefore = executable.slice(bodyStart, k).trimEnd();
         if (bodyBefore === "") continue;
         if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|\b(?:in|instanceof|typeof|void|delete|new|await|yield))$/.test(bodyBefore)) continue;
@@ -545,9 +758,17 @@ function findEnclosingExprArrowBodyStart(executable, searchStart, refIndex, name
   return matchedBodyStart;
 }
 
-function catchHeaderBindsName(beforeBlock, name) {
-  const catchMatch = /(?<![\p{ID_Continue}$.])catch\s*\(([^()]*)\)\s*$/u.exec(beforeBlock);
-  return catchMatch !== null && collectDeclaredBindings(catchMatch[1], 0, false, false).some(b => b.name === name);
+function catchHeaderBindsName(beforeBlock, name, delimiters = null) {
+  const trimmed = beforeBlock.trimEnd();
+  if (!trimmed.endsWith(")")) return false;
+  const closeParen = trimmed.length - 1;
+  const openParen = delimiters?.parenOpen?.get(closeParen) ?? findMatchingOpenParen(trimmed, closeParen);
+  if (openParen < 0) return false;
+  const beforeParen = trimmed.slice(0, openParen).trimEnd();
+  const catchHead = /(?<![\p{ID_Continue}$.])catch$/u.exec(beforeParen);
+  if (!catchHead || /\.\s*$/.test(beforeParen.slice(0, catchHead.index))) return false;
+  const header = trimmed.slice(openParen + 1, closeParen);
+  return collectDeclaredBindings(header, 0, false, false).some(b => b.name === name);
 }
 
 function forHeaderDeclares(beforeBlock, bindingName, allowVar = false) {
@@ -559,6 +780,30 @@ function forHeaderDeclares(beforeBlock, bindingName, allowVar = false) {
   const kwMatch = (allowVar ? /^\s*(?:var|let|const)\b/ : /^\s*(?:let|const)\b/).exec(header);
   if (!kwMatch) return false;
   return collectDeclaredBindings(header, kwMatch[0].length, true).some(b => b.name === bindingName);
+}
+
+function collectWithStatements(executable, functionBodySet, blockPathAt, delimiters = null) {
+  if (!/(?<![\p{ID_Continue}$.])with(?![\p{ID_Continue}$])\s*\(/u.test(executable)) return [];
+  const results = [];
+  for (const m of executable.matchAll(/(?<![\p{ID_Continue}$.])with(?![\p{ID_Continue}$])\s*\(/gu)) {
+    if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
+    const openParen = m.index + m[0].length - 1;
+    const closeParen = delimiters?.parenClose?.get(openParen) ?? findMatchingClose(executable, openParen, "(", ")");
+    if (closeParen < 0) continue;
+    let bodyStart = closeParen + 1;
+    while (bodyStart < executable.length && /\s/.test(executable[bodyStart])) bodyStart++;
+    if (bodyStart >= executable.length) continue;
+    if (executable[bodyStart] === "{" && functionBodySet.has(bodyStart)) continue;
+    let bodyEnd;
+    if (executable[bodyStart] === "{") {
+      const closeBrace = delimiters?.braceClose?.get(bodyStart) ?? findMatchingClose(executable, bodyStart, "{", "}");
+      bodyEnd = closeBrace >= 0 ? closeBrace + 1 : executable.length;
+    } else {
+      bodyEnd = findStatementEnd(executable, bodyStart);
+    }
+    results.push({ start: m.index, bodyStart, end: bodyEnd, outerPath: blockPathAt(m.index) });
+  }
+  return results;
 }
 
 function findMatchingClose(src, openIdx, openCh, closeCh) {
@@ -888,16 +1133,57 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
   };
   const isReassigned = (name, allowedIndex, scopeKey) => {
     const esc = name.replace(/\$/g, "\\$");
-    const writeRe = new RegExp(
-      String.raw`(?<![\w$.])((?:\+\+|--)\s*)?${esc}(?![\w$])(\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--))?`,
+    const postWriteRe = new RegExp(
+      String.raw`(?<![\w$.])${esc}((?:\s*\))*)(\s*)(?:=(?!=|>)|(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])=|(\+\+|--))`,
       "g"
     );
-    return Array.from(executable.matchAll(writeRe)).some(w => {
-      if (w[1] === undefined && w[2] === undefined) return false;
-      const at = w.index + (w[1]?.length ?? 0);
-      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) return false;
-      return resolveBindingKey(name, at) === scopeKey;
-    });
+    for (const w of executable.matchAll(postWriteRe)) {
+      const at = w.index;
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      if (w[3] && /[\r\n\u2028\u2029]/.test(w[2])) continue;
+      const closeCount = countClosingParens(w[1]);
+      const outerOpen = findEnclosingOpenParen(executable, at, closeCount);
+      if (outerOpen < 0) continue;
+      if (
+        closeCount > 0 &&
+        /(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd())
+      ) {
+        continue;
+      }
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    const preWriteRe = new RegExp(
+      String.raw`(?:\+\+|--)\s*((?:\(\s*)*)${esc}(?![\w$])`,
+      "g"
+    );
+    for (const w of executable.matchAll(preWriteRe)) {
+      if (isPostfixUpdateOp(executable, w.index)) continue;
+      const openCount = countOpeningParens(w[1]);
+      const at = w.index + w[0].length - name.length;
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      let afterTarget = at + name.length;
+      let closed = 0;
+      while (closed < openCount) {
+        while (afterTarget < executable.length && /\s/.test(executable[afterTarget])) afterTarget++;
+        if (executable[afterTarget] !== ")") break;
+        closed++;
+        afterTarget++;
+      }
+      if (closed !== openCount) continue;
+      if (/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(afterTarget))) continue;
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    const forTargetRe = new RegExp(
+      String.raw`((?<![\w$.])for(?:\s+await)?\s*\(\s*(?:(?:var|let|const)\s+)?((?:\(\s*)*))${esc}((?:\s*\))*)(?:(?<=\))\s*|\s+)(?:of|in)\b`,
+      "g"
+    );
+    for (const w of executable.matchAll(forTargetRe)) {
+      if (countOpeningParens(w[2]) !== countClosingParens(w[3])) continue;
+      const at = w.index + w[1].length;
+      if (at === allowedIndex || /\.\s*$/.test(executable.slice(0, at))) continue;
+      if (resolveBindingKey(name, at) === scopeKey) return true;
+    }
+    return false;
   };
   const rootKey = resolveBindingKey(handle, handleIndex);
   // Any write other than the scheduler assignment means a cancel call may see a different value.
@@ -1099,10 +1385,21 @@ function cancelsSchedulerHandle(executable, handle, scheduler, isUnshadowed = ()
     const stmtStart = kwMatch ? kwMatch.index : def.index;
     if (declKind !== "const") {
       const esc = trimmed.replace(/\$/g, "\\$");
-      const indirectWriteRe = new RegExp(
-        String.raw`(?:[\[{][^;\n{}]*\b${esc}(?![\w$])[^;\n{}]*[\]}]\s*=(?!=)|for\s*(?:await\s*)?\([^;)]*\b${esc}(?![\w$])[^;)]*\b(?:in|of)\b)`
+      const destructuringWriteRe = new RegExp(
+        String.raw`[\[{][^;\n{}]*\b${esc}(?![\w$])[^;\n{}]*[\]}]\s*=(?!=)`
       );
-      if (indirectWriteRe.test(executable)) return false;
+      if (destructuringWriteRe.test(executable)) return false;
+      const forHeadTargetRe = new RegExp(
+        String.raw`(?<![\w$.])${esc}(?![\w$])`
+      );
+      for (const fm of executable.matchAll(/(?<![\w$.])for(?:\s+await)?\s*\(/g)) {
+        const openParen = fm.index + fm[0].length - 1;
+        const closeParen = findMatchingClose(executable, openParen, "(", ")");
+        if (closeParen < 0) return false;
+        const header = executable.slice(openParen + 1, closeParen);
+        const kwIdx = findTopLevelForInOfKeyword(header);
+        if (kwIdx >= 0 && forHeadTargetRe.test(header.slice(0, kwIdx))) return false;
+      }
     }
     const defPath = blockPathAt(def.index);
     const assignPath = blockPathAt(assignIndex);
@@ -1470,7 +1767,7 @@ function scanJsxExpressionEnd(src, openBrace) {
     }
   };
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
-  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/y;
   for (let i = openBrace + 1; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -1635,7 +1932,7 @@ function scanJsxExpressionEnd(src, openBrace) {
       }
       continue;
     }
-    if (/\d/.test(ch)) {
+    if (/\d/.test(ch) || (ch === "." && /\d/.test(next ?? "") && lastTokenType !== "dot")) {
       numRe.lastIndex = i;
       const num = numRe.exec(src)?.[0];
       i += (num ? num.length : 1) - 1;
@@ -2312,7 +2609,7 @@ function blankNonCodeText(src, preserveQuotedStrings = true, resolution = {}, st
     if (char === "/" && next === "*") {
       const commentEnd = src.indexOf("*/", index + 2);
       const stop = commentEnd === -1 ? src.length : commentEnd + 2;
-      out += blank(src.slice(index, stop));
+      out += src.slice(index, stop).replace(/[^\n\r\u2028\u2029]/g, " ");
       index = stop;
       continue;
     }
@@ -2847,20 +3144,248 @@ function readHtmlAttribute(attributes, name) {
 
 const htmlAttributesPattern = String.raw`((?:[^>"']|"[^"]*"|'[^']*')*)`;
 
+/** Pair `{}`, `()`, `[]` and record each `{`'s enclosing `{` in one linear pass over masked `executable`. */
+function pairCodeDelimiters(executable) {
+  const braceClose = new Map();
+  const braceParent = new Map();
+  const parenOpen = new Map();
+  const parenClose = new Map();
+  const bracketOpen = new Map();
+  const bracketClose = new Map();
+  const braceStack = [];
+  const parenStack = [];
+  const bracketStack = [];
+  for (let i = 0; i < executable.length; i++) {
+    const ch = executable[i];
+    if (ch === "{") {
+      braceParent.set(i, braceStack.length > 0 ? braceStack[braceStack.length - 1] : -1);
+      braceStack.push(i);
+    } else if (ch === "}") {
+      if (braceStack.length > 0) braceClose.set(braceStack.pop(), i);
+    } else if (ch === "(") {
+      parenStack.push(i);
+    } else if (ch === ")") {
+      if (parenStack.length > 0) {
+        const open = parenStack.pop();
+        parenOpen.set(i, open);
+        parenClose.set(open, i);
+      }
+    } else if (ch === "[") {
+      bracketStack.push(i);
+    } else if (ch === "]") {
+      if (bracketStack.length > 0) {
+        const open = bracketStack.pop();
+        bracketOpen.set(i, open);
+        bracketClose.set(open, i);
+      }
+    }
+  }
+  return { braceClose, braceParent, parenOpen, parenClose, bracketOpen, bracketClose };
+}
+
 /** Prove ordinary initialization and all enclosing callable activations precede rendering. */
 /** Braced function bodies in source order: { start, body (open brace), end (after close), name, nameIndex }. */
-function functionBodies(executable) {
+function functionBodies(executable, delimiters = null) {
+  const braceClose = delimiters?.braceClose ?? pairCodeDelimiters(executable).braceClose;
   return Array.from(executable.matchAll(/\bfunction(?:\s*\*)?(?:\s+([A-Za-z_$][\w$]*))?\s*\([^(){}]*\)\s*\{|(?:\([^(){}]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/g), head => {
     const body = head.index + head[0].length - 1;
-    let depth = 1;
-    let end = body + 1;
-    while (end < executable.length && depth > 0) {
-      if (executable[end] === "{") depth++;
-      else if (executable[end] === "}") depth--;
-      end++;
-    }
+    const close = braceClose.get(body);
+    const end = close === undefined ? executable.length : close + 1;
     return { start: head.index, body, end, name: head[1], nameIndex: head[1] ? head.index + head[0].indexOf(head[1], 8) : -1 };
   });
+}
+
+/**
+ * Adds callable bodies that `functionBodies` cannot match: concise methods, accessors, and
+ * functions/arrows whose parameters contain nested parens or patterns. A call followed by a
+ * separate block looks the same without a parser and is kept as a scope, so it stays unproven.
+ */
+function callableScopes(executable, functions, delimiters = null) {
+  const { braceClose, braceParent, parenOpen, bracketOpen } = delimiters ?? pairCodeDelimiters(executable);
+  const known = new Set(functions.map(fn => fn.body));
+  const scopes = [...functions];
+  const CONTROL_KEYWORDS = new Set(["if", "while", "for", "with", "switch", "catch"]);
+  const EXPR_BEFORE_OBJECT_KEYWORDS = new Set([
+    "return", "throw", "yield", "await", "typeof", "void", "delete", "in", "instanceof", "of", "new",
+  ]);
+  const STMT_BEFORE_BLOCK_KEYWORDS = new Set(["else", "try", "finally", "do"]);
+  const skipWsBack = pos => {
+    while (pos >= 0 && /\s/.test(executable[pos])) pos--;
+    return pos;
+  };
+  const skipWsForward = pos => {
+    while (pos < executable.length && /\s/.test(executable[pos])) pos++;
+    return pos;
+  };
+  const readIdentBack = endIdx => {
+    if (endIdx < 0) return null;
+    let i = endIdx;
+    while (i >= 0) {
+      const ch = executable[i];
+      if (/[A-Za-z0-9_$]/.test(ch)) { i--; continue; }
+      if (ch.charCodeAt(0) >= 0x80) {
+        const start = i > 0 && ch.charCodeAt(0) >= 0xdc00 && ch.charCodeAt(0) <= 0xdfff ? i - 1 : i;
+        if (/^[\p{ID_Continue}]$/u.test(executable.slice(start, i + 1))) { i = start - 1; continue; }
+      }
+      break;
+    }
+    if (i === endIdx) return null;
+    return { word: executable.slice(i + 1, endIdx + 1), start: i + 1 };
+  };
+  const matchControlKeywordBeforeParen = openParen => {
+    const kwEnd = skipWsBack(openParen - 1);
+    const ident = readIdentBack(kwEnd);
+    if (!ident) return null;
+    if (ident.word === "await") {
+      const beforeAwait = skipWsBack(ident.start - 1);
+      if (beforeAwait < 0 || executable[beforeAwait] === ".") return null;
+      const prev = readIdentBack(beforeAwait);
+      if (!prev || prev.word !== "for") return null;
+      const beforeFor = skipWsBack(prev.start - 1);
+      if (beforeFor >= 0 && executable[beforeFor] === ".") return null;
+      return { keyword: "for await", start: prev.start };
+    }
+    if (!CONTROL_KEYWORDS.has(ident.word)) return null;
+    const beforeKw = skipWsBack(ident.start - 1);
+    if (beforeKw >= 0 && executable[beforeKw] === ".") return null;
+    return { keyword: ident.word, start: ident.start };
+  };
+  const isClassBodyBrace = b => {
+    let k = skipWsBack(b - 1);
+    let steps = 0;
+    while (k >= 0 && steps++ < 64) {
+      const ch = executable[k];
+      if (ch === ")") {
+        const op = parenOpen.get(k);
+        if (op === undefined) return false;
+        k = skipWsBack(op - 1);
+        continue;
+      }
+      if (ch === "]") {
+        const ob = bracketOpen.get(k);
+        if (ob === undefined) return false;
+        k = skipWsBack(ob - 1);
+        continue;
+      }
+      if (ch === ".") {
+        k = skipWsBack(k - 1);
+        continue;
+      }
+      const ident = readIdentBack(k);
+      if (!ident) return false;
+      if (ident.word === "class") {
+        const beforeClass = skipWsBack(ident.start - 1);
+        return beforeClass < 0 || executable[beforeClass] !== ".";
+      }
+      k = skipWsBack(ident.start - 1);
+    }
+    return false;
+  };
+  const isSwitchBrace = b => {
+    const p = skipWsBack(b - 1);
+    if (p < 0 || executable[p] !== ")") return false;
+    const op = parenOpen.get(p);
+    if (op === undefined) return false;
+    return matchControlKeywordBeforeParen(op)?.keyword === "switch";
+  };
+  const braceKind = new Map();
+  const classifyBraceDirect = b => {
+    if (b > 0 && executable[b - 1] === "$") return "interpolation";
+    const p = skipWsBack(b - 1);
+    if (p < 0) return "statement";
+    const ch = executable[p];
+    if (ch === ">" && p > 0 && executable[p - 1] === "=") return "statement";
+    if (ch === "{" || ch === ":") return null;
+    if (ch === ";" || ch === "}") return "statement";
+    if ("([,=?&|+-*/%^!~<>".includes(ch)) return "object";
+    if (ch === ")" || ch === "]") return isClassBodyBrace(b) ? "class" : "statement";
+    const wordInfo = readIdentBack(p);
+    if (!wordInfo) return "statement";
+    const beforeWord = skipWsBack(wordInfo.start - 1);
+    const isMemberProp = beforeWord >= 0 && executable[beforeWord] === ".";
+    if (isClassBodyBrace(b)) return "class";
+    if (!isMemberProp && EXPR_BEFORE_OBJECT_KEYWORDS.has(wordInfo.word)) return "object";
+    if (!isMemberProp && wordInfo.word === "default") {
+      const prevW = readIdentBack(beforeWord);
+      return prevW?.word === "export" ? "object" : "statement";
+    }
+    if (!isMemberProp && STMT_BEFORE_BLOCK_KEYWORDS.has(wordInfo.word)) return "statement";
+    return "statement";
+  };
+  const resolveBraceWithParent = (b, parentKind) => {
+    const p = skipWsBack(b - 1);
+    const ch = executable[p];
+    if (ch === "{") return parentKind === "interpolation" ? "object" : "statement";
+    // ch === ":"
+    if (parentKind === "object") return "object";
+    const parent = braceParent.get(b) ?? -1;
+    if (parent >= 0 && isSwitchBrace(parent)) {
+      const close = braceClose.get(b);
+      const afterClose = close === undefined ? -1 : skipWsForward(close + 1);
+      return afterClose < executable.length && afterClose >= 0 && executable[afterClose] === ":" ? "object" : "statement";
+    }
+    const beforeColon = skipWsBack(p - 1);
+    const labelIdent = readIdentBack(beforeColon);
+    if (labelIdent && /^[\p{ID_Start}$_]/u.test(labelIdent.word)) {
+      const beforeLabel = skipWsBack(labelIdent.start - 1);
+      if (beforeLabel < 0 || ";{}:)".includes(executable[beforeLabel])) return "statement";
+      const prevWord = readIdentBack(beforeLabel);
+      if (prevWord && (prevWord.word === "else" || prevWord.word === "do")) return "statement";
+      const hasNewlineBeforeLabel = /[\r\n\u2028\u2029]/.test(executable.slice(beforeLabel + 1, labelIdent.start));
+      if (
+        hasNewlineBeforeLabel &&
+        !/[?&=|,+*/%^!~<>([:\-]/.test(executable[beforeLabel]) &&
+        !(prevWord && EXPR_BEFORE_OBJECT_KEYWORDS.has(prevWord.word))
+      ) {
+        return "statement";
+      }
+      return "object";
+    }
+    return "object";
+  };
+  const classifyBrace = startBrace => {
+    if (startBrace < 0) return "statement";
+    if (braceKind.has(startBrace)) return braceKind.get(startBrace);
+    const chain = [];
+    let cur = startBrace;
+    while (cur >= 0 && !braceKind.has(cur)) {
+      const direct = classifyBraceDirect(cur);
+      if (direct !== null) {
+        braceKind.set(cur, direct);
+        break;
+      }
+      chain.push(cur);
+      cur = braceParent.get(cur) ?? -1;
+    }
+    let resolved = cur < 0 ? "statement" : braceKind.get(cur);
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const b = chain[i];
+      resolved = resolveBraceWithParent(b, resolved);
+      braceKind.set(b, resolved);
+    }
+    return braceKind.get(startBrace);
+  };
+  for (const body of braceParent.keys()) {
+    if (known.has(body)) continue;
+    let k = skipWsBack(body - 1);
+    if (k >= 1 && executable[k] === ">" && executable[k - 1] === "=") {
+      k = skipWsBack(k - 2);
+    }
+    if (k < 0 || executable[k] !== ")") continue;
+    const start = parenOpen.get(k);
+    if (start === undefined) continue;
+    const control = matchControlKeywordBeforeParen(start);
+    if (control) {
+      // `{ if(key) {} }`, `{ nested: { if(key) {} } }`, and `class C { if(key) {} }` are methods, not statements.
+      if (control.keyword === "for await") continue;
+      const enclosing = braceParent.get(body) ?? -1;
+      const enclosingKind = classifyBrace(enclosing);
+      if (enclosingKind !== "object" && enclosingKind !== "class") continue;
+    }
+    const close = braceClose.get(body);
+    scopes.push({ start, body, end: close === undefined ? executable.length : close + 1, name: undefined, nameIndex: -1 });
+  }
+  return scopes.sort((a, b) => a.body - b.body);
 }
 
 /** Loop extents (keyword through body end) for braced and unbraced for/while/do loops. */
@@ -2902,7 +3427,10 @@ function loopExtents(executable) {
   return loops;
 }
 
-/** Collect matching `[...]` pairs and each opener's immediately preceding token type in one pass over masked JS `src`. */
+/**
+ * Collect matching `[...]` pairs and each opener's immediately preceding token type in one pass over masked JS `src`.
+ * `prevIsObjectExpr` tells `{...}[key]` member access apart from an array literal that follows a block's `}`.
+ */
 function collectBracketPairsWithPrevToken(src) {
   let depth = 0;
   let bracketDepth = 0;
@@ -2913,9 +3441,12 @@ function collectBracketPairsWithPrevToken(src) {
   const controlParens = [];
   const templateBraceDepths = [];
   const bracketStack = [];
+  const pendingTernaries = [];
+  const objectBraces = [];
+  let closedObjectExpr = false;
   const pairs = [];
   const wordRe = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
-  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)/y;
+  const numRe = /(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/y;
   const markForHeaderNonLhs = () => {
     const topControl = controlParens.at(-1);
     if (
@@ -2952,6 +3483,12 @@ function collectBracketPairsWithPrevToken(src) {
       topControl.needsMember = false;
     }
   };
+  // A `{` opens an object expression only where an operand is expected; elsewhere it opens a block or a body.
+  // A lone `.` before `{` can only be the end of a spread, and `default {` only an `export default`.
+  const expectsOperand = () =>
+    lastTokenType === "op"
+      ? !/^(?:;|=>|\+\+|--|statement-colon)$/.test(lastToken)
+      : /^(?:[([.]|for-of|return|throw|case|default|delete|void|typeof|instanceof|in|new|await|yield|extends)$/.test(lastToken);
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i];
     const next = src[i + 1];
@@ -3055,7 +3592,7 @@ function collectBracketPairsWithPrevToken(src) {
       }
       continue;
     }
-    if (/\d/.test(ch)) {
+    if (/\d/.test(ch) || (ch === "." && /\d/.test(next ?? "") && lastTokenType !== "dot")) {
       numRe.lastIndex = i;
       const num = numRe.exec(src)?.[0];
       i += (num ? num.length : 1) - 1;
@@ -3098,6 +3635,7 @@ function collectBracketPairsWithPrevToken(src) {
       continue;
     }
     if (ch === "{") {
+      objectBraces.push(expectsOperand());
       depth += 1;
       lastToken = "{";
       lastTokenType = "open-brace";
@@ -3109,6 +3647,7 @@ function collectBracketPairsWithPrevToken(src) {
         inTemplate = true;
         continue;
       }
+      closedObjectExpr = objectBraces.pop() ?? false;
       lastToken = "}";
       lastTokenType = "close-brace";
       forAwaitPending = false;
@@ -3126,7 +3665,8 @@ function collectBracketPairsWithPrevToken(src) {
       lastTokenType = parenKind !== "" ? "control-end" : "close-paren";
       forAwaitPending = false;
     } else if (ch === "[") {
-      const slot = { openIdx: i, closeIdx: -1, prevType: lastTokenType };
+      const prevIsObjectExpr = lastTokenType === "close-brace" && closedObjectExpr;
+      const slot = { openIdx: i, closeIdx: -1, prevType: lastTokenType, prevIsObjectExpr };
       pairs.push(slot);
       bracketStack.push(slot);
       const topControl = controlParens.at(-1);
@@ -3181,11 +3721,1976 @@ function collectBracketPairsWithPrevToken(src) {
         else if (!(ch === "*" && lastTokenType === "keyword" && lastToken === "function")) topControl.sawNonLhs = true;
       }
       lastToken = ch;
+      if (ch === "?") {
+        pendingTernaries.push({ depth, parens: controlParens.length, brackets: bracketDepth });
+      } else if (ch === ":") {
+        // A ternary or property colon expects an operand; a label, `case` or `default` colon starts a statement.
+        const ternary = pendingTernaries.at(-1);
+        if (ternary?.depth === depth && ternary.parens === controlParens.length && ternary.brackets === bracketDepth) {
+          pendingTernaries.pop();
+        } else if (!objectBraces.at(-1)) {
+          lastToken = "statement-colon";
+        }
+      }
       lastTokenType = "op";
       forAwaitPending = false;
     }
   }
   return pairs;
+}
+
+function hasSyntheticDispatchInScope({
+  executable,
+  literalSource,
+  rawSource,
+  delimiters = null,
+  functions = null,
+  varScopes = null,
+  blockPathAt = pos => {
+    const stack = [];
+    for (let k = 0; k < pos; k++) {
+      if (executable[k] === "{") stack.push(k);
+      else if (executable[k] === "}") stack.pop();
+    }
+    return stack;
+  },
+  isPathPrefix = (prefix, full) =>
+    prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b),
+  isBindingVisibleAt = null,
+  writeIndexes = null,
+  segments = [],
+}) {
+  if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
+  const resolvedDelimiters = delimiters ?? pairCodeDelimiters(executable);
+  const resolvedFunctions = functions ?? functionBodies(executable, resolvedDelimiters);
+  const resolvedVarScopes = varScopes ?? callableScopes(executable, resolvedFunctions, resolvedDelimiters);
+  const BUDGET_EXHAUSTED = Symbol("budget_exhausted");
+  const MAX_CANDIDATES = 32;
+  const MAX_STRING_LEN = 256;
+  const DEFAULT_WORK_BUDGET = 1024;
+  let assignmentIndexCache = null;
+  const scanExprEnd = (vs, budget) => {
+    let ve = vs;
+    for (let d = 0; ve < executable.length; ve++) {
+      if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
+      const ch = executable[ve];
+      if (ch === "(" || ch === "[" || ch === "{") d++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
+      else if (d === 0 && (ch === ";" || ch === ",")) break;
+      else if (d === 0 && (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029")) {
+        let prev = ve - 1;
+        while (prev >= vs && /\s/.test(executable[prev])) prev--;
+        if (prev < vs) continue;
+        const before = executable.slice(Math.max(vs, prev - 16), prev + 1);
+        if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await|yield))$/u.test(before)) {
+          continue;
+        }
+        let next = ve + 1;
+        while (next < executable.length && /\s/.test(executable[next])) {
+          if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
+          next++;
+        }
+        if (/^(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(executable.slice(next, next + 16))) {
+          continue;
+        }
+        break;
+      }
+    }
+    return ve;
+  };
+  const getAssignmentIndex = budget => {
+    if (assignmentIndexCache) return assignmentIndexCache;
+    const map = new Map();
+    const assignRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/g;
+    for (const m of executable.matchAll(assignRe)) {
+      if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
+      let prev = m.index - 1;
+      while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+      if (prev >= 0 && executable[prev] === ".") continue;
+      const name = m[1];
+      const vs = m.index + m[0].length;
+      const ve = scanExprEnd(vs, budget);
+      if (ve === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+      let list = map.get(name);
+      if (!list) {
+        list = [];
+        map.set(name, list);
+      }
+      list.push({ vs, ve });
+    }
+    assignmentIndexCache = map;
+    return map;
+  };
+  const stripParensSpan = (start, end) => {
+    let lo = start;
+    let hi = end;
+    while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+    while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+    while (hi - lo >= 2 && executable[lo] === "(" && resolvedDelimiters.parenClose.get(lo) === hi - 1) {
+      lo++;
+      hi--;
+      while (lo < hi && /\s/.test(literalSource[lo])) lo++;
+      while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
+    }
+    return { lo, hi };
+  };
+  const splitTopLevelPlus = (lo, hi, budget) => {
+    const parts = [];
+    let partStart = lo;
+    for (let k = lo; k < hi; k++) {
+      if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+      const ch = executable[k];
+      if (ch === "(" || ch === "[" || ch === "{") {
+        const close = ch === "("
+          ? resolvedDelimiters.parenClose.get(k)
+          : ch === "["
+            ? resolvedDelimiters.bracketClose.get(k)
+            : resolvedDelimiters.braceClose.get(k);
+        if (close === undefined || close >= hi) break;
+        k = close;
+      } else if (ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
+        parts.push([partStart, k]);
+        partStart = k + 1;
+      }
+    }
+    if (parts.length > 0) parts.push([partStart, hi]);
+    return parts;
+  };
+  const concatCandidateSets = (leftSet, rightSet, budget) => {
+    const out = new Set();
+    for (const a of leftSet) {
+      for (const b of rightSet) {
+        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+        const combined = a + b;
+        if (combined.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+        out.add(combined);
+        if (out.size > MAX_CANDIDATES) return BUDGET_EXHAUSTED;
+      }
+    }
+    return out;
+  };
+  const resolveStaticStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
+    if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+    const { lo, hi } = stripParensSpan(start, end);
+    if (lo >= hi) return { values: null, hitCycle: false };
+    const execSlice = executable.slice(lo, hi);
+    const litSlice = literalSource.slice(lo, hi);
+    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+      const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
+      if (decoded === undefined) return { values: null, hitCycle: false };
+      if (decoded.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+      return { values: new Set([decoded]), hitCycle: false };
+    }
+    if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
+      let closedEarly = false;
+      let acc = new Set([""]);
+      let hitCycle = false;
+      let chunkStart = lo + 1;
+      for (let k = lo + 1; k < hi - 1; k++) {
+        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+        if (executable[k] === "`") { closedEarly = true; break; }
+        if (executable[k] === "$" && executable[k + 1] === "{") {
+          const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
+          if (quasi === undefined) return { values: null, hitCycle };
+          acc = concatCandidateSets(acc, new Set([quasi]), budget);
+          if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          const exprClose = resolvedDelimiters.braceClose.get(k + 1) ?? findMatchingClose(executable, k + 1, "{", "}");
+          if (exprClose < 0 || exprClose >= hi - 1) return { values: null, hitCycle };
+          const part = resolveStaticStringExpr(k + 2, exprClose, active, memo, budget);
+          if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          if (part.hitCycle) hitCycle = true;
+          if (!part.values || part.values.size === 0) return { values: null, hitCycle };
+          acc = concatCandidateSets(acc, part.values, budget);
+          if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+          k = exprClose;
+          chunkStart = exprClose + 1;
+        }
+      }
+      if (!closedEarly) {
+        const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
+        if (tail === undefined) return { values: null, hitCycle };
+        acc = concatCandidateSets(acc, new Set([tail]), budget);
+        if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+        return { values: acc, hitCycle };
+      }
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
+      if (active.has(execSlice)) return { values: null, hitCycle: true };
+      if (memo.has(execSlice)) return { values: memo.get(execSlice), hitCycle: false };
+      const assignIndex = getAssignmentIndex(budget);
+      if (assignIndex === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+      const assigns = assignIndex.get(execSlice);
+      if (!assigns || assigns.length === 0) {
+        memo.set(execSlice, null);
+        return { values: null, hitCycle: false };
+      }
+      active.add(execSlice);
+      const combined = new Set();
+      let localCycle = false;
+      for (const { vs, ve } of assigns) {
+        if (--budget.remaining < 0) {
+          active.delete(execSlice);
+          return BUDGET_EXHAUSTED;
+        }
+        const res = resolveStaticStringExpr(vs, ve, active, memo, budget);
+        if (res === BUDGET_EXHAUSTED) {
+          active.delete(execSlice);
+          return BUDGET_EXHAUSTED;
+        }
+        if (res.hitCycle) localCycle = true;
+        if (res.values) {
+          for (const val of res.values) {
+            combined.add(val);
+            if (combined.size > MAX_CANDIDATES) {
+              active.delete(execSlice);
+              return BUDGET_EXHAUSTED;
+            }
+          }
+        }
+      }
+      active.delete(execSlice);
+      const finalValues = combined.size > 0 ? combined : null;
+      if (!localCycle) memo.set(execSlice, finalValues);
+      return { values: finalValues, hitCycle: localCycle };
+    }
+    const parts = splitTopLevelPlus(lo, hi, budget);
+    if (parts === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+    if (parts.length > 0) {
+      let acc = new Set([""]);
+      let hitCycle = false;
+      for (const [ps, pe] of parts) {
+        const part = resolveStaticStringExpr(ps, pe, active, memo, budget);
+        if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+        if (part.hitCycle) hitCycle = true;
+        if (!part.values || part.values.size === 0) return { values: null, hitCycle };
+        acc = concatCandidateSets(acc, part.values, budget);
+        if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+      }
+      return { values: acc, hitCycle };
+    }
+    return { values: null, hitCycle: false };
+  };
+  const resolveProvenStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
+    if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+    const { lo, hi } = stripParensSpan(start, end);
+    if (lo >= hi) return undefined;
+    const execSlice = executable.slice(lo, hi);
+    const litSlice = literalSource.slice(lo, hi);
+    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+      const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
+      if (decoded === undefined) return undefined;
+      return decoded.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : decoded;
+    }
+    if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
+      let closedEarly = false;
+      let out = "";
+      let chunkStart = lo + 1;
+      for (let k = lo + 1; k < hi - 1; k++) {
+        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
+        if (executable[k] === "`") { closedEarly = true; break; }
+        if (executable[k] === "$" && executable[k + 1] === "{") {
+          const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
+          if (quasi === undefined) return undefined;
+          out += quasi;
+          if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+          const exprClose = resolvedDelimiters.braceClose.get(k + 1) ?? findMatchingClose(executable, k + 1, "{", "}");
+          if (exprClose < 0 || exprClose >= hi - 1) return undefined;
+          const part = resolveProvenStringExpr(k + 2, exprClose, active, memo, budget);
+          if (part === undefined || part === BUDGET_EXHAUSTED) return part;
+          out += part;
+          if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+          k = exprClose;
+          chunkStart = exprClose + 1;
+        }
+      }
+      if (!closedEarly) {
+        const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
+        if (tail === undefined) return undefined;
+        const full = out + tail;
+        return full.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : full;
+      }
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
+      if (typeof isBindingVisibleAt !== "function" || typeof writeIndexes !== "function") return undefined;
+      const esc = execSlice.replace(/\$/g, "\\$");
+      const refPath = blockPathAt(lo);
+      let best = null;
+      const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
+      for (const dm of executable.matchAll(declRe)) {
+        const namePos = dm.index + dm[0].indexOf(execSlice, dm[1].length);
+        const rawDeclPath = blockPathAt(dm.index);
+        let declPath = rawDeclPath;
+        if (dm[1] === "var") {
+          const encFn = resolvedVarScopes.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
+          declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+        }
+        if (!isPathPrefix(declPath, refPath)) continue;
+        if (dm.index >= lo) continue;
+        if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
+          best = { dm, namePos, declPath };
+        }
+      }
+      if (!best) return undefined;
+      const cacheKey = `${execSlice}@${best.namePos}`;
+      if (active.has(cacheKey)) return undefined;
+      if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
+      const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
+      active.add(cacheKey);
+      let val;
+      try {
+        const resolveComputedKey = (keyLo, keyHi) => {
+          const { lo: kLo, hi: kHi } = stripParensSpan(keyLo, keyHi);
+          const kExec = executable.slice(kLo, kHi);
+          if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(kExec)) {
+            return "0";
+          }
+          return resolveProvenStringExpr(kLo, kHi, active, memo, budget);
+        };
+        const writes = writeIndexes(execSlice, canAliasGlobal, resolveComputedKey, budget);
+        if (budget.remaining < 0 || writes.exhausted) {
+          val = BUDGET_EXHAUSTED;
+        } else if (Array.from(writes).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) {
+          val = undefined;
+        } else {
+          const rhsStart = best.dm.index + best.dm[0].length;
+          const rhsEnd = scanExprEnd(rhsStart, budget);
+          if (rhsEnd === BUDGET_EXHAUSTED) {
+            val = BUDGET_EXHAUSTED;
+          } else if (rhsEnd > lo || !initializerRunsBefore(executable, best.dm.index, rhsEnd, best.declPath, [lo], segments)) {
+            val = undefined;
+          } else if (memo.has(cacheKey)) {
+            val = memo.get(cacheKey);
+          } else {
+            val = resolveProvenStringExpr(rhsStart, rhsEnd, active, memo, budget);
+          }
+        }
+      } finally {
+        active.delete(cacheKey);
+      }
+      if (val !== BUDGET_EXHAUSTED && val !== undefined) memo.set(cacheKey, val);
+      return val;
+    }
+    const parts = splitTopLevelPlus(lo, hi, budget);
+    if (parts === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
+    if (parts.length > 0) {
+      let out = "";
+      for (const [ps, pe] of parts) {
+        const val = resolveProvenStringExpr(ps, pe, active, memo, budget);
+        if (val === undefined || val === BUDGET_EXHAUSTED) return val;
+        out += val;
+        if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
+      }
+      return out;
+    }
+    return undefined;
+  };
+  const resolveProvenKey = (lo, hi, provenMemo, budget) =>
+    resolvePureStaticPropertyKey(executable, rawSource, lo, hi, resolvedDelimiters, budget) ??
+    resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
+  const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
+    const { lo, hi } = stripParensSpan(start, end);
+    const execSlice = executable.slice(lo, hi);
+    if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
+      return true;
+    }
+    const val = resolveProvenKey(lo, hi, provenMemo, budget);
+    return val !== undefined && val !== BUDGET_EXHAUSTED && val !== "dispatchEvent";
+  };
+  const isNonGroupingParenPrefix = open => {
+    let prev = open - 1;
+    while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+    if (prev < 0) return false;
+    const ch = executable[prev];
+    if (ch === "]" || ch === ".") return true;
+    if (ch === ")") {
+      const headOpen = resolvedDelimiters.parenOpen.get(prev);
+      if (headOpen === undefined) return true;
+      let kwEnd = headOpen - 1;
+      while (kwEnd >= 0 && /\s/.test(executable[kwEnd])) kwEnd--;
+      if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return true;
+      let kwStart = kwEnd;
+      while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
+      const kw = executable.slice(kwStart, kwEnd + 1);
+      if (kw === "if" || kw === "while" || kw === "with" || kw === "for") {
+        let beforeKw = kwStart - 1;
+        while (beforeKw >= 0 && /\s/.test(executable[beforeKw])) beforeKw--;
+        return beforeKw >= 0 && executable[beforeKw] === ".";
+      }
+      if (kw === "await") {
+        let fEnd = kwStart - 1;
+        while (fEnd >= 0 && /\s/.test(executable[fEnd])) fEnd--;
+        if (fEnd < 0 || !/[\w$]/.test(executable[fEnd])) return true;
+        let fStart = fEnd;
+        while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
+        if (executable.slice(fStart, fEnd + 1) !== "for") return true;
+        let beforeFor = fStart - 1;
+        while (beforeFor >= 0 && /\s/.test(executable[beforeFor])) beforeFor--;
+        return beforeFor >= 0 && executable[beforeFor] === ".";
+      }
+      return true;
+    }
+    if (/[\w$]/.test(ch)) {
+      let wordStart = prev;
+      while (wordStart > 0 && /[\w$]/.test(executable[wordStart - 1])) wordStart--;
+      const word = executable.slice(wordStart, prev + 1);
+      let beforeWord = wordStart - 1;
+      while (beforeWord >= 0 && /\s/.test(executable[beforeWord])) beforeWord--;
+      if (beforeWord >= 0 && executable[beforeWord] === ".") return true;
+      return !/^(?:return|throw|case|default|else|do|typeof|void|delete|in|of|instanceof|new|await|yield)$/.test(word);
+    }
+    return false;
+  };
+  const GLOBAL_OBJECT_RE = /^(?:window|globalThis|self)$/;
+  // Assignments whose whole value is a global object or a bare identifier: name -> [{ pos, value, valuePos }].
+  // Only this positive evidence makes a receiver an alias; unknown receivers stay ordinary (`rows[i]`).
+  let aliasAssignments = null;
+  const getAliasAssignments = () => {
+    if (aliasAssignments) return aliasAssignments;
+    aliasAssignments = new Map();
+    const ident = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*`;
+    const continuesExpr = String.raw`\.(?!\d)|[[(\x60&*/%^<>]|\?(?!\?)|\|(?!\|)|==|=>|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$])`;
+    // The value is matched in a lookahead so each link of `a = b = window` is collected.
+    const assignRe = new RegExp(
+      String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})\s*=(?![=>])` +
+      String.raw`(?=(\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)*)(${ident})(?![\p{ID_Continue}$\u200C\u200D])(?!\s*(?:${continuesExpr})|(?:\s*\))+\s*(?:\.(?!\d)|\?\.|\[)))`,
+      "gu"
+    );
+    for (const m of executable.matchAll(assignRe)) {
+      const list = aliasAssignments.get(m[1]) ?? [];
+      list.push({ pos: m.index, value: m[3], valuePos: m.index + m[0].length + m[2].length });
+      aliasAssignments.set(m[1], list);
+    }
+    return aliasAssignments;
+  };
+  let variableDeclarations = null;
+  const getVariableDeclarations = name => {
+    if (!variableDeclarations) {
+      variableDeclarations = new Map();
+      for (const kw of matchDeclarationKeywords(executable)) {
+        if (!/^(?:var|let|const)$/.test(kw[1])) continue;
+        const rawPath = blockPathAt(kw.index);
+        let path = rawPath;
+        if (kw[1] === "var") {
+          const encFn = resolvedVarScopes.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+          path = encFn ? rawPath.slice(0, rawPath.indexOf(encFn.body) + 1) : [];
+        }
+        const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
+        for (const binding of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
+          const list = variableDeclarations.get(binding.name) ?? [];
+          list.push({ pos: binding.pos, path });
+          variableDeclarations.set(binding.name, list);
+        }
+      }
+    }
+    return variableDeclarations.get(name) ?? [];
+  };
+  // Identity of the binding `name` resolves to at `pos`: a variable declaration's position, a negative id
+  // for the function whose parameters bind it, or -1 when undeclared.
+  const resolveBindingId = (name, pos) => {
+    const refPath = blockPathAt(pos);
+    let best = null;
+    for (const decl of getVariableDeclarations(name)) {
+      if (decl.pos === pos) return pos;
+      if (!isPathPrefix(decl.path, refPath) || (best && decl.path.length < best.path.length)) continue;
+      if (isBindingVisibleAt(name, decl.pos, decl.path, pos)) best = decl;
+    }
+    if (best) return best.pos;
+    const fn = resolvedVarScopes.filter(f => f.start <= pos && pos < f.end && functionHeaderBindsName(executable, f, name)).at(-1);
+    return fn ? -2 - fn.start : -1;
+  };
+  const isWindowAlias = (name, pos, seen = new Set()) => {
+    const assignments = getAliasAssignments().get(name);
+    if (!assignments) return false;
+    if (typeof isBindingVisibleAt !== "function") return true;
+    const binding = resolveBindingId(name, pos);
+    return assignments.some(a => {
+      if (seen.has(a.pos) || resolveBindingId(name, a.pos) !== binding) return false;
+      seen.add(a.pos);
+      return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen);
+    });
+  };
+  const isGlobalWindowReceiver = openIdx => {
+    let end = openIdx;
+    while (end > 0 && /\s/.test(executable[end - 1])) end--;
+    if (end >= 2 && executable[end - 1] === "." && executable[end - 2] === "?") {
+      end -= 2;
+      while (end > 0 && /\s/.test(executable[end - 1])) end--;
+    }
+    let start = 0;
+    while (end > start && executable[end - 1] === ")") {
+      const open = resolvedDelimiters.parenOpen.get(end - 1);
+      if (open === undefined || open < start) return false;
+      if (isNonGroupingParenPrefix(open)) return false;
+      start = open + 1;
+      end--;
+      while (end > start && /\s/.test(executable[end - 1])) end--;
+    }
+    if (end <= start) return false;
+    const identStart = Math.max(identifierRunStart(executable, end - 1), start);
+    const ident = executable.slice(identStart, end);
+    let beforeIdent = identStart - 1;
+    while (beforeIdent >= 0 && /\s/.test(executable[beforeIdent])) beforeIdent--;
+    if (beforeIdent >= 0 && executable[beforeIdent] === ".") return false;
+    return GLOBAL_OBJECT_RE.test(ident) || isWindowAlias(ident, identStart);
+  };
+  const memo = new Map();
+  const provenMemo = new Map();
+  const budget = { remaining: DEFAULT_WORK_BUDGET };
+  const computedCallRe = /\s*(?:(?:\?\.\s*)?\(|\??\.\s*(?:call|apply|bind)\s*(?:\?\.\s*)?\()/y;
+  const adapterOpenRe = /\s*(?:\?\.\s*)?\[/y;
+  const adapterCallRe = /\s*(?:\?\.\s*)?\(/y;
+  const ADAPTER_KEYS = new Set(["call", "apply", "bind"]);
+  // `fn['call'](…)` invokes `fn` like `fn.call(…)`. Only a proven adapter key counts here: an unproven
+  // key makes the adapter access itself an unresolved computed call.
+  const isBracketAdapterCall = afterIdx => {
+    adapterOpenRe.lastIndex = afterIdx;
+    if (!adapterOpenRe.test(executable)) return false;
+    const adapterOpen = adapterOpenRe.lastIndex - 1;
+    const adapterClose = resolvedDelimiters.bracketClose.get(adapterOpen);
+    if (adapterClose === undefined) return false;
+    adapterCallRe.lastIndex = adapterClose + 1;
+    return adapterCallRe.test(executable) &&
+      ADAPTER_KEYS.has(resolveProvenKey(adapterOpen + 1, adapterClose, provenMemo, budget));
+  };
+  const bracketPairs = collectBracketPairsWithPrevToken(executable);
+  for (const { openIdx, closeIdx, prevType, prevIsObjectExpr } of bracketPairs) {
+    if (closeIdx < 0) continue;
+    let nextNonWs = closeIdx + 1;
+    while (nextNonWs < executable.length && /\s/.test(executable[nextNonWs])) nextNonWs++;
+    const isPropertyAccess =
+      prevType === "ident" ||
+      prevType === "member" ||
+      prevType === "receiver-kw" ||
+      prevType === "optional-chain" ||
+      prevType === "close-paren" ||
+      prevType === "close-bracket" ||
+      prevType === "literal" ||
+      prevIsObjectExpr ||
+      executable[nextNonWs] === ":";
+    if (!isPropertyAccess) continue;
+    const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);
+    if (resolved === BUDGET_EXHAUSTED) return true;
+    if (resolved.values?.has("dispatchEvent")) return true;
+    computedCallRe.lastIndex = closeIdx + 1;
+    const isComputedCall = prevType !== "literal" &&
+      (computedCallRe.test(executable) || isBracketAdapterCall(closeIdx + 1));
+    const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
+    if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
+  }
+  return false;
+}
+
+/**
+ * Evaluates a purely static computed property key expression (string/template/numeric literals
+ * and `+` concatenation, with optional grouping parens) to its runtime string property name.
+ * Returns `undefined` for dynamic or unproven expressions (identifiers, calls, side effects, etc.).
+ */
+function resolvePureStaticPropertyKey(executable, rawSource, start, end, delimiters = null, budget = { remaining: 256 }) {
+  const braceClose = delimiters instanceof Map ? delimiters : delimiters?.braceClose ?? null;
+  const parenClose = delimiters instanceof Map ? null : delimiters?.parenClose ?? null;
+  const bracketClose = delimiters instanceof Map ? null : delimiters?.bracketClose ?? null;
+  const evalPrimitive = (lo, hi, curDepth) => {
+    if (curDepth > 64 || --budget.remaining < 0) return undefined;
+    ({ lo, hi } = stripOuterParensSpan(executable, lo, hi, parenClose));
+    if (lo >= hi) return undefined;
+    const execSlice = executable.slice(lo, hi);
+    if (/^(?:'[ \t\r\n]*'|"[ \t\r\n]*")$/.test(execSlice)) {
+      const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
+      return decoded !== undefined && decoded.length <= 256 ? decoded : undefined;
+    }
+    if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
+      let closedEarly = false;
+      let out = "";
+      let chunkStart = lo + 1;
+      for (let k = lo + 1; k < hi - 1; k++) {
+        if (--budget.remaining < 0) return undefined;
+        if (executable[k] === "`") { closedEarly = true; break; }
+        if (executable[k] === "$" && executable[k + 1] === "{") {
+          const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
+          if (quasi === undefined) return undefined;
+          out += quasi;
+          if (out.length > 256) return undefined;
+          const exprClose = braceClose?.get(k + 1) ?? findMatchingClose(executable, k + 1, "{", "}");
+          if (exprClose < 0 || exprClose >= hi - 1) return undefined;
+          const part = evalPrimitive(k + 2, exprClose, curDepth + 1);
+          if (part === undefined) return undefined;
+          out += String(part);
+          if (out.length > 256) return undefined;
+          k = exprClose;
+          chunkStart = exprClose + 1;
+        }
+      }
+      if (!closedEarly) {
+        const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
+        if (tail === undefined) return undefined;
+        const full = out + tail;
+        return full.length <= 256 ? full : undefined;
+      }
+    }
+    if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|(?:0|[1-9][\d_]*)n|(?:0|[1-9][\d_]*)(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
+      const clean = execSlice.replace(/_/g, "");
+      try {
+        if (clean.endsWith("n")) return BigInt(clean.slice(0, -1));
+        const num = Number(clean);
+        return Number.isNaN(num) ? undefined : num;
+      } catch {
+        return undefined;
+      }
+    }
+    const parts = [];
+    let partStart = lo;
+    let lastNonWs = "";
+    for (let k = lo, d = 0; k < hi; k++) {
+      if (--budget.remaining < 0) return undefined;
+      const ch = executable[k];
+      if (ch === "(" || ch === "[" || ch === "{") {
+        const closeMap = ch === "(" ? parenClose : ch === "[" ? bracketClose : braceClose;
+        if (closeMap) {
+          const close = closeMap.get(k);
+          if (close === undefined || close >= hi) break;
+          k = close;
+          lastNonWs = executable[close];
+          continue;
+        }
+        d++;
+        lastNonWs = ch;
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        if (d > 0) d--;
+        lastNonWs = ch;
+      } else if (
+        d === 0 &&
+        ch === "+" &&
+        executable[k + 1] !== "+" &&
+        executable[k - 1] !== "+" &&
+        lastNonWs !== "" &&
+        !"+-*/%<>=&|^!~?:,([{".includes(lastNonWs)
+      ) {
+        parts.push([partStart, k]);
+        partStart = k + 1;
+        lastNonWs = "";
+      } else if (!/\s/.test(ch)) {
+        lastNonWs = ch;
+      }
+    }
+    if (parts.length > 0) {
+      parts.push([partStart, hi]);
+      let acc = evalPrimitive(parts[0][0], parts[0][1], curDepth + 1);
+      if (acc === undefined) return undefined;
+      for (let i = 1; i < parts.length; i++) {
+        const rhs = evalPrimitive(parts[i][0], parts[i][1], curDepth + 1);
+        if (rhs === undefined) return undefined;
+        if (typeof acc === "string" || typeof rhs === "string") {
+          acc = String(acc) + String(rhs);
+          if (acc.length > 256) return undefined;
+        } else if (typeof acc === typeof rhs) {
+          acc = acc + rhs;
+        } else {
+          return undefined;
+        }
+      }
+      return acc;
+    }
+    return undefined;
+  };
+  const val = evalPrimitive(start, end, 0);
+  return val === undefined ? undefined : String(val);
+}
+
+function createWriteIndexes(executable, literalSource, isClassic, rawSource = literalSource, delimiters = null, options = {}) {
+  const includeAliasedGlobalProps = Boolean(options?.includeAliasedGlobalProps);
+  const matchPrefixUpdateTarget = (at, nameLen, openCount) => {
+    let afterTarget = at + nameLen;
+    let closed = 0;
+    while (closed < openCount) {
+      while (afterTarget < executable.length && /\s/.test(executable[afterTarget])) afterTarget++;
+      if (executable[afterTarget] !== ")") break;
+      closed++;
+      afterTarget++;
+    }
+    if (closed !== openCount) return false;
+    return !/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(afterTarget));
+  };
+  const resolveGroupedGlobalStart = (receiverIndex, closersText) => {
+    let prev = receiverIndex - 1;
+    while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+    if (prev >= 0 && executable[prev] === ".") return -1;
+    const closeParens = countClosingParens(closersText);
+    if (closeParens === 0) return receiverIndex;
+    const outerOpen = findEnclosingOpenParen(executable, receiverIndex, closeParens);
+    if (outerOpen < 0) return -1;
+    const beforeOpen = executable.slice(0, outerOpen).trimEnd();
+    const word = /(?<![\p{ID_Continue}$])[\p{ID_Continue}$]+$/u.exec(beforeOpen);
+    if (/[.\]]$/.test(beforeOpen)) return -1;
+    if (word && (/\.\s*$/.test(beforeOpen.slice(0, word.index)) ||
+        !/^(?:return|throw|case|default|else|do|typeof|void|delete|in|of|instanceof|new|await|yield)$/.test(word[0]))) {
+      return -1;
+    }
+    if (beforeOpen.endsWith(")")) {
+      const headOpen = findMatchingOpenParen(executable, beforeOpen.length - 1);
+      if (!/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with)$/u.test(executable.slice(0, Math.max(headOpen, 0)).trimEnd())) {
+        return -1;
+      }
+    }
+    return outerOpen;
+  };
+  let resolvedDelimitersCache = delimiters;
+  const getDelimiters = () => {
+    if (!resolvedDelimitersCache) resolvedDelimitersCache = pairCodeDelimiters(executable);
+    return resolvedDelimitersCache;
+  };
+  let delimiterHierarchy = null;
+  const getDelimiterHierarchy = () => {
+    if (delimiterHierarchy) return delimiterHierarchy;
+    const len = executable.length;
+    const enclosingOpen = new Int32Array(len);
+    const prevNonWs = new Int32Array(len);
+    // 1 when the position follows an assignment `=` in the same comma-separated item of its delimiter.
+    const inInitializer = new Uint8Array(len);
+    const parentOpen = new Map();
+    const closeOf = new Map();
+    const openOf = new Map();
+    const stack = [];
+    const initializerStack = [];
+    let lastNonWs = -1;
+    for (let idx = 0; idx < len; idx++) {
+      enclosingOpen[idx] = stack.length > 0 ? stack[stack.length - 1] : -1;
+      prevNonWs[idx] = lastNonWs;
+      inInitializer[idx] = initializerStack.at(-1) ?? 0;
+      const ch = executable[idx];
+      if (!/\s/.test(ch)) lastNonWs = idx;
+      if (ch === "(" || ch === "[" || ch === "{") {
+        parentOpen.set(idx, stack.length > 0 ? stack[stack.length - 1] : -1);
+        stack.push(idx);
+        initializerStack.push(0);
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        if (stack.length > 0) {
+          const open = stack.pop();
+          initializerStack.pop();
+          closeOf.set(open, idx);
+          openOf.set(idx, open);
+        }
+      } else if (initializerStack.length > 0) {
+        if (ch === ",") initializerStack[initializerStack.length - 1] = 0;
+        else if (ch === "=" && !/[=>]/.test(executable[idx + 1] ?? "") && !/[=!<>]/.test(executable[idx - 1])) {
+          initializerStack[initializerStack.length - 1] = 1;
+        }
+      }
+    }
+    while (stack.length > 0) closeOf.set(stack.pop(), len);
+    delimiterHierarchy = { enclosingOpen, prevNonWs, inInitializer, parentOpen, closeOf, openOf };
+    return delimiterHierarchy;
+  };
+  const blockPathAtLocal = pos => {
+    const { enclosingOpen, parentOpen } = getDelimiterHierarchy();
+    const stack = [];
+    let open = pos < enclosingOpen.length ? enclosingOpen[pos] : -1;
+    while (open >= 0) {
+      if (executable[open] === "{") stack.push(open);
+      open = parentOpen.get(open) ?? -1;
+    }
+    stack.reverse();
+    return stack;
+  };
+  let hasWithStmtCache = null;
+  const getHasWithStmt = () => {
+    if (hasWithStmtCache === null) {
+      hasWithStmtCache = /(?<![\p{ID_Continue}$.])with(?![\p{ID_Continue}$])\s*\(/u.test(executable);
+    }
+    return hasWithStmtCache;
+  };
+  let varDeclIndex = null;
+  const getVarDeclIndex = () => {
+    if (varDeclIndex) return varDeclIndex;
+    varDeclIndex = new Map();
+    for (const kw of matchDeclarationKeywords(executable, false)) {
+      const kind = kw[1];
+      if (kind !== "const" && kind !== "let" && kind !== "var") continue;
+      const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
+      for (const b of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
+        let list = varDeclIndex.get(b.name);
+        if (!list) {
+          list = [];
+          varDeclIndex.set(b.name, list);
+        }
+        list.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor });
+      }
+    }
+    return varDeclIndex;
+  };
+  let isBindingVisibleAtCache = typeof options?.isBindingVisibleAt === "function" ? options.isBindingVisibleAt : null;
+  const getIsBindingVisibleAt = () => {
+    if (!isBindingVisibleAtCache) {
+      const resolvedDelimiters = getDelimiters();
+      const fns = functionBodies(executable, resolvedDelimiters);
+      const scopes = callableScopes(executable, fns, resolvedDelimiters);
+      isBindingVisibleAtCache = createIsBindingVisibleAt(
+        executable,
+        fns,
+        blockPathAtLocal,
+        (prefix, full) => prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b),
+        scopes,
+        resolvedDelimiters
+      );
+    }
+    return isBindingVisibleAtCache;
+  };
+  const nonGlobalDeclMemo = new Map();
+  const nonGlobalIdentMemo = new Map();
+  const isProvenLocalNonGlobalIdent = (ident, refPos, seen = new Set()) => {
+    if (getHasWithStmt() || seen.has(ident) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
+    if (/^(?:window|globalThis|self|this)$/.test(ident)) return false;
+    const memoKey = seen.size === 0 ? `${ident}@${refPos}` : null;
+    if (memoKey !== null && nonGlobalIdentMemo.has(memoKey)) return nonGlobalIdentMemo.get(memoKey);
+    const decls = getVarDeclIndex().get(ident) ?? [];
+    if (decls.length !== 1 || decls[0].inFor || decls[0].kind !== "const") {
+      if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
+      return false;
+    }
+    const decl = decls[0];
+    if (decl.kwIndex >= refPos) {
+      if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
+      return false;
+    }
+    const refPath = blockPathAtLocal(refPos);
+    const declPath = blockPathAtLocal(decl.kwIndex);
+    if (declPath.length > refPath.length || !declPath.every((b, idx) => refPath[idx] === b)) {
+      if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
+      return false;
+    }
+    let declNonGlobal;
+    if (seen.size === 0 && nonGlobalDeclMemo.has(ident)) {
+      declNonGlobal = nonGlobalDeclMemo.get(ident);
+    } else {
+      const resolvedDelimiters = getDelimiters();
+      const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + ident.length));
+      if (!eqMatch) {
+        declNonGlobal = false;
+      } else {
+        const rhsStart = decl.namePos + ident.length + eqMatch[0].length;
+        let rhsEnd = rhsStart;
+        let unclosed = false;
+        for (; rhsEnd < executable.length; rhsEnd++) {
+          const ch = executable[rhsEnd];
+          if (ch === "(" || ch === "[" || ch === "{") {
+            const close = ch === "("
+              ? resolvedDelimiters.parenClose.get(rhsEnd)
+              : ch === "["
+                ? resolvedDelimiters.bracketClose.get(rhsEnd)
+                : resolvedDelimiters.braceClose.get(rhsEnd);
+            if (close === undefined) {
+              unclosed = true;
+              break;
+            }
+            rhsEnd = close;
+          } else if (ch === ")" || ch === "]" || ch === "}" || ch === ";" || ch === ",") {
+            break;
+          } else if (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029") {
+            if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
+            if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
+            break;
+          }
+        }
+        if (unclosed) {
+          declNonGlobal = false;
+        } else {
+          const nextSeen = new Set(seen).add(ident);
+          declNonGlobal = !canSpanBeGlobalTarget(rhsStart, rhsEnd, nextSeen);
+        }
+      }
+      if (seen.size === 0) nonGlobalDeclMemo.set(ident, declNonGlobal);
+    }
+    if (!declNonGlobal) {
+      if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
+      return false;
+    }
+    const result = getIsBindingVisibleAt()(ident, decl.namePos, declPath, refPos);
+    if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, result);
+    return result;
+  };
+  const isProvenGlobalUndefinedAt = refPos => getIsBindingVisibleAt()("undefined", -1, [], refPos);
+  const canSpanBeGlobalTarget = (rawLo, rawHi, seen = new Set()) => {
+    const resolvedDelimiters = getDelimiters();
+    const { lo, hi } = stripOuterParensSpan(executable, rawLo, rawHi, resolvedDelimiters.parenClose);
+    if (lo >= hi) return true;
+    const expr = executable.slice(lo, hi);
+    if (expr.startsWith("...")) return true;
+    if (executable[lo] === "{" && resolvedDelimiters.braceClose.get(lo) === hi - 1) return false;
+    if (executable[lo] === "[" && resolvedDelimiters.bracketClose.get(lo) === hi - 1) return false;
+    if (
+      /^(?:null|true|false)$/.test(expr) ||
+      (expr === "undefined" && isProvenGlobalUndefinedAt(lo)) ||
+      /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(expr) ||
+      /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(expr)
+    ) {
+      return false;
+    }
+    if (/^(?:(?:window|globalThis|self)\s*\.\s*)*(?:window|globalThis|self)$/.test(expr)) return true;
+    if (/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(expr)) return !isProvenLocalNonGlobalIdent(expr, lo, seen);
+    return true;
+  };
+  const NON_RECEIVER_KEYWORDS = new Set([
+    "return", "throw", "case", "default", "else", "do", "typeof", "void", "delete",
+    "in", "of", "instanceof", "new", "await", "yield", "var", "let", "const",
+    "function", "class", "import", "export", "try", "finally", "break", "continue",
+    "debugger", "if", "while", "for", "switch", "with", "catch",
+  ]);
+  const GROUPING_PREFIX_KEYWORDS = new Set([
+    "return", "throw", "case", "default", "else", "do", "typeof", "void", "delete",
+    "in", "of", "instanceof", "new", "await", "yield",
+  ]);
+  const exprStartEndingAtCache = new Map();
+  const isControlHeaderParenAt = closePos => {
+    const resolvedDelimiters = getDelimiters();
+    const { prevNonWs } = getDelimiterHierarchy();
+    const headOpen = resolvedDelimiters.parenOpen.get(closePos);
+    if (headOpen === undefined) return false;
+    const kwEnd = headOpen < prevNonWs.length ? prevNonWs[headOpen] : -1;
+    if (kwEnd < 0) return false;
+    const kwStart = identifierRunStart(executable, kwEnd);
+    if (kwStart > kwEnd) return false;
+    const kw = executable.slice(kwStart, kwEnd + 1);
+    const beforeKw = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+    if (kw === "await") {
+      if (beforeKw < 0) return false;
+      const fStart = identifierRunStart(executable, beforeKw);
+      if (executable.slice(fStart, beforeKw + 1) !== "for") return false;
+      const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
+      return beforeFor < 0 || executable[beforeFor] !== ".";
+    }
+    if (kw === "if" || kw === "while" || kw === "for" || kw === "with") {
+      return beforeKw < 0 || executable[beforeKw] !== ".";
+    }
+    return false;
+  };
+  const isExpressionBraceAt = openBrace => {
+    const { prevNonWs } = getDelimiterHierarchy();
+    const prev = openBrace < prevNonWs.length ? prevNonWs[openBrace] : -1;
+    if (prev < 0) return false;
+    const pch = executable[prev];
+    if ("([,=?&|+-*/%^!~<>:".includes(pch)) return true;
+    const wStart = identifierRunStart(executable, prev);
+    if (wStart <= prev) {
+      const word = executable.slice(wStart, prev + 1);
+      const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+      if (beforeWord >= 0 && executable[beforeWord] === ".") return false;
+      if (word === "default") {
+        if (beforeWord < 0) return false;
+        const eStart = identifierRunStart(executable, beforeWord);
+        return executable.slice(eStart, beforeWord + 1) === "export";
+      }
+      return /^(?:return|throw|yield|await|typeof|void|delete|in|of|instanceof)$/.test(word);
+    }
+    return false;
+  };
+  const canEndReceiverExprAt = (pos, isBracket) => {
+    if (pos < 0) return false;
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
+    const ch = executable[pos];
+    if (ch === "." || ch === "?") return false;
+    if (ch === ")") return !isControlHeaderParenAt(pos);
+    if (ch === "]") return true;
+    if (ch === "}") {
+      if (!isBracket) return true;
+      const open = openOf.get(pos);
+      return open !== undefined && isExpressionBraceAt(open);
+    }
+    if (ch === "'" || ch === '"' || ch === "`") return true;
+    const wStart = identifierRunStart(executable, pos);
+    if (wStart <= pos) {
+      const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+      if (beforeWord >= 0 && executable[beforeWord] === ".") return true;
+      return !NON_RECEIVER_KEYWORDS.has(executable.slice(wStart, pos + 1));
+    }
+    return false;
+  };
+  const includePrecedingNew = startPos => {
+    const { prevNonWs } = getDelimiterHierarchy();
+    const prev = startPos < prevNonWs.length ? prevNonWs[startPos] : -1;
+    if (prev < 0) return startPos;
+    const wStart = identifierRunStart(executable, prev);
+    if (executable.slice(wStart, prev + 1) !== "new") return startPos;
+    const beforeNew = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+    return beforeNew < 0 || executable[beforeNew] !== "." ? wStart : startPos;
+  };
+  // Returns >= 0 for the exact start of the receiver expression ending at `endIdx`, or -2 when unresolved/bounded.
+  const findExprStartEndingAt = endIdx => {
+    if (exprStartEndingAtCache.has(endIdx)) return exprStartEndingAtCache.get(endIdx);
+    const resolvedDelimiters = getDelimiters();
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
+    const visited = [];
+    let cur = endIdx;
+    let result = -2;
+    let steps = 0;
+    let capped = false;
+    while (cur >= 0) {
+      if (steps++ >= 512) {
+        capped = true;
+        result = -2;
+        break;
+      }
+      if (exprStartEndingAtCache.has(cur)) {
+        result = exprStartEndingAtCache.get(cur);
+        break;
+      }
+      visited.push(cur);
+      const ch = executable[cur];
+      if (ch === ")") {
+        const open = resolvedDelimiters.parenOpen.get(cur);
+        if (open === undefined) { result = -2; break; }
+        const prev = open < prevNonWs.length ? prevNonWs[open] : -1;
+        if (prev < 0) { result = open; break; }
+        const pch = executable[prev];
+        if (pch === ")") {
+          if (isControlHeaderParenAt(prev)) { result = open; break; }
+          cur = prev;
+          continue;
+        }
+        if (pch === "]") {
+          cur = prev;
+          continue;
+        }
+        if (pch === "}") {
+          const bOpen = openOf.get(prev);
+          if (bOpen !== undefined && isExpressionBraceAt(bOpen)) {
+            cur = prev;
+            continue;
+          }
+          result = open;
+          break;
+        }
+        if (pch === ".") { result = -2; break; }
+        const wStart = identifierRunStart(executable, prev);
+        if (wStart <= prev) {
+          const word = executable.slice(wStart, prev + 1);
+          const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+          if (beforeWord >= 0 && executable[beforeWord] === ".") {
+            cur = prev;
+            continue;
+          }
+          if (GROUPING_PREFIX_KEYWORDS.has(word)) {
+            result = word === "new" ? wStart : open;
+            break;
+          }
+          cur = prev;
+          continue;
+        }
+        result = open;
+        break;
+      }
+      if (ch === "]") {
+        const open = resolvedDelimiters.bracketOpen.get(cur);
+        if (open === undefined) { result = -2; break; }
+        const prev = open < prevNonWs.length ? prevNonWs[open] : -1;
+        if (prev >= 0 && canEndReceiverExprAt(prev, true)) {
+          cur = prev;
+          continue;
+        }
+        result = open;
+        break;
+      }
+      if (ch === "}") {
+        const open = openOf.get(cur);
+        if (open === undefined) { result = -2; break; }
+        result = open;
+        break;
+      }
+      if (ch === "'" || ch === '"') {
+        let p = cur - 1;
+        while (p >= 0 && executable[p] !== ch && /\s/.test(executable[p]) && steps++ < 512) p--;
+        if (p < 0 || executable[p] !== ch) {
+          capped = steps >= 512;
+          result = -2;
+          break;
+        }
+        result = p;
+        break;
+      }
+      if (ch === "`") {
+        let p = cur - 1;
+        let openTick = -1;
+        while (p >= 0 && steps++ < 512) {
+          const tc = executable[p];
+          if (tc === "`") { openTick = p; break; }
+          if (tc === "}") {
+            const bOpen = openOf.get(p);
+            if (bOpen === undefined) break;
+            p = bOpen > 0 && executable[bOpen - 1] === "$" ? bOpen - 2 : bOpen - 1;
+            continue;
+          }
+          if (/\s/.test(tc)) { p--; continue; }
+          break;
+        }
+        if (openTick < 0) {
+          capped = steps >= 512;
+          result = -2;
+          break;
+        }
+        const prev = openTick < prevNonWs.length ? prevNonWs[openTick] : -1;
+        if (prev >= 0 && canEndReceiverExprAt(prev, false)) {
+          cur = prev;
+          continue;
+        }
+        result = openTick;
+        break;
+      }
+      const wStart = identifierRunStart(executable, cur);
+      if (wStart <= cur) {
+        const prev = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
+        if (prev >= 0 && executable[prev] === ".") {
+          const dotIdx = prev > 0 && executable[prev - 1] === "?" ? prev - 1 : prev;
+          const beforeDot = dotIdx < prevNonWs.length ? prevNonWs[dotIdx] : -1;
+          if (beforeDot < 0) { result = -2; break; }
+          cur = beforeDot;
+          continue;
+        }
+        result = includePrecedingNew(wStart);
+        break;
+      }
+      result = -2;
+      break;
+    }
+    if (capped) {
+      exprStartEndingAtCache.set(endIdx, result);
+    } else {
+      for (const v of visited) exprStartEndingAtCache.set(v, result);
+    }
+    return result;
+  };
+  const findMemberReceiverSpan = (memberOpIndex, isBracket = false) => {
+    const { prevNonWs } = getDelimiterHierarchy();
+    const end = memberOpIndex < prevNonWs.length ? prevNonWs[memberOpIndex] : -1;
+    if (!canEndReceiverExprAt(end, isBracket)) return null;
+    const start = findExprStartEndingAt(end);
+    if (start < 0) {
+      return { start: memberOpIndex, recvLo: -1, recvHi: -1, unresolved: true };
+    }
+    return { start, recvLo: start, recvHi: end + 1, unresolved: false };
+  };
+  let globalBracketTargets = null;
+  const getGlobalBracketTargets = () => {
+    if (globalBracketTargets) return globalBracketTargets;
+    const resolvedDelimiters = getDelimiters();
+    const exact = new Map();
+    const dynamic = [];
+    if (includeAliasedGlobalProps) {
+      for (const [openBracket, closeBracket] of resolvedDelimiters.bracketClose) {
+        const recv = findMemberReceiverSpan(openBracket, true);
+        if (!recv) continue;
+        if (!recv.unresolved && !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
+        const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, openBracket + 1, closeBracket, resolvedDelimiters.parenClose);
+        const decoded = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+        if (decoded !== undefined) {
+          let list = exact.get(decoded);
+          if (!list) {
+            list = [];
+            exact.set(decoded, list);
+          }
+          list.push({ start: recv.start, end: closeBracket + 1 });
+        } else {
+          dynamic.push({ start: recv.start, end: closeBracket + 1, keyLo, keyHi, isDynamic: true });
+        }
+      }
+    } else {
+      for (const m of executable.matchAll(/(?<![\w$.])(?:window|globalThis|self)((?:\s*\))*)\s*\[/g)) {
+        const start = resolveGroupedGlobalStart(m.index, m[1]);
+        if (start < 0) continue;
+        const openBracket = m.index + m[0].length - 1;
+        const closeBracket = resolvedDelimiters.bracketClose.get(openBracket) ?? -1;
+        if (closeBracket < 0) continue;
+        const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, openBracket + 1, closeBracket, resolvedDelimiters.parenClose);
+        const decoded = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+        if (decoded !== undefined) {
+          let list = exact.get(decoded);
+          if (!list) {
+            list = [];
+            exact.set(decoded, list);
+          }
+          list.push({ start, end: closeBracket + 1 });
+        } else {
+          dynamic.push({ start, end: closeBracket + 1, keyLo, keyHi, isDynamic: true });
+        }
+      }
+    }
+    globalBracketTargets = { exact, dynamic };
+    return globalBracketTargets;
+  };
+  let globalReflectiveWrites = null;
+  const getGlobalReflectiveWrites = () => {
+    if (globalReflectiveWrites) return globalReflectiveWrites;
+    const resolvedDelimiters = getDelimiters();
+    const entries = [];
+    const splitTopLevelItems = (lo, hi) => {
+      const items = [];
+      let itemStart = lo;
+      for (let k = lo; k < hi; k++) {
+        const ch = executable[k];
+        if (ch === "(" || ch === "[" || ch === "{") {
+          const close = ch === "("
+            ? resolvedDelimiters.parenClose.get(k)
+            : ch === "["
+              ? resolvedDelimiters.bracketClose.get(k)
+              : resolvedDelimiters.braceClose.get(k);
+          if (close === undefined || close >= hi) return null;
+          k = close;
+        } else if (ch === ",") {
+          items.push({ lo: itemStart, hi: k });
+          itemStart = k + 1;
+        }
+      }
+      if (itemStart < hi && executable.slice(itemStart, hi).trim() !== "") {
+        items.push({ lo: itemStart, hi });
+      } else if (items.length === 0 && executable.slice(lo, hi).trim() !== "") {
+        items.push({ lo, hi });
+      }
+      return items;
+    };
+    const extractObjectLiteralKeys = (rawLo, rawHi) => {
+      const { lo, hi } = stripOuterParensSpan(executable, rawLo, rawHi, resolvedDelimiters.parenClose);
+      if (lo >= hi || executable[lo] !== "{" || resolvedDelimiters.braceClose.get(lo) !== hi - 1) {
+        return { exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+      }
+      const props = splitTopLevelItems(lo + 1, hi - 1);
+      if (!props) return { exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+      const exactKeys = new Set();
+      const dynamicKeys = [];
+      for (const prop of props) {
+        let pLo = prop.lo;
+        let pHi = prop.hi;
+        while (pLo < pHi && /\s/.test(executable[pLo])) pLo++;
+        while (pHi > pLo && /\s/.test(executable[pHi - 1])) pHi--;
+        if (pLo >= pHi) continue;
+        if (executable.slice(pLo, pLo + 3) === "...") {
+          return { exactKeys, dynamicKeys, hasUnknownKey: true };
+        }
+        // Skip method modifiers (`async`, `get`, `set`, `*`) only when followed by another property key.
+        let kPos = pLo;
+        const modMatch = /^(async|get|set)\b\s*/.exec(executable.slice(kPos, pHi));
+        if (modMatch) {
+          const afterMod = kPos + modMatch[0].length;
+          if (afterMod < pHi && !/^[:=,(\s}]/.test(executable[afterMod])) {
+            kPos = afterMod;
+          }
+        }
+        if (kPos < pHi && executable[kPos] === "*") {
+          kPos++;
+          while (kPos < pHi && /\s/.test(executable[kPos])) kPos++;
+        }
+        if (kPos >= pHi) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+        const ch = executable[kPos];
+        if (ch === "[") {
+          const closeBr = resolvedDelimiters.bracketClose.get(kPos);
+          if (closeBr === undefined || closeBr >= pHi) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+          const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, kPos + 1, closeBr, resolvedDelimiters.parenClose);
+          const decoded = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+          if (decoded !== undefined) exactKeys.add(decoded);
+          else dynamicKeys.push({ keyLo, keyHi });
+        } else if (ch === "'" || ch === '"') {
+          let qEnd = kPos + 1;
+          while (qEnd < pHi && executable[qEnd] !== ch) qEnd++;
+          if (qEnd >= pHi) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+          const decoded = decodeStaticStringKey(rawSource.slice(kPos, qEnd + 1));
+          if (decoded === undefined) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+          exactKeys.add(decoded);
+        } else {
+          const numMatch = /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)/.exec(executable.slice(kPos, pHi));
+          if (numMatch) {
+            const decoded = resolvePureStaticPropertyKey(executable, rawSource, kPos, kPos + numMatch[0].length, resolvedDelimiters);
+            if (decoded === undefined) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+            exactKeys.add(decoded);
+          } else {
+            const idMatch = /^([A-Za-z_$][\w$]*)/.exec(executable.slice(kPos, pHi));
+            if (!idMatch) return { exactKeys, dynamicKeys, hasUnknownKey: true };
+            const afterId = executable.slice(kPos + idMatch[0].length, pHi).trimStart();
+            if (afterId !== "" && !/^(?:[:=(])/.test(afterId)) {
+              return { exactKeys, dynamicKeys, hasUnknownKey: true };
+            }
+            exactKeys.add(idMatch[1]);
+          }
+        }
+      }
+      return { exactKeys, dynamicKeys, hasUnknownKey: false };
+    };
+    const analyzeMethodArgs = (owner, method, realArgs) => {
+      if (!realArgs || realArgs.length === 0) {
+        return { targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+      }
+      const hasSpread = realArgs.some(a => executable.slice(a.lo, a.hi).trimStart().startsWith("..."));
+      if (hasSpread) {
+        // If arg[0] itself isn't a spread and is proven non-global (and not Reflect.set with receiver), target may still be checked;
+        // conservatively treat spread calls as unknown keys, checking target if arg[0] is explicit and not Reflect.set.
+        const firstSpread = executable.slice(realArgs[0].lo, realArgs[0].hi).trimStart().startsWith("...");
+        const targetCouldBeGlobal = firstSpread || (owner === "Reflect" && method === "set") || canSpanBeGlobalTarget(realArgs[0].lo, realArgs[0].hi);
+        return { targetCouldBeGlobal, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+      }
+      let targetCouldBeGlobal = canSpanBeGlobalTarget(realArgs[0].lo, realArgs[0].hi);
+      if (owner === "Reflect" && method === "set" && realArgs.length >= 4) {
+        targetCouldBeGlobal = targetCouldBeGlobal || canSpanBeGlobalTarget(realArgs[3].lo, realArgs[3].hi);
+      }
+      if (!targetCouldBeGlobal) {
+        return { targetCouldBeGlobal: false, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: false };
+      }
+      if (
+        (owner === "Object" && method === "defineProperty") ||
+        (owner === "Reflect" && (method === "defineProperty" || method === "set" || method === "deleteProperty"))
+      ) {
+        if (realArgs.length < 2) return { targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+        const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, realArgs[1].lo, realArgs[1].hi, resolvedDelimiters.parenClose);
+        const decoded = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+        if (decoded !== undefined) {
+          return { targetCouldBeGlobal: true, exactKeys: new Set([decoded]), dynamicKeys: [], hasUnknownKey: false };
+        }
+        return { targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [{ keyLo, keyHi }], hasUnknownKey: false };
+      }
+      if (owner === "Object" && method === "defineProperties") {
+        if (realArgs.length < 2) return { targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+        const keys = extractObjectLiteralKeys(realArgs[1].lo, realArgs[1].hi);
+        return { targetCouldBeGlobal: true, ...keys };
+      }
+      if (owner === "Object" && method === "assign") {
+        const exactKeys = new Set();
+        const dynamicKeys = [];
+        for (let idx = 1; idx < realArgs.length; idx++) {
+          const { lo: sLo, hi: sHi } = stripOuterParensSpan(executable, realArgs[idx].lo, realArgs[idx].hi, resolvedDelimiters.parenClose);
+          const sExpr = executable.slice(sLo, sHi);
+          if (/^(?:null|true|false)$/.test(sExpr) ||
+              (sExpr === "undefined" && isProvenGlobalUndefinedAt(sLo)) ||
+              /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(sExpr)) {
+            continue;
+          }
+          const keys = extractObjectLiteralKeys(sLo, sHi);
+          if (keys.hasUnknownKey) return { targetCouldBeGlobal: true, exactKeys, dynamicKeys, hasUnknownKey: true };
+          for (const k of keys.exactKeys) exactKeys.add(k);
+          for (const dk of keys.dynamicKeys) dynamicKeys.push(dk);
+        }
+        return { targetCouldBeGlobal: true, exactKeys, dynamicKeys, hasUnknownKey: false };
+      }
+      return { targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true };
+    };
+    const mutatingMethods = {
+      Object: /^(?:definePropert(?:y|ies)|assign|setPrototypeOf)$/,
+      Reflect: /^(?:defineProperty|set|deleteProperty|setPrototypeOf)$/,
+    };
+    const pushUnresolved = (start, owner) => {
+      entries.push({ start, owner, method: null, methodKeySpan: null, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+    };
+    const recordMutatorCall = (start, owner, method, methodKeySpan, fnInvoker, openParen) => {
+      const closeParen = resolvedDelimiters.parenClose.get(openParen);
+      if (closeParen === undefined) {
+        entries.push({ start, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+        return;
+      }
+      const rawArgs = splitTopLevelItems(openParen + 1, closeParen);
+      let realArgs = rawArgs;
+      if (fnInvoker === "call") {
+        realArgs = rawArgs ? rawArgs.slice(1) : null;
+      } else if (fnInvoker === "apply") {
+        realArgs = null;
+        if (rawArgs && rawArgs.length >= 2) {
+          const { lo: aLo, hi: aHi } = stripOuterParensSpan(executable, rawArgs[1].lo, rawArgs[1].hi, resolvedDelimiters.parenClose);
+          if (aLo < aHi && executable[aLo] === "[" && resolvedDelimiters.bracketClose.get(aLo) === aHi - 1) {
+            realArgs = splitTopLevelItems(aLo + 1, aHi - 1);
+          }
+        }
+      } else if (fnInvoker === "bind") {
+        // Bound mutator may be called later with additional args; conservatively treat as unknown unless bound target is proven non-global.
+        const boundTarget = rawArgs && rawArgs.length >= 2 ? rawArgs[1] : null;
+        const targetCouldBeGlobal = !boundTarget || (owner === "Reflect" && (method === undefined || method === "set")) || canSpanBeGlobalTarget(boundTarget.lo, boundTarget.hi);
+        entries.push({ start, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+        return;
+      }
+      if (method !== undefined) {
+        const analyzed = analyzeMethodArgs(owner, method, realArgs);
+        if (analyzed.targetCouldBeGlobal) {
+          entries.push({ start, owner, method, methodKeySpan: null, realArgs, ...analyzed });
+        }
+      } else {
+        entries.push({ start, owner, method: null, methodKeySpan, realArgs, analyzeMethodArgs, mutatingMethods });
+      }
+    };
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
+    const nextNonWsAt = pos => {
+      while (pos < executable.length && /\s/.test(executable[pos])) pos++;
+      return pos;
+    };
+    // The parens closing right after a reference must group it: in `run(Reflect.set)(x)` they end a call.
+    const closersGroupReference = (from, closers) => {
+      for (let k = from; k < from + closers.length; k++) {
+        if (executable[k] !== ")") continue;
+        const open = resolvedDelimiters.parenOpen.get(k);
+        if (open === undefined || canEndReceiverExprAt(prevNonWs[open], false)) return false;
+      }
+      return true;
+    };
+    const widenOverGroupingParens = (start, end) => {
+      let lo = start;
+      let hi = end;
+      for (;;) {
+        const open = prevNonWs[lo];
+        const close = nextNonWsAt(hi);
+        if (open < 0 || executable[open] !== "(" || resolvedDelimiters.parenClose.get(open) !== close) break;
+        if (canEndReceiverExprAt(prevNonWs[open], false)) break;
+        // `if (Reflect.set)` ends at a control header, not at a grouping paren.
+        if (isControlHeaderParenAt(close)) break;
+        lo = open;
+        hi = close + 1;
+      }
+      return { lo, hi };
+    };
+    // References that only test, compare or overwrite the value never hand the method to other code.
+    const isInertReference = (start, end) => {
+      const { lo, hi } = widenOverGroupingParens(start, end);
+      const before = executable.slice(Math.max(0, lo - 64), lo).trimEnd();
+      if (/(?:(?<![\p{ID_Continue}$.])(?:typeof|void|delete|instanceof|new|extends)|[=!]=|!)$/u.test(before)) return true;
+      const next = nextNonWsAt(hi);
+      if (/^(?:[=!]==?|=(?![=>])|&&|\?(?![.?]))/.test(executable.slice(next, next + 3))) return true;
+      return executable[next] === ")" && executable[prevNonWs[lo]] === "(" && isControlHeaderParenAt(next) &&
+        /(?<![\p{ID_Continue}$.])(?:if|while)$/u.test(executable.slice(0, prevNonWs[lo]).trimEnd());
+    };
+    const findConstBinding = (name, namePos) =>
+      (getVarDeclIndex().get(name) ?? []).find(d => d.namePos === namePos && d.kind === "const" && !d.inFor);
+    // `const alias = <reference>` with nothing else in the initializer.
+    const constAliasOf = (start, end) => {
+      const { lo, hi } = widenOverGroupingParens(start, end);
+      const eq = prevNonWs[lo];
+      if (eq < 1 || executable[eq] !== "=") return null;
+      const nameEnd = prevNonWs[eq];
+      const nameStart = identifierRunStart(executable, nameEnd);
+      if (nameStart > nameEnd) return null;
+      const next = nextNonWsAt(hi);
+      const endsInitializer = next >= executable.length || ";,}]".includes(executable[next]) ||
+        (/[\r\n\u2028\u2029]/.test(executable.slice(hi, next)) &&
+          !/^(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(executable.slice(next, next + 12)));
+      if (!endsInitializer) return null;
+      const name = executable.slice(nameStart, nameEnd + 1);
+      const decl = findConstBinding(name, nameStart);
+      return decl ? { name, decl } : null;
+    };
+    const MAX_ALIAS_REFERENCES = 256;
+    let aliasReferenceCount = 0;
+    // Visits every use of a const alias; false when the traced chain or its reference count is too large.
+    const forEachAliasReference = ({ name, decl }, depth, visit) => {
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return false;
+      const declPath = blockPathAtLocal(decl.kwIndex);
+      const refRe = new RegExp(`(?<![\\p{ID_Continue}$.])${name.replace(/\$/g, "\\$")}(?![\\p{ID_Continue}$\\u200C\\u200D])`, "gu");
+      for (const ref of executable.matchAll(refRe)) {
+        const start = ref.index;
+        const end = start + name.length;
+        if (start === decl.namePos || isSpacedMemberName(executable, start)) continue;
+        if (++aliasReferenceCount > MAX_ALIAS_REFERENCES) return false;
+        const next = nextNonWsAt(end);
+        // Property names, `name(…) {` methods and `set name(…)` accessors only share the spelling.
+        if (executable[next] === ":" && "{,".includes(executable[prevNonWs[start]] ?? ";")) continue;
+        if (executable[next] === "(") {
+          const close = resolvedDelimiters.parenClose.get(next);
+          if (close !== undefined && /^[ \t]*\{/.test(executable.slice(close + 1, close + 65))) continue;
+        }
+        if (/^[ \t]+(?!(?:in|instanceof|of)(?![\p{ID_Continue}$]))[\p{ID_Start}$_]/u.test(executable.slice(end, end + 64))) continue;
+        const refPath = blockPathAtLocal(start);
+        if (declPath.length > refPath.length || !declPath.every((b, idx) => refPath[idx] === b)) continue;
+        // The visibility check also answers false inside `with` and after a `get`/`set` token (`= Reflect.set\nset(…)`),
+        // where nothing proves a shadow; keep those references.
+        const unprovable = getHasWithStmt() || /(?<![\p{ID_Continue}$])[gs]et\s*$/u.test(executable.slice(Math.max(0, start - 64), start));
+        if (!unprovable && !getIsBindingVisibleAt()(name, decl.namePos, declPath, start)) continue;
+        visit(start, end);
+      }
+      return true;
+    };
+    const mutatorCallRe = /((?:\s*\))*)\s*(?:\??\.\s*(call|apply|bind)\s*)?(?:\?\.\s*)?\(/y;
+    // `method` is null when a computed key (`methodKeySpan`) names the method.
+    const traceMutatorReference = (start, end, owner, method, methodKeySpan, depth) => {
+      mutatorCallRe.lastIndex = end;
+      const call = mutatorCallRe.exec(executable);
+      if (call && closersGroupReference(end, call[1])) {
+        recordMutatorCall(start, owner, method ?? undefined, methodKeySpan, call[2], mutatorCallRe.lastIndex - 1);
+        return;
+      }
+      if (isInertReference(start, end)) return;
+      if (method === null) {
+        entries.push({ start, owner, method: null, methodKeySpan, realArgs: null, analyzeMethodArgs, mutatingMethods });
+        return;
+      }
+      const alias = constAliasOf(start, end);
+      if (!alias || !forEachAliasReference(alias, depth, (lo, hi) => traceMutatorReference(lo, hi, owner, method, null, depth + 1))) {
+        pushUnresolved(start, owner);
+      }
+    };
+    // `const { set, assign: a } = Reflect`: trace the mutators it binds; false when one may bind another way.
+    const traceDestructuredMutators = (start, end, owner, depth) => {
+      const { lo } = widenOverGroupingParens(start, end);
+      const eq = prevNonWs[lo];
+      const patternClose = eq >= 0 && executable[eq] === "=" ? prevNonWs[eq] : -1;
+      if (patternClose < 0 || executable[patternClose] !== "}") return false;
+      const props = splitTopLevelItems((openOf.get(patternClose) ?? patternClose) + 1, patternClose);
+      if (!props) return false;
+      for (const prop of props) {
+        const text = executable.slice(prop.lo, prop.hi);
+        const key = /^\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*(?=[:=]|$)/u.exec(text);
+        if (!key) return false;
+        if (!mutatingMethods[owner].test(key[1])) continue;
+        const binding = /^(\s*(?:[\p{ID_Start}$_][\p{ID_Continue}$]*\s*:\s*)?)([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*$/u.exec(text);
+        const decl = binding && findConstBinding(binding[2], prop.lo + binding[1].length);
+        if (!decl || !forEachAliasReference({ name: binding[2], decl }, depth, (refLo, refHi) =>
+          traceMutatorReference(refLo, refHi, owner, key[1], null, depth + 1))) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const ownerMemberRe = /((?:\s*\))*)\s*(?:\??\.\s*([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[)/y;
+    const traceOwnerReference = (start, end, owner, depth) => {
+      ownerMemberRe.lastIndex = end;
+      const member = ownerMemberRe.exec(executable);
+      if (member && closersGroupReference(end, member[1])) {
+        const memberEnd = ownerMemberRe.lastIndex;
+        if (member[2] !== undefined) {
+          if (mutatingMethods[owner].test(member[2])) traceMutatorReference(start, memberEnd, owner, member[2], null, depth);
+          return;
+        }
+        const closeBracket = resolvedDelimiters.bracketClose.get(memberEnd - 1);
+        if (closeBracket === undefined) {
+          pushUnresolved(start, owner);
+          return;
+        }
+        const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, memberEnd, closeBracket, resolvedDelimiters.parenClose);
+        const method = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+        if (method === undefined) traceMutatorReference(start, closeBracket + 1, owner, null, { keyLo, keyHi }, depth);
+        else if (mutatingMethods[owner].test(method)) traceMutatorReference(start, closeBracket + 1, owner, method, null, depth);
+        return;
+      }
+      // `Object(value)` converts its argument and `{ Object: … }` is a property name.
+      const next = nextNonWsAt(end);
+      if (executable[next] === "(" || (executable[next] === ":" && "{,".includes(executable[prevNonWs[start]] ?? ";"))) return;
+      if (isInertReference(start, end) || traceDestructuredMutators(start, end, owner, depth)) return;
+      const alias = constAliasOf(start, end);
+      if (!alias || !forEachAliasReference(alias, depth, (lo, hi) => traceOwnerReference(lo, hi, owner, depth + 1))) {
+        pushUnresolved(start, owner);
+      }
+    };
+    const ownerRe = /(?<![\w$.])(?:(?:window|globalThis|self)(?:\s*\))*\s*\??\.\s*)?(Object|Reflect)(?![\p{ID_Continue}$])/gu;
+    for (const m of executable.matchAll(ownerRe)) {
+      if (prevNonWs[m.index] >= 0 && executable[prevNonWs[m.index]] === ".") continue;
+      traceOwnerReference(m.index, m.index + m[0].length, m[1], 0);
+    }
+    globalReflectiveWrites = entries;
+    return globalReflectiveWrites;
+  };
+  let topLevelLexicalNames = null;
+  const getTopLevelLexicalNames = () => {
+    if (topLevelLexicalNames) return topLevelLexicalNames;
+    topLevelLexicalNames = new Set();
+    let braceDepth = 0;
+    let pos = 0;
+    const depthAt = target => {
+      while (pos < target) {
+        if (executable[pos] === "{") braceDepth++;
+        else if (executable[pos] === "}" && braceDepth > 0) braceDepth--;
+        pos++;
+      }
+      return braceDepth;
+    };
+    for (const kw of matchDeclarationKeywords(executable, true)) {
+      const kind = kw[1];
+      if (kind !== "let" && kind !== "const" && kind !== "class") continue;
+      if (depthAt(kw.index) !== 0) continue;
+      const afterKw = kw.index + kw[0].length;
+      if (kind === "class") {
+        if (!isDeclarationPosition(executable, kw.index)) continue;
+        const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
+        if (idMatch) topLevelLexicalNames.add(idMatch[1]);
+        continue;
+      }
+      if (/(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index))) continue;
+      for (const binding of collectDeclaredBindings(executable, afterKw, false)) {
+        topLevelLexicalNames.add(binding.name);
+      }
+    }
+    return topLevelLexicalNames;
+  };
+  return (name, canAliasGlobal, resolveComputedKey = null, budget = null) => {
+    const id = name.replace(/\$/g, "\\$");
+    const found = new Set();
+    const includeGlobalProps = isClassic && (canAliasGlobal ?? !getTopLevelLexicalNames().has(name));
+    const couldDynamicKeyName = target => {
+      if (typeof resolveComputedKey !== "function") return true;
+      const resolved = resolveComputedKey(target.keyLo, target.keyHi);
+      return typeof resolved !== "string" || resolved === name;
+    };
+    // `closers` are the parens closing a grouped target, `gap` the whitespace before the operator.
+    // A postfix update cannot follow a line terminator, and a paren that ends a control header
+    // (`if (key) ++other`) does not group the target.
+    const isWriteTarget = (index, closers, gap, updateOp) => {
+      if (updateOp && /[\r\n\u2028\u2029]/.test(gap)) return false;
+      const closeCount = countClosingParens(closers);
+      const outerOpen = findEnclosingOpenParen(executable, index, closeCount);
+      if (outerOpen < 0) return false;
+      return closeCount === 0 ||
+        !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd());
+    };
+    for (const m of executable.matchAll(new RegExp(`(?<![\\w$.])${id}((?:\\s*\\))*)(\\s*)(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|(\\+\\+|--))`, "g"))) {
+      if (!isSpacedMemberName(executable, m.index) && isWriteTarget(m.index, m[1], m[2], m[3])) found.add(m.index);
+    }
+    for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${id}(?![\\w$])`, "g"))) {
+      if (isPostfixUpdateOp(executable, m.index)) continue;
+      const at = m.index + m[0].length - name.length;
+      if (matchPrefixUpdateTarget(at, name.length, countOpeningParens(m[1]))) found.add(at);
+    }
+    for (const m of executable.matchAll(new RegExp(`((?<![\\w$.])for(?:\\s+await)?\\s*\\(\\s*(?:(?:var|let|const)\\s+)?((?:\\(\\s*)*))${id}((?:\\s*\\))*)(?:(?<=\\))\\s*|\\s+)(?:of|in)\\b`, "g"))) {
+      if (countOpeningParens(m[2]) === countClosingParens(m[3])) found.add(m.index + m[1].length);
+    }
+    let globalDottedTargets = null;
+    if (includeGlobalProps) {
+      // Classic scripts expose top-level var/function and undeclared global bindings as
+      // properties on the global object; classic lexical bindings (let/const/class) and
+      // module-local bindings are not aliased on window/globalThis/self.
+      const checkGlobalTarget = target => {
+        const { start, end } = target;
+        const after = executable.slice(end);
+        const assignMatch = /^((?:\s*\))*)(\s*)(?:=(?!=|>)|(?:\*\*|&&|\|\||\?\?|<<|>>>?|[+\-*/%&|^])=|(\+\+|--))/.exec(after);
+        let isWrite = Boolean(assignMatch && isWriteTarget(start, assignMatch[1], assignMatch[2], assignMatch[3]));
+        if (!isWrite) {
+          const before = executable.slice(0, start);
+          const prefixMatch = /(\+\+|--)\s*((?:\(\s*)*)$/.exec(before);
+          if (
+            prefixMatch &&
+            !isPostfixUpdateOp(executable, before.length - prefixMatch[0].length) &&
+            matchPrefixUpdateTarget(start, end - start, countOpeningParens(prefixMatch[2]))
+          ) {
+            isWrite = true;
+          } else {
+            const forBefore = /(?<![\w$.])for(?:\s+await)?\s*\(\s*((?:\(\s*)*)$/.exec(before);
+            const forAfter = forBefore ? /^((?:\s*\))*)\s*(?:of|in)\b/.exec(after) : null;
+            if (forBefore && forAfter && countOpeningParens(forBefore[1]) === countClosingParens(forAfter[1])) {
+              isWrite = true;
+            }
+          }
+        }
+        if (isWrite && (!target.isDynamic || couldDynamicKeyName(target))) {
+          found.add(start);
+        }
+      };
+      globalDottedTargets = [];
+      if (includeAliasedGlobalProps) {
+        const anyDottedRe = new RegExp(`\\.\\s*${id}(?![\\w$])`, "g");
+        for (const m of executable.matchAll(anyDottedRe)) {
+          const recv = findMemberReceiverSpan(m.index, false);
+          if (!recv) continue;
+          if (!recv.unresolved && !canSpanBeGlobalTarget(recv.recvLo, recv.recvHi)) continue;
+          globalDottedTargets.push({ start: recv.start, end: m.index + m[0].length });
+        }
+      } else {
+        const globalDottedRe = new RegExp(`(?<![\\w$.])(?:window|globalThis|self)((?:\\s*\\))*)\\s*\\.\\s*${id}(?![\\w$])`, "g");
+        for (const m of executable.matchAll(globalDottedRe)) {
+          const start = resolveGroupedGlobalStart(m.index, m[1]);
+          if (start < 0) continue;
+          globalDottedTargets.push({ start, end: m.index + m[0].length });
+        }
+      }
+      for (const target of globalDottedTargets) checkGlobalTarget(target);
+      const { exact, dynamic } = getGlobalBracketTargets();
+      for (const target of exact.get(name) ?? []) checkGlobalTarget(target);
+      for (const target of dynamic) checkGlobalTarget(target);
+      for (const entry of getGlobalReflectiveWrites()) {
+        let info = entry;
+        if (entry.method === null) {
+          if (entry.methodKeySpan && typeof resolveComputedKey === "function") {
+            const resolvedMethod = resolveComputedKey(entry.methodKeySpan.keyLo, entry.methodKeySpan.keyHi);
+            if (typeof resolvedMethod === "string") {
+              if (!entry.mutatingMethods[entry.owner].test(resolvedMethod)) continue;
+              info = entry.analyzeMethodArgs(entry.owner, resolvedMethod, entry.realArgs);
+              if (!info.targetCouldBeGlobal) continue;
+            } else {
+              const targetCouldBeGlobal = entry.realArgs
+                ? entry.analyzeMethodArgs(entry.owner, "set", entry.realArgs).targetCouldBeGlobal
+                : true;
+              if (!targetCouldBeGlobal) continue;
+              found.add(entry.start);
+              continue;
+            }
+          } else {
+            const targetCouldBeGlobal = entry.realArgs
+              ? entry.analyzeMethodArgs(entry.owner, "set", entry.realArgs).targetCouldBeGlobal
+              : (entry.targetCouldBeGlobal ?? true);
+            if (!targetCouldBeGlobal) continue;
+            found.add(entry.start);
+            continue;
+          }
+        }
+        if (info.hasUnknownKey || info.exactKeys.has(name) || info.dynamicKeys.some(couldDynamicKeyName)) {
+          found.add(entry.start);
+        }
+      }
+    }
+    const destructuringPattern = new RegExp(`(?<![\\w$.])${id}(?![\\w$])`, "g");
+    const destructuringCandidates = Array.from(executable.matchAll(destructuringPattern))
+      .filter(m => !isSpacedMemberName(executable, m.index));
+    if (includeGlobalProps) {
+      for (const { start, end } of globalDottedTargets ?? []) {
+        if (/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(end))) continue;
+        destructuringCandidates.push({ index: start, 0: executable.slice(start, end) });
+      }
+      // String and template keys are masked in `executable`, so reuse decoded static and dynamic global bracket targets.
+      const { exact, dynamic } = getGlobalBracketTargets();
+      for (const { start, end } of exact.get(name) ?? []) {
+        if (/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(end))) continue;
+        destructuringCandidates.push({ index: start, 0: executable.slice(start, end) });
+      }
+      for (const target of dynamic) {
+        if (/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(target.end))) continue;
+        destructuringCandidates.push({ index: target.start, 0: executable.slice(target.start, target.end), dynamicTarget: target });
+      }
+    }
+    const { enclosingOpen, prevNonWs, inInitializer, parentOpen, closeOf } = getDelimiterHierarchy();
+    const MAX_DESTRUCTURING_SCAN_STEPS = 4096;
+    let scanSteps = 0;
+    const afterColonOrMemberRe = /\s*:|(?:\s*\))*\s*(?:\.(?!\d)|\[|\?\.(?!\d))/y;
+    const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
+    const afterComputedKeyRe = /\s*:/y;
+    for (const m of destructuringCandidates) {
+      if (++scanSteps > MAX_DESTRUCTURING_SCAN_STEPS || (budget && --budget.remaining < 0)) {
+        if (budget) budget.remaining = -1;
+        found.exhausted = true;
+        found.add(m.index);
+        if (m.index + 1 < executable.length) found.add(m.index + 1);
+        break;
+      }
+      // An object key or member-write receiver names a property/target base, not this binding.
+      afterColonOrMemberRe.lastIndex = m.index + m[0].length;
+      if (afterColonOrMemberRe.test(executable)) continue;
+      let open = m.index < enclosingOpen.length ? enclosingOpen[m.index] : -1;
+      let innerEnd = m.index;
+      let cur = m.index;
+      while (open >= 0) {
+        if (++scanSteps > MAX_DESTRUCTURING_SCAN_STEPS || (budget && --budget.remaining < 0)) {
+          if (budget) budget.remaining = -1;
+          found.exhausted = true;
+          found.add(m.index);
+          if (m.index + 1 < executable.length) found.add(m.index + 1);
+          break;
+        }
+        // `[x = key] = values` reads `key` as a default; only the left side of that `=` is a target.
+        if (inInitializer[cur]) break;
+        cur = open;
+        const char = executable[open];
+        const prevIdx = open < prevNonWs.length ? prevNonWs[open] : -1;
+        const hasMemberOrCallPrefix = prevIdx >= 0 &&
+          (/[)\]]/.test(executable[prevIdx]) || identifierRunStart(executable, prevIdx) <= prevIdx);
+        // Grouping parens around a bare target (e.g. `[(src)] = x`) do not end the pattern;
+        // call parens or expressions inside parens do.
+        if (char === "(") {
+          const allWsInside = innerEnd < prevNonWs.length ? prevNonWs[innerEnd] <= open : false;
+          if (allWsInside && !hasMemberOrCallPrefix) {
+            innerEnd = open;
+            open = parentOpen.get(open) ?? -1;
+            continue;
+          }
+          break;
+        }
+        // obj[key] = value writes a member.
+        if (char === "[" && hasMemberOrCallPrefix) break;
+        const close = closeOf.get(open) ?? executable.length;
+        // `{ [key]: target }` reads `key` to name the property; only the value after the colon is a target.
+        afterComputedKeyRe.lastIndex = close + 1;
+        if (char === "[" && afterComputedKeyRe.test(executable)) break;
+        afterCloseWriteRe.lastIndex = close + 1;
+        if (afterCloseWriteRe.test(executable)) {
+          if (!m.dynamicTarget || couldDynamicKeyName(m.dynamicTarget)) {
+            found.add(m.index);
+          }
+          break;
+        }
+        open = parentOpen.get(open) ?? -1;
+      }
+      if (found.exhausted) break;
+    }
+    return found;
+  };
+}
+
+function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPathPrefix, scopes = null, delimiters = null) {
+  const functions = scopes ?? callableScopes(executable, braceFunctions, delimiters);
+  const functionBodySet = new Set(functions.map(fn => fn.body));
+  let withStatements = null;
+  const getWithStatements = () => {
+    if (withStatements === null) {
+      withStatements = collectWithStatements(executable, functionBodySet, blockPathAt, delimiters);
+    }
+    return withStatements;
+  };
+  return (bindingName, bindingNameIndex, declPath, refIndex) => {
+    const refPath = blockPathAt(refIndex);
+    const esc = bindingName.replace(/\$/g, "\\$");
+    // Reject declaration/method names that happen to be followed by `(`.
+    if (/(?:\bfunction(?:\s*\*)?|\b(?:var|let|const|class|import|get|set))\s+$/.test(executable.slice(0, refIndex))) return false;
+    // Reject if any enclosing function narrower than declPath shadows bindingName via parameter or name
+    // (including references in default parameter initializers across the entire parameter list).
+    const nameRe = new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`);
+    for (const enc of functions) {
+      if (enc.start < refIndex && refIndex < enc.end && !declPath.includes(enc.body)) {
+        if (enc.body < refIndex) {
+          if (functionHeaderBindsName(executable, enc, bindingName)) return false;
+        } else {
+          const head = executable.slice(enc.start, enc.body);
+          const closeParen = head.lastIndexOf(")");
+          const openParen = closeParen >= 0 ? findMatchingOpenParen(head, closeParen) : -1;
+          const paramOpen = openParen >= 0 ? enc.start + openParen : -1;
+          const paramClose = closeParen >= 0 ? enc.start + closeParen : -1;
+          if (
+            paramOpen >= 0 &&
+            paramOpen < refIndex &&
+            refIndex < paramClose &&
+            (bindingNameIndex < 0 || bindingNameIndex <= paramOpen || bindingNameIndex >= enc.end) &&
+            functionHeaderBindsName(executable, enc, bindingName)
+          ) {
+            return false;
+          }
+          if (
+            enc.name === bindingName &&
+            refIndex !== enc.nameIndex &&
+            !isDeclarationPosition(executable, enc.start) &&
+            (bindingNameIndex < 0 || bindingNameIndex <= enc.start || bindingNameIndex >= enc.end)
+          ) {
+            return false;
+          }
+        }
+      }
+    }
+    // Reject if any enclosing expression-bodied arrow parameter list shadows bindingName in default arguments.
+    const searchFloor = declPath.at(-1) ?? 0;
+    let arrowParenDepth = 0;
+    for (let k = refIndex - 1; k >= searchFloor; k--) {
+      const ch = executable[k];
+      if (ch === ")") { arrowParenDepth++; continue; }
+      if (ch !== "(") continue;
+      if (arrowParenDepth > 0) { arrowParenDepth--; continue; }
+      const closeP = delimiters?.parenClose?.get(k) ?? findMatchingClose(executable, k, "(", ")");
+      if (closeP < refIndex) continue;
+      if (bindingNameIndex >= 0 && k < bindingNameIndex && bindingNameIndex < closeP) break;
+      if (/^\s*=>/.test(executable.slice(closeP + 1))) {
+        if (collectDeclaredBindings(executable.slice(k + 1, closeP), 0, false, false).some(b => b.name === bindingName)) {
+          return false;
+        }
+      }
+      // A default value or computed key inside `catch (...)` resolves against the catch binding, not the outer one.
+      let headEnd = k;
+      while (headEnd > 0 && /\s/.test(executable[headEnd - 1])) headEnd--;
+      if (
+        executable.endsWith("catch", headEnd) &&
+        catchHeaderBindsName(executable.slice(0, closeP + 1), bindingName, delimiters)
+      ) {
+        return false;
+      }
+    }
+    // Reject if any enclosing expression-bodied arrow function narrower than declPath shadows bindingName via parameter.
+    if (findEnclosingExprArrowBodyStart(executable, declPath.at(-1) ?? 0, refIndex, bindingName) >= 0) return false;
+    // Reject if any enclosing catch or for-header block narrower than declPath shadows bindingName.
+    for (const block of refPath.slice(declPath.length)) {
+      const beforeBlock = executable.slice(0, block);
+      if (catchHeaderBindsName(beforeBlock, bindingName, delimiters) || forHeaderDeclares(beforeBlock, bindingName, true)) return false;
+    }
+    // Reject if any enclosing `with` statement narrower than declPath can intercept the lookup.
+    for (const ws of getWithStatements()) {
+      if (ws.bodyStart <= refIndex && refIndex < ws.end && declPath.length <= ws.outerPath.length && isPathPrefix(declPath, ws.outerPath)) {
+        return false;
+      }
+    }
+    // Reject if any other declaration (var/let/const/function/class/import, including destructuring)
+    // in declPath or a narrower enclosing scope shadows or redeclares bindingName.
+    for (const kw of matchDeclarationKeywords(executable, true)) {
+      const kind = kw[1];
+      const afterKw = kw.index + kw[0].length;
+      if (kind.startsWith("function") || kind === "class") {
+        const idMatch = /^\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)/u.exec(executable.slice(afterKw));
+        if (!idMatch || idMatch[1] !== bindingName) continue;
+        const namePos = afterKw + idMatch[0].length - bindingName.length;
+        if (namePos === bindingNameIndex) continue;
+        if (!isDeclarationPosition(executable, kw.index)) {
+          if (kind === "class") {
+            let p = 0, br = 0, braceIdx = -1;
+            for (let pos = afterKw + idMatch[0].length; pos < executable.length; pos++) {
+              const c = executable[pos];
+              if (c === "(") p++;
+              else if (c === ")" && p > 0) p--;
+              else if (c === "[") br++;
+              else if (c === "]" && br > 0) br--;
+              else if (c === "{" && p === 0 && br === 0) { braceIdx = pos; break; }
+            }
+            if (braceIdx >= 0 && !declPath.includes(braceIdx) && refPath.includes(braceIdx)) return false;
+          }
+          continue;
+        }
+        const shadowScopePath = blockPathAt(kw.index);
+        if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
+        continue;
+      }
+      if (kind === "import") {
+        const semi = executable.indexOf(";", afterKw);
+        const nl = executable.indexOf("\n", afterKw);
+        const endPos = Math.min(semi < 0 ? executable.length : semi, nl < 0 ? executable.length : nl);
+        if (!nameRe.test(executable.slice(afterKw, endPos))) continue;
+        const shadowScopePath = blockPathAt(kw.index);
+        if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
+        continue;
+      }
+      const forHead = (kind === "let" || kind === "const")
+        ? /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index))
+        : null;
+      for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null || /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index)))) {
+        if (binding.name !== bindingName || binding.pos === bindingNameIndex) continue;
+        const rawShadowPath = blockPathAt(kw.index);
+        if (forHead !== null) {
+          const ext = findForLoopExtent(executable, forHead.index);
+          if (ext && ext.openParen < refIndex && refIndex < ext.end && rawShadowPath.length >= declPath.length && isPathPrefix(rawShadowPath, refPath)) {
+            return false;
+          }
+          continue;
+        }
+        let shadowScopePath = rawShadowPath;
+        if (kind === "var") {
+          const encFn = functions.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+          shadowScopePath = encFn ? rawShadowPath.slice(0, rawShadowPath.indexOf(encFn.body) + 1) : [];
+        }
+        if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
+      }
+    }
+    return true;
+  };
+}
+
+function hasSyntheticDispatchInScript(rawSource, isModule = false) {
+  const resolution = {};
+  const executable = blankNonCodeText(rawSource, false, resolution, false, isModule);
+  if (resolution.uncertain) return true;
+  const literalSource = blankNonCodeText(rawSource, true, {}, false, isModule);
+  const delimiters = pairCodeDelimiters(executable);
+  const functions = functionBodies(executable, delimiters);
+  const scopes = callableScopes(executable, functions, delimiters);
+  const blockPathAt = pos => {
+    const stack = [];
+    for (let k = 0; k < pos; k++) {
+      if (executable[k] === "{") stack.push(k);
+      else if (executable[k] === "}") stack.pop();
+    }
+    return stack;
+  };
+  const isPathPrefix = (prefix, full) =>
+    prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b);
+  const isBindingVisibleAt = createIsBindingVisibleAt(executable, functions, blockPathAt, isPathPrefix, scopes, delimiters);
+  const writeIndexes = createWriteIndexes(executable, literalSource, !isModule, rawSource, delimiters, {
+    includeAliasedGlobalProps: true,
+    isBindingVisibleAt,
+  });
+  return hasSyntheticDispatchInScope({
+    executable,
+    literalSource,
+    rawSource,
+    delimiters,
+    functions,
+    varScopes: scopes,
+    blockPathAt,
+    isPathPrefix,
+    isBindingVisibleAt,
+    writeIndexes,
+  });
 }
 
 function initializerRunsBefore(executable, declarationIndex, initializedAt, declarationPath, positions, segments = []) {
@@ -3241,80 +5746,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
    * for-of/in heads and destructuring targets. Callbacks may run after later
    * statements, so source order before a render never proves the value.
    */
-  const writeIndexes = name => {
-    const id = name.replace(/\$/g, "\\$");
-    const found = new Set();
-    const hasEnclosingOpenParens = (index, closeCount) => {
-      if (closeCount === 0) return true;
-      let i = index - 1, opens = 0;
-      while (i >= 0 && opens < closeCount) {
-        if (/\s/.test(executable[i])) { i--; continue; }
-        if (executable[i] === "(") { opens++; i--; continue; }
-        return false;
-      }
-      return opens === closeCount;
-    };
-    const countClosingParens = text => (text.match(/\)/g) ?? []).length;
-    const countOpeningParens = text => (text.match(/\(/g) ?? []).length;
-    for (const m of executable.matchAll(new RegExp(`(?<![\\w$.])${id}((?:\\s*\\))*)\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|\\+\\+|--)`, "g"))) {
-      if (hasEnclosingOpenParens(m.index, countClosingParens(m[1]))) found.add(m.index);
-    }
-    for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${id}((?:\\s*\\))*)(?![\\w$])`, "g"))) {
-      if (countOpeningParens(m[1]) === countClosingParens(m[2])) found.add(m.index + m[0].length - m[2].length - name.length);
-    }
-    for (const m of executable.matchAll(new RegExp(`\\bfor\\s*\\(\\s*(?:(?:var|let|const)\\s+)?((?:\\(\\s*)*)${id}((?:\\s*\\))*)\\s+(?:of|in)\\b`, "g"))) {
-      if (countOpeningParens(m[1]) === countClosingParens(m[2])) found.add(m.index + m[0].lastIndexOf(name));
-    }
-    if (selectedScript.classic) {
-      // Classic scripts expose top-level global bindings as properties on the global object;
-      // module-local bindings are not aliased on window/globalThis/self.
-      const globalPrefix = "(?<![\\w$.])(?:window|globalThis|self)\\s*\\.\\s*";
-      for (const m of executable.matchAll(new RegExp(`${globalPrefix}${id}((?:\\s*\\))*)\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|\\+\\+|--)`, "g"))) {
-        if (hasEnclosingOpenParens(m.index, countClosingParens(m[1]))) found.add(m.index);
-      }
-      for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${globalPrefix}${id}((?:\\s*\\))*)(?![\\w$])`, "g"))) {
-        if (countOpeningParens(m[1]) === countClosingParens(m[2])) found.add(m.index + m[0].length - m[2].length - name.length);
-      }
-      for (const m of executable.matchAll(new RegExp(`\\bfor\\s*\\(\\s*((?:\\(\\s*)*)${globalPrefix}${id}((?:\\s*\\))*)\\s+(?:of|in)\\b`, "g"))) {
-        if (countOpeningParens(m[1]) === countClosingParens(m[2])) found.add(m.index + m[0].lastIndexOf(name));
-      }
-      for (const m of literalSource.matchAll(new RegExp(`(?<![\\w$.])(?:window|globalThis|self)\\s*\\[\\s*(['"])${id}\\1\\s*\\]\\s*(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|\\+\\+|--)`, "g"))) {
-        if (executable[m.index] === literalSource[m.index]) found.add(m.index);
-      }
-      for (const m of literalSource.matchAll(new RegExp(`(?:\\+\\+|--)\\s*(?:window|globalThis|self)\\s*\\[\\s*(['"])${id}\\1\\s*\\]`, "g"))) {
-        if (executable[m.index] === literalSource[m.index]) found.add(m.index);
-      }
-    }
-    const destructuringPattern = selectedScript.classic
-      ? new RegExp(`(?<![\\w$.])(?:(?:window|globalThis|self)\\s*\\.\\s*)?${id}(?![\\w$])`, "g")
-      : new RegExp(`(?<![\\w$.])${id}(?![\\w$])`, "g");
-    for (const m of executable.matchAll(destructuringPattern)) {
-      // An object key names a property, not this binding.
-      if (/^\s*:/.test(executable.slice(m.index + m[0].length))) continue;
-      let depth = 0;
-      for (let i = m.index - 1; i >= 0; i--) {
-        const char = executable[i];
-        if (")]}".includes(char)) { depth++; continue; }
-        if (!"([{".includes(char)) continue;
-        if (depth) { depth--; continue; }
-        // Grouping parens around a bare target (e.g. `[(src)] = x`) do not end the pattern;
-        // call parens or expressions inside parens do.
-        if (char === "(") {
-          if (/^\s*$/.test(executable.slice(i + 1, m.index)) && !/[\w$)\]]\s*$/.test(executable.slice(0, i))) continue;
-          break;
-        }
-        // obj[key] = value writes a member.
-        if (char === "[" && /[\w$)\]]\s*$/.test(executable.slice(0, i))) break;
-        let close = i + 1;
-        for (let level = 1; close < executable.length; close++) {
-          if ("([{".includes(executable[close])) level++;
-          else if (")]}".includes(executable[close]) && --level === 0) break;
-        }
-        if (/^\s*(?:=(?!=|>)|(?:of|in)\b)/.test(executable.slice(close + 1))) { found.add(m.index); break; }
-      }
-    }
-    return found;
-  };
+  const codeDelimiters = pairCodeDelimiters(executable);
+  const writeIndexes = createWriteIndexes(executable, literalSource, selectedScript.classic, rawSource, codeDelimiters);
   const declarationNames = name => new Set(Array.from(executable.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=`, "g")),
     declaration => declaration.index + declaration[0].lastIndexOf(name)));
   const srcWasRewritten = () => {
@@ -3421,12 +5854,167 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         return otherPath.length === declarationPath.length || other[1] === "var";
       })) return undefined;
       const initializers = declarationNames(name);
-      if (Array.from(writeIndexes(name)).some(write => !initializers.has(write))) return undefined;
+      const bindingCanAliasGlobal = /^var\b/.test(d[0]) && !functions.some(fn => fn.body < d.index && d.index < fn.end);
+      if (Array.from(writeIndexes(name, bindingCanAliasGlobal)).some(write => !initializers.has(write))) return undefined;
       // The visible binding has no initializer: unresolved, never an outer declaration.
       const equals = /^\s*=(?![=>])/.exec(executable.slice(d.index + d[0].length));
       if (!equals) return undefined;
       const start = d.index + d[0].length + equals[0].length;
       let end = -1;
+      let declEnd = -1;
+      const MAX_INIT_DEPTH = 64;
+      const isProvenNonThrowingInit = (rootExecExpr, rootRawExpr) => {
+        const stack = [{ execExpr: rootExecExpr, rawExpr: rootRawExpr, depth: 0 }];
+        while (stack.length > 0) {
+          const { execExpr, rawExpr, depth } = stack.pop();
+          if (depth > MAX_INIT_DEPTH) return false;
+          const { lo, hi } = stripOuterParensSpan(execExpr);
+          const e = execExpr.slice(lo, hi);
+          const r = rawExpr.slice(lo, hi);
+          if (e === "") return false;
+          if (/^(?:true|false|null)$/.test(e)) continue;
+          if (e === "undefined") {
+            if (!isUnshadowedGlobalBinding("undefined")) return false;
+            continue;
+          }
+          if (/^(?:[+-]\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$/.test(e)) continue;
+          if (/^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(e)) {
+            // Inspect the raw initializer before regex masking so `/x/ - 1n` cannot appear as unary `-1n`.
+            let rawNoComments = "";
+            for (let i = 0; i < rawExpr.length; ) {
+              if (rawExpr[i] === "/" && rawExpr[i + 1] === "*") {
+                const endC = rawExpr.indexOf("*/", i + 2);
+                if (endC < 0) return false;
+                rawNoComments += " ";
+                i = endC + 2;
+                continue;
+              }
+              if (rawExpr[i] === "/" && rawExpr[i + 1] === "/") {
+                const nl = rawExpr.slice(i + 2).search(/[\r\n\u2028\u2029]/);
+                rawNoComments += " ";
+                i = nl < 0 ? rawExpr.length : i + 2 + nl;
+                continue;
+              }
+              rawNoComments += rawExpr[i++];
+            }
+            const { lo: rLo, hi: rHi } = stripOuterParensSpan(rawNoComments);
+            if (!/^(?:-\s*)?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\d[\d_]*)n$/.test(rawNoComments.slice(rLo, rHi))) return false;
+            continue;
+          }
+          if (/^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(e)) continue;
+          const voidMatch = /^void(?![\w$])/.exec(e);
+          if (voidMatch) {
+            stack.push({ execExpr: e.slice(voidMatch[0].length), rawExpr: r.slice(voidMatch[0].length), depth: depth + 1 });
+            continue;
+          }
+          const createElMatch = /^document\s*\.\s*createElement\s*\(\s*('(?:[ \t\r\n]*)'|"(?:[ \t\r\n]*)"|\x60(?:[ \t\r\n]*)\x60)\s*\)$/.exec(e);
+          if (createElMatch) {
+            if (!isUnwrittenDocumentCreator("createElement")) return false;
+            const argStart = e.indexOf(createElMatch[1], e.indexOf("(") + 1);
+            const tag = decodeStaticStringKey(r.slice(argStart, argStart + createElMatch[1].length));
+            if (!(typeof tag === "string" && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag))) return false;
+            continue;
+          }
+          if (/^(?:async\s+)?function(?:\s*\*|\s+[A-Za-z_$][\w$]*)?\s*\(/.test(e) && e.endsWith("}")) {
+            const openP = e.indexOf("(");
+            const closeP = findMatchingClose(e, openP, "(", ")");
+            if (closeP > openP) {
+              const afterP = e.slice(closeP + 1).trimStart();
+              const openB = e.indexOf("{", closeP + 1);
+              if (afterP.startsWith("{") && openB >= 0 && findMatchingClose(e, openB, "{", "}") === e.length - 1) continue;
+            }
+          }
+          const arrowMatch = /^(?:async\s+)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/.exec(e);
+          if (arrowMatch && e.endsWith("}")) {
+            const openB = arrowMatch[0].length - 1;
+            if (findMatchingClose(e, openB, "{", "}") === e.length - 1) continue;
+          }
+          if (e.startsWith("[") && e.endsWith("]") && findMatchingClose(e, 0, "[", "]") === e.length - 1) {
+            const innerE = e.slice(1, -1);
+            const innerR = r.slice(1, -1);
+            let aDepth = 0;
+            let itemStart = 0;
+            const items = [];
+            for (let i = 0; i < innerE.length; i++) {
+              const ch = innerE[i];
+              if (ch === "(" || ch === "[" || ch === "{") aDepth++;
+              else if (ch === ")" || ch === "]" || ch === "}") { if (aDepth === 0) return false; aDepth--; }
+              else if (ch === "," && aDepth === 0) { items.push([itemStart, i]); itemStart = i + 1; }
+            }
+            if (aDepth !== 0) return false;
+            items.push([itemStart, innerE.length]);
+            for (let idx = 0; idx < items.length; idx++) {
+              const [s, t] = items[idx];
+              const partE = innerE.slice(s, t).trim();
+              if (partE === "") {
+                if (!(idx === items.length - 1 || items.length > 1)) return false;
+                continue;
+              }
+              if (partE.startsWith("...")) return false;
+              stack.push({ execExpr: innerE.slice(s, t), rawExpr: innerR.slice(s, t), depth: depth + 1 });
+            }
+            continue;
+          }
+          if (e.startsWith("{") && e.endsWith("}") && findMatchingClose(e, 0, "{", "}") === e.length - 1) {
+            const innerE = e.slice(1, -1);
+            const innerR = r.slice(1, -1);
+            let oDepth = 0;
+            let entryStart = 0;
+            const entries = [];
+            for (let i = 0; i < innerE.length; i++) {
+              const ch = innerE[i];
+              if (ch === "(" || ch === "[" || ch === "{") oDepth++;
+              else if (ch === ")" || ch === "]" || ch === "}") { if (oDepth === 0) return false; oDepth--; }
+              else if (ch === "," && oDepth === 0) { entries.push([entryStart, i]); entryStart = i + 1; }
+            }
+            if (oDepth !== 0) return false;
+            entries.push([entryStart, innerE.length]);
+            for (const [s, t] of entries) {
+              const partE = innerE.slice(s, t).trim();
+              if (partE === "") continue;
+              if (partE.startsWith("...") || partE.startsWith("[")) return false;
+              let colonIdx = -1;
+              let cDepth = 0;
+              for (let i = 0; i < partE.length; i++) {
+                const ch = partE[i];
+                if (ch === "(" || ch === "[" || ch === "{") cDepth++;
+                else if (ch === ")" || ch === "]" || ch === "}") { if (cDepth === 0) return false; cDepth--; }
+                else if (ch === ":" && cDepth === 0) { colonIdx = i; break; }
+              }
+              if (colonIdx >= 0) {
+                const keyE = partE.slice(0, colonIdx).trim();
+                if (!/^(?:[A-Za-z_$][\w$]*|'[ \t\r\n]*'|"[ \t\r\n]*"|\d+)$/.test(keyE)) return false;
+                const rawPart = innerR.slice(s, t);
+                const trimOffset = innerE.slice(s, t).indexOf(partE);
+                stack.push({ execExpr: partE.slice(colonIdx + 1), rawExpr: rawPart.slice(trimOffset + colonIdx + 1), depth: depth + 1 });
+                continue;
+              }
+              const openP = partE.indexOf("(");
+              if (openP > 0 && partE.endsWith("}")) {
+                const closeP = findMatchingClose(partE, openP, "(", ")");
+                const openB = closeP > openP ? partE.indexOf("{", closeP + 1) : -1;
+                if (openB >= 0 && partE.slice(closeP + 1, openB).trim() === "" && findMatchingClose(partE, openB, "{", "}") === partE.length - 1) {
+                  const head = partE.slice(0, openP).trim();
+                  if (/^(?:(?:async|get|set)\s+)?(?:\*\s*)?(?:[A-Za-z_$][\w$]*|'[ \t\r\n]*'|"[ \t\r\n]*")$/.test(head)) continue;
+                }
+              }
+              return false;
+            }
+            continue;
+          }
+          return false;
+        }
+        return true;
+      };
+      const isNonThrowingLaterDeclarator = (declStart, declLimit, isConstDecl) => {
+        const execDecl = executable.slice(declStart, declLimit);
+        const rawDecl = rawSource.slice(declStart, declLimit);
+        const idMatch = /^\s*([A-Za-z_$][\w$]*)\s*(?:(=)(?![=>])|$)/.exec(execDecl);
+        if (!idMatch) return false;
+        if (!idMatch[2]) return !isConstDecl && execDecl.slice(idMatch[0].length).trim() === "";
+        const initOffset = idMatch[0].length;
+        return isProvenNonThrowingInit(execDecl.slice(initOffset), rawDecl.slice(initOffset));
+      };
       if (allowBraceInit) {
         let depth = 0;
         let firstNonWs = start;
@@ -3452,16 +6040,63 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
                 break;
               }
             }
-          } else if (depth === 0 && ch === ";") {
+          } else if (depth === 0 && (ch === ";" || ch === ",")) {
             end = k;
             break;
           }
         }
+        if (end >= 0 && executable[end] === ",") {
+          const isConstDecl = /^const\b/.test(d[0]);
+          let scanDepth = 0;
+          let itemStart = end + 1;
+          let restOk = true;
+          for (let k = end + 1; k <= executable.length; k++) {
+            const ch = k < executable.length ? executable[k] : "";
+            if (k === executable.length) {
+              if (scanDepth !== 0) { restOk = false; break; }
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              declEnd = k;
+              break;
+            }
+            if (ch === "(" || ch === "[" || ch === "{") scanDepth++;
+            else if (ch === ")" || ch === "]" || ch === "}") {
+              if (scanDepth === 0) {
+                if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+                declEnd = k;
+                break;
+              }
+              scanDepth--;
+            } else if (scanDepth === 0 && ch === ",") {
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              itemStart = k + 1;
+            } else if (scanDepth === 0 && ch === ";") {
+              if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+              declEnd = k;
+              break;
+            } else if (scanDepth === 0 && /[\r\n\u2028\u2029]/.test(ch)) {
+              const beforeNl = executable.slice(itemStart, k).trimEnd();
+              const afterNl = executable.slice(k + 1);
+              const continues =
+                beforeNl === "" ||
+                /(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.,]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await|yield))$/u.test(beforeNl) ||
+                /^\s*(?:[([`.*\/%<>=&|^?:,]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(afterNl);
+              if (!continues) {
+                if (!isNonThrowingLaterDeclarator(itemStart, k, isConstDecl)) { restOk = false; break; }
+                declEnd = k;
+                break;
+              }
+            }
+          }
+          if (!restOk) return undefined;
+        } else {
+          declEnd = end;
+        }
       } else {
         end = executable.indexOf(";", start);
+        declEnd = end;
       }
-      if (end < 0 || end > at) return undefined;
-      if (!initializerRunsBefore(executable, d.index, end, pathAt(d.index), [at])) return undefined;
+      if (end < 0 || declEnd < 0 || declEnd > at) return undefined;
+      if (!initializerRunsBefore(executable, d.index, declEnd, pathAt(d.index), [at])) return undefined;
       const execRaw = executable.slice(start, end);
       const lead = execRaw.length - execRaw.trimStart().length;
       const trail = execRaw.length - execRaw.trimEnd().length;
@@ -3950,6 +6585,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const isStringLiteralArg = execArg => /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(execArg);
       const isFreshEmptyNonMatchingElement = (argSpan, editIndex) => {
         if (/^document\.createElement\(\s*(?:'[ \t\r\n]*'|"[ \t\r\n]*")\s*\)$/.test(argSpan.exec)) {
+          if (!isUnwrittenDocumentCreator("createElement")) return false;
           const inlineCreated = /^document\.createElement\(\s*(['"])([A-Za-z][\w-]*)\1\s*\)$/.exec(argSpan.raw);
           return Boolean(inlineCreated) && matchesCardSelector(`<${inlineCreated[2]}>`, selector, selectedScript.docMode) === false;
         }
@@ -3957,7 +6593,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (!/^[A-Za-z_$][\w$]*$/.test(arg)) return false;
         const bound = bindingAt(arg, editIndex);
         const created = bound && /^document\.createElement\(\s*(['"])([A-Za-z][\w-]*)\1\s*\)$/.exec(bound.value);
-        if (!created) return false;
+        if (!created || !isUnwrittenDocumentCreator("createElement")) return false;
         if (matchesCardSelector(`<${created[2]}>`, selector, selectedScript.docMode) !== false) return false;
         const resolveToBound = (name, pos, seen = new Set()) => {
           if (seen.has(name)) return false;
@@ -4371,17 +7007,6 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             isFreshEmptyNonMatchingElement(args[1], edit.index);
         }
         return false;
-      };
-      const isUnwrittenDocumentCreator = creatorName => {
-        if (!isUnshadowedDocument()) return false;
-        const assignRe = new RegExp(
-          String.raw`(?<![\w$.])(?:(?:window|globalThis|self)\s*\.\s*)?document\s*(?:\.\s*${creatorName}(?![\w$])|\[\s*(['"])${creatorName}\1\s*\])\s*=(?!=)`,
-          "g"
-        );
-        for (const m of literalSource.matchAll(assignRe)) {
-          if (executable[m.index] === literalSource[m.index]) return false;
-        }
-        return true;
       };
       const isSafeHtmlWriteExpr = (execExpr, atPos, allowBigInt = true) => {
         const trimmed = unwrapExecParens(execExpr);
@@ -5720,6 +8345,764 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     }
     return true;
   };
+  const reflectPathAt = pos => {
+    const path = [];
+    for (let k = 0; k < pos; k++) {
+      if (executable[k] === "{") path.push(k);
+      else if (executable[k] === "}") path.pop();
+    }
+    return path;
+  };
+  const isPathPrefixLocal = (prefix, full) =>
+    prefix.length <= full.length && prefix.every((b, idx) => full[idx] === b);
+  const unwrapTargetParens = slice => {
+    let s = slice.trim();
+    while (s.startsWith("(") && s.endsWith(")")) {
+      let d = 0;
+      let wrapsAll = true;
+      for (let k = 0; k < s.length - 1; k++) {
+        if (s[k] === "(") d++;
+        else if (s[k] === ")" && --d === 0) { wrapsAll = false; break; }
+      }
+      if (!wrapsAll || d !== 1) break;
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  };
+  let unrelatedFnsCache = null;
+  let unrelatedScopesCache = null;
+  let unrelatedVisibilityCache = null;
+  const getUnrelatedFns = () => {
+    if (unrelatedFnsCache === null) unrelatedFnsCache = functionBodies(executable, codeDelimiters);
+    return unrelatedFnsCache;
+  };
+  const getUnrelatedScopes = () => {
+    if (unrelatedScopesCache === null) {
+      unrelatedScopesCache = callableScopes(executable, getUnrelatedFns(), codeDelimiters);
+    }
+    return unrelatedScopesCache;
+  };
+  const getUnrelatedVisibility = () => {
+    if (unrelatedVisibilityCache === null) {
+      unrelatedVisibilityCache = createIsBindingVisibleAt(
+        executable,
+        getUnrelatedFns(),
+        reflectPathAt,
+        isPathPrefixLocal,
+        getUnrelatedScopes(),
+        codeDelimiters
+      );
+    }
+    return unrelatedVisibilityCache;
+  };
+  const isProvenUnrelatedTarget = (expr, refPos, seen = new Set(), opts = {}) => {
+    const { allowObjectCreate = true, disallowSetters = false } = opts;
+    const target = unwrapTargetParens(expr);
+    if (target === "" || target.startsWith("...")) return false;
+    if (target.startsWith("{") && target.endsWith("}") && findMatchingClose(target, 0, "{", "}") === target.length - 1) {
+      if (disallowSetters && /(?<![\p{ID_Continue}$.])(?:set|__proto__)(?![\p{ID_Continue}$])/u.test(target)) return false;
+      return true;
+    }
+    if (target.startsWith("[") && target.endsWith("]") && findMatchingClose(target, 0, "[", "]") === target.length - 1) {
+      return true;
+    }
+    if (/^Object\s*\.\s*create\s*\(\s*null\s*\)$/.test(target)) {
+      return allowObjectCreate && isUnwrittenObjectCreate();
+    }
+    if (!/^[A-Za-z_$][\w$]*$/.test(target) || seen.has(target) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
+    if (/^(?:document|(?:HTML)?Document|Node|EventTarget|Object|Function|window|globalThis|self)$/.test(target)) return false;
+    const targetEsc = target.replace(/\$/g, "\\$");
+    const shadowRe = new RegExp(
+      String.raw`\b(?:function|class)\s+${targetEsc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^()]*\b${targetEsc}(?![\w$])|\([^()]*\b${targetEsc}(?![\w$])[^()]*\)\s*=>|\b${targetEsc}\s*=>|\bimport\b[^;\n]*\b${targetEsc}(?![\w$])`
+    );
+    if (shadowRe.test(executable)) return false;
+    const decls = [];
+    for (const kw of matchDeclarationKeywords(executable, false)) {
+      const kind = kw[1];
+      if (kind !== "var" && kind !== "let" && kind !== "const") continue;
+      const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
+      for (const b of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
+        if (b.name === target) decls.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor });
+      }
+    }
+    if (decls.length !== 1 || decls[0].inFor) return false;
+    const decl = decls[0];
+    const reflectScopes = getUnrelatedScopes();
+    const canAliasGlobal = decl.kind === "var" && !reflectScopes.some(f => f.body < decl.kwIndex && decl.kwIndex < f.end);
+    if (Array.from(writeIndexes(target, canAliasGlobal)).some(w => w !== decl.namePos)) return false;
+    const rawDeclPath = reflectPathAt(decl.kwIndex);
+    let declPath = rawDeclPath;
+    if (decl.kind === "var") {
+      const encFn = reflectScopes.filter(f => f.body < decl.kwIndex && decl.kwIndex < f.end).at(-1);
+      declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+    }
+    if (!isPathPrefixLocal(declPath, reflectPathAt(refPos))) return false;
+    if (!getUnrelatedVisibility()(target, decl.namePos, declPath, refPos)) return false;
+    const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + target.length));
+    if (!eqMatch) return false;
+    const rhsStart = decl.namePos + target.length + eqMatch[0].length;
+    let rhsEnd = rhsStart;
+    let depth = 0;
+    for (; rhsEnd < executable.length; rhsEnd++) {
+      const ch = executable[rhsEnd];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") {
+        if (depth === 0) break;
+        depth--;
+      } else if (depth === 0 && (ch === ";" || ch === ",")) {
+        break;
+      } else if (depth === 0 && (ch === "\r" || ch === "\n")) {
+        if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
+        if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
+        break;
+      }
+    }
+    let rhsRefPos = rhsStart;
+    while (rhsRefPos < rhsEnd && /\s/.test(executable[rhsRefPos])) rhsRefPos++;
+    const nextSeen = new Set(seen);
+    nextSeen.add(target);
+    return isProvenUnrelatedTarget(executable.slice(rhsStart, rhsEnd), rhsRefPos, nextSeen, opts);
+  };
+  const extractReceiverExprBefore = memberStart => {
+    let end = memberStart - 1;
+    while (end >= 0 && /\s/.test(executable[end])) end--;
+    if (end >= 0 && executable[end] === ".") {
+      if (end >= 1 && executable[end - 1] === "?") {
+        end -= 2;
+        while (end >= 0 && /\s/.test(executable[end])) end--;
+      } else {
+        return null;
+      }
+    } else if (end >= 0 && executable[end] === "?") {
+      end--;
+      while (end >= 0 && /\s/.test(executable[end])) end--;
+    }
+    if (end < 0) return null;
+    const isNonGroupingPrefix = openPos => {
+      const before = executable.slice(0, openPos).trimEnd();
+      if (/[.\]]$/.test(before)) return true;
+      const word = /(?<![\p{ID_Continue}$])[\p{ID_Continue}$]+$/u.exec(before);
+      if (word && (/\.\s*$/.test(before.slice(0, word.index)) ||
+          !/^(?:return|throw|case|default|else|do|typeof|void|delete|in|of|instanceof|await|yield)$/.test(word[0]))) {
+        return true;
+      }
+      if (before.endsWith(")")) {
+        const headOpen = codeDelimiters.parenOpen.get(before.length - 1) ?? findMatchingOpenParen(executable, before.length - 1);
+        if (!/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with)$/u.test(executable.slice(0, Math.max(headOpen, 0)).trimEnd())) {
+          return true;
+        }
+      }
+      return false;
+    };
+    let boundStart = 0;
+    while (end >= boundStart && executable[end] === ")") {
+      const open = codeDelimiters.parenOpen.get(end) ?? findMatchingOpenParen(executable, end);
+      if (open < boundStart) return null;
+      const beforeOpen = executable.slice(boundStart, open).trimEnd();
+      const objCreateMatch = /(?<![\w$.])Object\s*\.\s*create$/.exec(beforeOpen);
+      if (objCreateMatch) {
+        const objStart = boundStart + objCreateMatch.index;
+        if (boundStart > 0 && executable.slice(boundStart, objStart).trim() !== "") return null;
+        let prev = objStart - 1;
+        while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+        if (prev >= 0 && executable[prev] === ".") return null;
+        const expr = executable.slice(objStart, end + 1);
+        return /^Object\s*\.\s*create\s*\(\s*null\s*\)$/.test(expr) ? { expr, pos: objStart } : null;
+      }
+      if (isNonGroupingPrefix(open)) return null;
+      boundStart = open + 1;
+      end--;
+      while (end >= boundStart && /\s/.test(executable[end])) end--;
+    }
+    if (end < boundStart) return null;
+    const lastCh = executable[end];
+    if (lastCh === "}") {
+      let depth = 0;
+      let open = -1;
+      for (let k = end; k >= boundStart; k--) {
+        if (executable[k] === "}") depth++;
+        else if (executable[k] === "{" && --depth === 0) { open = k; break; }
+      }
+      if (open < boundStart) return null;
+      if (boundStart > 0 && executable.slice(boundStart, open).trim() !== "") return null;
+      const beforeBrace = executable.slice(0, open).trimEnd();
+      if (beforeBrace !== "" && !/[([,=?&|+\-*/%^!~<>:;{]$/.test(beforeBrace) &&
+          !/(?<![\p{ID_Continue}$.])(?:return|throw|yield|await|typeof|void|delete|in|of|instanceof|export\s+default)$/u.test(beforeBrace)) {
+        return null;
+      }
+      return { expr: executable.slice(open, end + 1), pos: open };
+    }
+    if (lastCh === "]") {
+      const open = codeDelimiters.bracketOpen.get(end) ?? -1;
+      if (open < boundStart) return null;
+      if (boundStart > 0 && executable.slice(boundStart, open).trim() !== "") return null;
+      if (isNonGroupingPrefix(open)) return null;
+      return { expr: executable.slice(open, end + 1), pos: open };
+    }
+    if (/[\w$]/.test(lastCh)) {
+      let start = end;
+      while (start > boundStart && /[\w$]/.test(executable[start - 1])) start--;
+      const beforeIdent = executable.slice(boundStart, start).trimEnd();
+      if (beforeIdent !== "") {
+        if (boundStart > 0) return null;
+        if (beforeIdent.endsWith(".")) return null;
+        if (/(?<![\p{ID_Continue}$.])new$/u.test(beforeIdent)) return null;
+      }
+      const expr = executable.slice(start, end + 1);
+      if (!/^[A-Za-z_$][\w$]*$/.test(expr)) return null;
+      return { expr, pos: start };
+    }
+    return null;
+  };
+  const isProvenUnrelatedReceiver = (memberStart, opts) => {
+    const receiver = extractReceiverExprBefore(memberStart);
+    if (!receiver) return false;
+    return isProvenUnrelatedTarget(receiver.expr, receiver.pos, new Set(), opts);
+  };
+  let codeBracketPairsCache = null;
+  const getCodeBracketPairs = () => {
+    if (codeBracketPairsCache === null) codeBracketPairsCache = collectBracketPairsWithPrevToken(executable);
+    return codeBracketPairsCache;
+  };
+  let targetScanIndexCache = null;
+  const getTargetScanIndex = () => {
+    if (targetScanIndexCache !== null) return targetScanIndexCache;
+    const len = executable.length;
+    const enclosingOpen = new Int32Array(len);
+    const prevNonWs = new Int32Array(len);
+    const prevLevelSemi = new Int32Array(len);
+    const prevLevelComma = new Int32Array(len);
+    const prevLevelAssign = new Int32Array(len);
+    const parentOpen = new Map();
+    const closeOf = new Map();
+    const forHeaderKwIdx = new Map();
+    const stack = [];
+    let lastNonWs = -1;
+    let topSemi = -1;
+    let topComma = -1;
+    let topAssign = -1;
+    for (let idx = 0; idx < len; idx++) {
+      const top = stack.length > 0 ? stack[stack.length - 1] : null;
+      enclosingOpen[idx] = top ? top.open : -1;
+      prevLevelSemi[idx] = top ? top.semi : topSemi;
+      prevLevelComma[idx] = top ? top.comma : topComma;
+      prevLevelAssign[idx] = top ? top.assign : topAssign;
+      prevNonWs[idx] = lastNonWs;
+      const ch = executable[idx];
+      if (!/\s/.test(ch)) lastNonWs = idx;
+      if (ch === "(" || ch === "[" || ch === "{") {
+        parentOpen.set(idx, top ? top.open : -1);
+        stack.push({ open: idx, semi: -1, comma: -1, assign: -1 });
+      } else if (ch === ")" || ch === "]" || ch === "}") {
+        if (stack.length > 0) closeOf.set(stack.pop().open, idx);
+      } else if (ch === ";") {
+        if (top) top.semi = idx;
+        else topSemi = idx;
+      } else if (ch === ",") {
+        if (top) top.comma = idx;
+        else topComma = idx;
+      } else if (
+        ch === "=" &&
+        executable[idx + 1] !== "=" &&
+        executable[idx + 1] !== ">" &&
+        executable[idx - 1] !== "=" &&
+        executable[idx - 1] !== "!" &&
+        executable[idx - 1] !== "<" &&
+        executable[idx - 1] !== ">"
+      ) {
+        if (top) top.assign = idx;
+        else topAssign = idx;
+      }
+    }
+    targetScanIndexCache = {
+      enclosingOpen,
+      prevNonWs,
+      prevLevelSemi,
+      prevLevelComma,
+      prevLevelAssign,
+      parentOpen,
+      closeOf,
+      forHeaderKwIdx,
+    };
+    return targetScanIndexCache;
+  };
+  const findMemberChainStart = openBracket => {
+    let pos = openBracket;
+    while (pos > 0) {
+      let p = pos - 1;
+      while (p >= 0 && /\s/.test(executable[p])) p--;
+      if (p < 0) break;
+      if (executable[p] === "." && p >= 1 && executable[p - 1] === "?") {
+        p -= 2;
+        while (p >= 0 && /\s/.test(executable[p])) p--;
+        if (p < 0) break;
+      }
+      const ch = executable[p];
+      if (ch === ")") {
+        const open = codeDelimiters.parenOpen.get(p) ?? findMatchingOpenParen(executable, p);
+        if (open < 0) break;
+        pos = open;
+        let before = open - 1;
+        while (before >= 0 && /\s/.test(executable[before])) before--;
+        if (before >= 0 && (executable[before] === "]" || executable[before] === ")")) {
+          if (executable[before] === ")") {
+            const hOpen = codeDelimiters.parenOpen.get(before) ?? -1;
+            if (hOpen >= 0 && /(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with)$/u.test(executable.slice(0, hOpen).trimEnd())) {
+              break;
+            }
+          }
+          continue;
+        }
+        if (before >= 0 && /[\w$]/.test(executable[before])) {
+          let ws = before;
+          while (ws > 0 && /[\w$]/.test(executable[ws - 1])) ws--;
+          const w = executable.slice(ws, before + 1);
+          let bw = ws - 1;
+          while (bw >= 0 && /\s/.test(executable[bw])) bw--;
+          const afterDot = bw >= 0 && executable[bw] === ".";
+          if (!afterDot && /^(?:return|throw|case|default|else|do|typeof|void|delete|in|of|instanceof|new|await|yield)$/.test(w)) {
+            break;
+          }
+          continue;
+        }
+        break;
+      }
+      if (ch === "]") {
+        const open = codeDelimiters.bracketOpen.get(p) ?? -1;
+        if (open < 0) break;
+        pos = open;
+        let before = open - 1;
+        while (before >= 0 && /\s/.test(executable[before])) before--;
+        if (before >= 0 && /[\w$)\]]/.test(executable[before])) continue;
+        break;
+      }
+      if (ch === "}") {
+        let depth = 0;
+        let open = -1;
+        for (let k = p; k >= 0; k--) {
+          if (executable[k] === "}") depth++;
+          else if (executable[k] === "{" && --depth === 0) { open = k; break; }
+        }
+        if (open >= 0) pos = open;
+        break;
+      }
+      if (/[\w$]/.test(ch)) {
+        let s = p;
+        while (s > 0 && /[\w$]/.test(executable[s - 1])) s--;
+        pos = s;
+        let before = s - 1;
+        while (before >= 0 && /\s/.test(executable[before])) before--;
+        if (before >= 0 && executable[before] === ".") {
+          pos = before;
+          if (before >= 1 && executable[before - 1] === "?") pos = before - 1;
+          continue;
+        }
+        break;
+      }
+      break;
+    }
+    return pos;
+  };
+  const hasDirectPropertyMutation = (propName, receiverCheck = null) => {
+    const esc = propName.replace(/\$/g, "\\$");
+    // `if (doc.createElement) ++n` and `doc.createElement\n++n` read the member and update the next target.
+    const updatesNextTarget = m =>
+      /(?:\+\+|--)$/.test(m[0]) && !isPostfixUpdateOp(executable, m.index + m[0].length - 2);
+    const propWriteRe = new RegExp(
+      String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)`,
+      "g"
+    );
+    for (const m of literalSource.matchAll(propWriteRe)) {
+      if (updatesNextTarget(m)) continue;
+      if (executable[m.index] === literalSource[m.index] && !receiverCheck?.(m.index)) return true;
+    }
+    const templatePropWriteRe = /\[\s*(\x60[ \t\r\n]*\x60)\s*\](?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)/g;
+    for (const m of executable.matchAll(templatePropWriteRe)) {
+      if (updatesNextTarget(m)) continue;
+      const keyStart = m.index + m[0].indexOf("`");
+      const decoded = decodeStaticStringKey(rawSource.slice(keyStart, keyStart + m[1].length));
+      if ((decoded === undefined || decoded === propName) && !receiverCheck?.(m.index)) return true;
+    }
+    const propPrefixOrDeleteRe = new RegExp(
+      String.raw`(?:\+\+|--|\bdelete(?![\w$]))\s*(?:\(\s*)*[\w$]+(?:\s*\))*(?:\s*(?:\??\.\s*[\w$]+|\[\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")\s*\])(?:\s*\))*)*\s*(?:\?\s*)?(\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\2\s*\])`,
+      "g"
+    );
+    for (const m of literalSource.matchAll(propPrefixOrDeleteRe)) {
+      const memberStart = m.index + m[0].length - m[1].length;
+      if (executable[m.index] === literalSource[m.index] && !receiverCheck?.(memberStart)) return true;
+    }
+    const templatePrefixOrDeleteRe = /(?:\+\+|--|\bdelete(?![\w$]))\s*(?:\(\s*)*[\w$]+(?:\s*\))*(?:\s*(?:\??\.\s*[\w$]+|\[\s*(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)\s*\])(?:\s*\))*)*\s*(?:\?\s*)?\[\s*(\x60[ \t\r\n]*\x60)\s*\]/g;
+    for (const m of executable.matchAll(templatePrefixOrDeleteRe)) {
+      const keyStart = m.index + m[0].lastIndexOf(m[1]);
+      const memberStart = m.index + m[0].lastIndexOf("[");
+      const decoded = decodeStaticStringKey(rawSource.slice(keyStart, keyStart + m[1].length));
+      if ((decoded === undefined || decoded === propName) && !receiverCheck?.(memberStart)) return true;
+    }
+    const propMemberRe = new RegExp(
+      String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])`,
+      "g"
+    );
+    const targetScanBudget = { remaining: 4096, exhausted: false };
+    const afterMemberOpRe = /(?:\(|\[|\.(?!\d)|\?\.(?!\d))/y;
+    const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
+    const afterComputedKeyRe = /\s*:/y;
+    const isDestructuringOrForTarget = (memberStart, memberEnd) => {
+      let after = memberEnd;
+      while (after < executable.length && /[\s)]/.test(executable[after])) {
+        if (--targetScanBudget.remaining < 0) {
+          targetScanBudget.exhausted = true;
+          return true;
+        }
+        after++;
+      }
+      afterMemberOpRe.lastIndex = after;
+      if (afterMemberOpRe.test(executable)) return false;
+      if (--targetScanBudget.remaining < 0) {
+        targetScanBudget.exhausted = true;
+        return true;
+      }
+      const {
+        enclosingOpen,
+        prevNonWs,
+        prevLevelSemi,
+        prevLevelComma,
+        prevLevelAssign,
+        parentOpen,
+        closeOf,
+        forHeaderKwIdx,
+      } = getTargetScanIndex();
+      const isForHeaderOpen = openPos => {
+        const kwEnd = openPos < prevNonWs.length ? prevNonWs[openPos] : -1;
+        if (kwEnd < 0 || !/[\w$]/.test(executable[kwEnd])) return false;
+        let kwStart = kwEnd;
+        while (kwStart > 0 && /[\w$]/.test(executable[kwStart - 1])) kwStart--;
+        const kw = executable.slice(kwStart, kwEnd + 1);
+        if (kw === "for") {
+          const before = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+          return before < 0 || executable[before] !== ".";
+        }
+        if (kw === "await") {
+          const fEnd = kwStart < prevNonWs.length ? prevNonWs[kwStart] : -1;
+          if (fEnd < 0 || !/[\w$]/.test(executable[fEnd])) return false;
+          let fStart = fEnd;
+          while (fStart > 0 && /[\w$]/.test(executable[fStart - 1])) fStart--;
+          if (executable.slice(fStart, fEnd + 1) !== "for") return false;
+          const beforeFor = fStart < prevNonWs.length ? prevNonWs[fStart] : -1;
+          return beforeFor < 0 || executable[beforeFor] !== ".";
+        }
+        return false;
+      };
+      let cur = memberStart;
+      let open = cur < enclosingOpen.length ? enclosingOpen[cur] : -1;
+      while (true) {
+        const semi = cur < prevLevelSemi.length ? prevLevelSemi[cur] : -1;
+        if (semi > open) return false;
+        const assign = cur < prevLevelAssign.length ? prevLevelAssign[cur] : -1;
+        const comma = cur < prevLevelComma.length ? prevLevelComma[cur] : -1;
+        if (assign > open && comma < assign) return false;
+        if (open < 0) return false;
+        if (--targetScanBudget.remaining < 0) {
+          targetScanBudget.exhausted = true;
+          return true;
+        }
+        const ch = executable[open];
+        const prevIdx = open < prevNonWs.length ? prevNonWs[open] : -1;
+        const close = closeOf.get(open) ?? -1;
+        if (ch === "(") {
+          if (isForHeaderOpen(open)) {
+            if (close < 0) return true;
+            let kwIdx = forHeaderKwIdx.get(open);
+            if (kwIdx === undefined) {
+              kwIdx = findTopLevelForInOfKeyword(executable.slice(open + 1, close));
+              forHeaderKwIdx.set(open, kwIdx);
+            }
+            return kwIdx >= 0 && memberEnd <= open + 1 + kwIdx;
+          }
+          if (prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
+          cur = open;
+          open = parentOpen.get(open) ?? -1;
+          continue;
+        }
+        if (ch === "[" && prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
+        if (close < 0) return true;
+        // A computed key (`{ [doc.createElement]: target }`) is read, not assigned.
+        afterComputedKeyRe.lastIndex = close + 1;
+        if (ch === "[" && afterComputedKeyRe.test(executable)) return false;
+        afterCloseWriteRe.lastIndex = close + 1;
+        if (afterCloseWriteRe.test(executable)) return true;
+        cur = open;
+        open = parentOpen.get(open) ?? -1;
+      }
+    };
+    for (const m of literalSource.matchAll(propMemberRe)) {
+      if (executable[m.index] !== literalSource[m.index]) continue;
+      if (isDestructuringOrForTarget(m.index, m.index + m[0].length)) {
+        if (targetScanBudget.exhausted || !receiverCheck?.(m.index)) return true;
+      }
+    }
+    // Check every computed member-access write across all receivers (including document/prototype aliases)
+    // before ruling out the receiver, while keeping proven unrelated keys and proven unrelated receivers exempt.
+    const resolveProvenKeyExpr = (start, end, active = new Set(), budget = { remaining: 256 }) => {
+      if (--budget.remaining < 0) return undefined;
+      const { lo, hi } = stripOuterParensSpan(executable, start, end, codeDelimiters.parenClose);
+      if (lo >= hi) return undefined;
+      const staticVal = resolvePureStaticPropertyKey(executable, rawSource, lo, hi, codeDelimiters, budget);
+      if (staticVal !== undefined) return staticVal;
+      const execSlice = executable.slice(lo, hi);
+      if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
+        const keyEsc = execSlice.replace(/\$/g, "\\$");
+        const refPath = reflectPathAt(lo);
+        let best = null;
+        const declRe = new RegExp(`\\b(const|let|var)\\s+${keyEsc}\\s*=(?!=|>)`, "g");
+        const scopes = getUnrelatedScopes();
+        for (const dm of executable.matchAll(declRe)) {
+          const namePos = dm.index + dm[0].indexOf(execSlice, dm[1].length);
+          const rawDeclPath = reflectPathAt(dm.index);
+          let declPath = rawDeclPath;
+          if (dm[1] === "var") {
+            const encFn = scopes.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
+            declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+          }
+          if (!isPathPrefixLocal(declPath, refPath) || dm.index >= lo) continue;
+          if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
+            best = { dm, namePos, declPath };
+          }
+        }
+        if (!best) return undefined;
+        const cacheKey = `${execSlice}@${best.namePos}`;
+        if (active.has(cacheKey)) return undefined;
+        if (!getUnrelatedVisibility()(execSlice, best.namePos, best.declPath, lo)) return undefined;
+        const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
+        active.add(cacheKey);
+        try {
+          const resolveComputedKey = (kLo, kHi) => resolveProvenKeyExpr(kLo, kHi, active, budget);
+          const writes = writeIndexes(execSlice, canAliasGlobal, resolveComputedKey, budget);
+          if (budget.remaining < 0 || writes.exhausted) {
+            return undefined;
+          }
+          if (Array.from(writes).some(w => w !== best.namePos && isPathPrefixLocal(best.declPath, reflectPathAt(w)))) {
+            return undefined;
+          }
+          const rhsStart = best.dm.index + best.dm[0].length;
+          let rhsEnd = rhsStart;
+          for (let d = 0; rhsEnd < executable.length; rhsEnd++) {
+            if (--budget.remaining < 0) return undefined;
+            const ch = executable[rhsEnd];
+            if (ch === "(" || ch === "[" || ch === "{") d++;
+            else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
+            else if (d === 0 && (ch === ";" || ch === ",")) break;
+            else if (d === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
+              if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
+              if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
+              break;
+            }
+          }
+          if (rhsEnd > lo || !initializerRunsBefore(executable, best.dm.index, rhsEnd, best.declPath, [lo], selectedScript.segments)) {
+            return undefined;
+          }
+          return resolveProvenKeyExpr(rhsStart, rhsEnd, active, budget);
+        } finally {
+          active.delete(cacheKey);
+        }
+      }
+      const parts = [];
+      let partStart = lo;
+      for (let k = lo; k < hi; k++) {
+        if (--budget.remaining < 0) return undefined;
+        const ch = executable[k];
+        if (ch === "(" || ch === "[" || ch === "{") {
+          const close = ch === "("
+            ? codeDelimiters.parenClose.get(k)
+            : ch === "["
+              ? codeDelimiters.bracketClose.get(k)
+              : codeDelimiters.braceClose.get(k);
+          if (close === undefined || close >= hi) return undefined;
+          k = close;
+        } else if (ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
+          parts.push([partStart, k]);
+          partStart = k + 1;
+        }
+      }
+      if (parts.length > 0) {
+        parts.push([partStart, hi]);
+        let out = "";
+        for (const [ps, pe] of parts) {
+          const part = resolveProvenKeyExpr(ps, pe, active, budget);
+          if (part === undefined) return undefined;
+          out += part;
+          if (out.length > 256) return undefined;
+        }
+        return out;
+      }
+      return undefined;
+    };
+    for (const { openIdx: openBracket, closeIdx: closeBracket, prevType } of getCodeBracketPairs()) {
+      const isMemberBracket =
+        prevType === "ident" ||
+        prevType === "member" ||
+        prevType === "receiver-kw" ||
+        prevType === "optional-chain" ||
+        prevType === "close-paren" ||
+        prevType === "close-bracket" ||
+        prevType === "close-brace";
+      if (!isMemberBracket) continue;
+      if (prevType === "close-brace") {
+        let p = openBracket - 1;
+        while (p >= 0 && /\s/.test(executable[p])) p--;
+        let d = 0;
+        let openBrace = -1;
+        for (let k = p; k >= 0; k--) {
+          if (executable[k] === "}") d++;
+          else if (executable[k] === "{" && --d === 0) { openBrace = k; break; }
+        }
+        if (openBrace < 0) continue;
+        const beforeBrace = executable.slice(0, openBrace).trimEnd();
+        if (beforeBrace === "" || (!/[([,=?&|+\-*/%^!~<>:]$/.test(beforeBrace) &&
+            !/(?<![\p{ID_Continue}$.])(?:return|throw|yield|await|typeof|void|delete|in|of|instanceof|export\s+default)$/u.test(beforeBrace))) {
+          continue;
+        }
+      }
+      if (closeBracket < 0) return true;
+      const chainStart = findMemberChainStart(openBracket);
+      const afterBracket = executable.slice(closeBracket + 1);
+      const assignMatch = /^((?:\s*\))*)(\s*)(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|(\+\+|--))/.exec(afterBracket);
+      let isWrite = false;
+      if (assignMatch) {
+        const isAsiUpdate = Boolean(assignMatch[3] && /[\r\n\u2028\u2029]/.test(assignMatch[2]));
+        if (!isAsiUpdate) {
+          const closeCount = countClosingParens(assignMatch[1]);
+          if (closeCount === 0) {
+            isWrite = true;
+          } else {
+            const outerOpen = findEnclosingOpenParen(executable, chainStart, closeCount);
+            if (outerOpen >= 0 &&
+                !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd())) {
+              isWrite = true;
+            }
+          }
+        }
+      }
+      if (!isWrite) {
+        let outerStart = chainStart;
+        let outerEnd = closeBracket + 1;
+        while (true) {
+          let prev = outerStart - 1;
+          while (prev >= 0 && /\s/.test(executable[prev])) prev--;
+          let next = outerEnd;
+          while (next < executable.length && /\s/.test(executable[next])) next++;
+          if (prev >= 0 && executable[prev] === "(" && next < executable.length && executable[next] === ")") {
+            outerStart = prev;
+            outerEnd = next + 1;
+            continue;
+          }
+          break;
+        }
+        if (!/^\s*(?:\.(?!\d)|\[|\?\.(?!\d))/.test(executable.slice(outerEnd))) {
+          const beforeOuter = executable.slice(0, outerStart).trimEnd();
+          if (
+            (/(?:\+\+|--)$/.test(beforeOuter) && !isPostfixUpdateOp(executable, beforeOuter.length - 2)) ||
+            (/(?<![\w$.])delete$/.test(beforeOuter) && !/\.\s*delete$/.test(beforeOuter))
+          ) {
+            isWrite = true;
+          }
+        }
+      }
+      if (!isWrite && isDestructuringOrForTarget(chainStart, closeBracket + 1)) {
+        if (targetScanBudget.exhausted) return true;
+        isWrite = true;
+      }
+      if (!isWrite) continue;
+      const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, openBracket + 1, closeBracket, codeDelimiters.parenClose);
+      const decoded = resolveProvenKeyExpr(keyLo, keyHi);
+      if (decoded !== undefined && decoded !== propName) continue;
+      if (!receiverCheck?.(openBracket)) return true;
+    }
+    return false;
+  };
+  let unwrittenObjectCreateCache = null;
+  const isUnwrittenObjectCreate = () => {
+    if (unwrittenObjectCreateCache !== null) return unwrittenObjectCreateCache;
+    if (!isUnshadowedGlobalBinding("Object")) {
+      unwrittenObjectCreateCache = false;
+      return false;
+    }
+    if (hasDirectPropertyMutation("create", memberStart =>
+      isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: false, disallowSetters: true })
+    )) {
+      unwrittenObjectCreateCache = false;
+      return false;
+    }
+    // Reject if `Object` is aliased or passed as a value (anything other than member access,
+    // property key, or instanceof/typeof operand), since aliases could mutate `Object.create`.
+    for (const m of executable.matchAll(/(?<![\w$.])Object(?![\w$])/g)) {
+      const after = executable.slice(m.index + 6);
+      if (/^\s*:/.test(after)) continue;
+      if (/(?<![\w$.])(?:instanceof|typeof)\s+$/.test(executable.slice(0, m.index))) continue;
+      if (!/^\s*(?:\.|\[|\?\.)/.test(after)) {
+        unwrittenObjectCreateCache = false;
+        return false;
+      }
+    }
+    unwrittenObjectCreateCache = true;
+    return true;
+  };
+  const isUnwrittenDocumentCreator = creatorName => {
+    if (!isUnshadowedGlobalBinding("document")) return false;
+    if (hasDirectPropertyMutation(creatorName, memberStart =>
+      isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
+    )) return false;
+    const reflectMethods = {
+      Object: /^(?:definePropert(?:y|ies)|assign|setPrototypeOf)$/,
+      Reflect: /^(?:defineProperty|set|deleteProperty|setPrototypeOf)$/,
+    };
+    const reflectRe = /(?<![\w$.])(?:(?:window|globalThis|self)\s*\??\.\s*)?(Object|Reflect)\s*(?:\??\.\s*([A-Za-z]+)\s*(?:\?\.\s*)?\(|(?:\?\.\s*)?\[)/g;
+    const reflectMatches = [];
+    for (const m of executable.matchAll(reflectRe)) {
+      let method = m[2];
+      let openParen = m.index + m[0].length - 1;
+      if (method === undefined) {
+        const closeBracket = findMatchingClose(executable, openParen, "[", "]");
+        if (closeBracket < 0) return false;
+        const callHead = /^\s*(?:\?\.\s*)?\(/.exec(executable.slice(closeBracket + 1));
+        if (!callHead) continue;
+        // Only a lone literal names the method; any other key may resolve to a mutating one.
+        const key = executable.slice(openParen + 1, closeBracket);
+        if (/^\s*(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)\s*$/.test(key)) {
+          const keyStart = openParen + 1 + key.length - key.trimStart().length;
+          method = decodeStaticStringKey(rawSource.slice(keyStart, keyStart + key.trim().length));
+        }
+        openParen = closeBracket + callHead[0].length;
+      }
+      if (method !== undefined && !reflectMethods[m[1]].test(method)) continue;
+      reflectMatches.push({ openParen, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
+    }
+    if (reflectMatches.length > 0) {
+      for (const { openParen, isReflectSet } of reflectMatches) {
+        const closeParen = findMatchingClose(executable, openParen, "(", ")");
+        if (closeParen < 0) return false;
+        const args = [];
+        let argStart = openParen + 1;
+        let depth = 0;
+        for (let k = openParen + 1; k <= closeParen; k++) {
+          const ch = executable[k];
+          if (k === closeParen || (ch === "," && depth === 0)) {
+            args.push({ start: argStart, text: executable.slice(argStart, k).trim() });
+            argStart = k + 1;
+          } else if (ch === "(" || ch === "[" || ch === "{") {
+            depth++;
+          } else if (ch === ")" || ch === "]" || ch === "}") {
+            depth--;
+          }
+        }
+        if (args.length === 0 || args.some(a => a.text.startsWith("..."))) return false;
+        if (!isProvenUnrelatedTarget(args[0].text, args[0].start, new Set(), { allowObjectCreate: true, disallowSetters: isReflectSet })) return false;
+        if (isReflectSet && args.length >= 4 && args[3].text !== "" && !isProvenUnrelatedTarget(args[3].text, args[3].start, new Set(), { allowObjectCreate: true, disallowSetters: true })) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
   // Strings/comments are already masked. Balance parentheses so later ASI
   // statements cannot supply a suffix that this render call never receives.
   const renderUses = [];
@@ -5838,7 +9221,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const stmtPrefix = executable.slice(stmtStart, callIndex);
     return /^\s*(?:if|else|while|for|do|switch|with)(?![\w$])/.test(stmtPrefix) || /&&|\|\||\?/.test(stmtPrefix);
   };
-  const functions = functionBodies(executable);
+  const functions = functionBodies(executable, codeDelimiters);
   const loops = loopExtents(executable);
   const blockPathAt = idx => {
     const path = [];
@@ -6627,349 +10010,20 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (!addEvMatch) return false;
       const addEvent = addEvMatch[2];
       const addCapture = extractCaptureOption(addArgs[2]?.text);
-      const BUDGET_EXHAUSTED = Symbol("budget_exhausted");
-      const MAX_CANDIDATES = 32;
-      const MAX_STRING_LEN = 256;
-      const DEFAULT_WORK_BUDGET = 1024;
-      let assignmentIndexCache = null;
-      const scanExprEnd = vs => {
-        let ve = vs;
-        for (let d = 0; ve < executable.length; ve++) {
-          const ch = executable[ve];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
-          else if (d === 0 && (ch === ";" || ch === ",")) break;
-          else if (
-            d === 0 &&
-            (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") &&
-            !/\+\s*$/.test(executable.slice(vs, ve)) &&
-            !/^\s*\+(?!\+)/.test(executable.slice(ve + 1))
-          ) {
-            break;
-          }
-        }
-        return ve;
-      };
-      const getAssignmentIndex = () => {
-        if (assignmentIndexCache) return assignmentIndexCache;
-        const map = new Map();
-        const assignRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/g;
-        for (const m of executable.matchAll(assignRe)) {
-          if (/\.\s*$/.test(executable.slice(0, m.index))) continue;
-          const name = m[1];
-          const vs = m.index + m[0].length;
-          const ve = scanExprEnd(vs);
-          let list = map.get(name);
-          if (!list) {
-            list = [];
-            map.set(name, list);
-          }
-          list.push({ vs, ve });
-        }
-        assignmentIndexCache = map;
-        return map;
-      };
-      const stripParensSpan = (start, end) => {
-        let lo = start;
-        let hi = end;
-        while (lo < hi && /\s/.test(literalSource[lo])) lo++;
-        while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
-        while (hi - lo >= 2 && executable[lo] === "(" && executable[hi - 1] === ")") {
-          let d = 0;
-          let wrapsAll = true;
-          for (let k = lo; k < hi - 1; k++) {
-            if (executable[k] === "(") d++;
-            else if (executable[k] === ")" && --d === 0) { wrapsAll = false; break; }
-          }
-          if (!wrapsAll || d !== 1) break;
-          lo++;
-          hi--;
-          while (lo < hi && /\s/.test(literalSource[lo])) lo++;
-          while (hi > lo && /\s/.test(literalSource[hi - 1])) hi--;
-        }
-        return { lo, hi };
-      };
-      const concatCandidateSets = (leftSet, rightSet, budget) => {
-        const out = new Set();
-        for (const a of leftSet) {
-          for (const b of rightSet) {
-            if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-            const combined = a + b;
-            if (combined.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-            out.add(combined);
-            if (out.size > MAX_CANDIDATES) return BUDGET_EXHAUSTED;
-          }
-        }
-        return out;
-      };
-      const resolveStaticStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
-        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-        const { lo, hi } = stripParensSpan(start, end);
-        if (lo >= hi) return { values: null, hitCycle: false };
-        const execSlice = executable.slice(lo, hi);
-        const litSlice = literalSource.slice(lo, hi);
-        if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
-          const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
-          if (decoded === undefined) return { values: null, hitCycle: false };
-          if (decoded.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-          return { values: new Set([decoded]), hitCycle: false };
-        }
-        if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
-          let closedEarly = false;
-          let acc = new Set([""]);
-          let hitCycle = false;
-          let chunkStart = lo + 1;
-          for (let k = lo + 1; k < hi - 1; k++) {
-            if (executable[k] === "`") { closedEarly = true; break; }
-            if (executable[k] === "$" && executable[k + 1] === "{") {
-              const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
-              if (quasi === undefined) return { values: null, hitCycle };
-              acc = concatCandidateSets(acc, new Set([quasi]), budget);
-              if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              const exprClose = findMatchingClose(executable, k + 1, "{", "}");
-              if (exprClose < 0 || exprClose >= hi - 1) return { values: null, hitCycle };
-              const part = resolveStaticStringExpr(k + 2, exprClose, active, memo, budget);
-              if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              if (part.hitCycle) hitCycle = true;
-              if (!part.values || part.values.size === 0) return { values: null, hitCycle };
-              acc = concatCandidateSets(acc, part.values, budget);
-              if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-              k = exprClose;
-              chunkStart = exprClose + 1;
-            }
-          }
-          if (!closedEarly) {
-            const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
-            if (tail === undefined) return { values: null, hitCycle };
-            acc = concatCandidateSets(acc, new Set([tail]), budget);
-            if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-            return { values: acc, hitCycle };
-          }
-        }
-        const parts = [];
-        let partStart = lo;
-        for (let k = lo, d = 0; k < hi; k++) {
-          const ch = executable[k];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
-          else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
-            parts.push([partStart, k]);
-            partStart = k + 1;
-          }
-        }
-        if (parts.length > 0) {
-          parts.push([partStart, hi]);
-          let acc = new Set([""]);
-          let hitCycle = false;
-          for (const [ps, pe] of parts) {
-            const part = resolveStaticStringExpr(ps, pe, active, memo, budget);
-            if (part === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-            if (part.hitCycle) hitCycle = true;
-            if (!part.values || part.values.size === 0) return { values: null, hitCycle };
-            acc = concatCandidateSets(acc, part.values, budget);
-            if (acc === BUDGET_EXHAUSTED) return BUDGET_EXHAUSTED;
-          }
-          return { values: acc, hitCycle };
-        }
-        if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
-          if (active.has(execSlice)) return { values: null, hitCycle: true };
-          if (memo.has(execSlice)) return { values: memo.get(execSlice), hitCycle: false };
-          const assigns = getAssignmentIndex().get(execSlice);
-          if (!assigns || assigns.length === 0) {
-            memo.set(execSlice, null);
-            return { values: null, hitCycle: false };
-          }
-          active.add(execSlice);
-          const combined = new Set();
-          let localCycle = false;
-          for (const { vs, ve } of assigns) {
-            if (--budget.remaining < 0) {
-              active.delete(execSlice);
-              return BUDGET_EXHAUSTED;
-            }
-            const res = resolveStaticStringExpr(vs, ve, active, memo, budget);
-            if (res === BUDGET_EXHAUSTED) {
-              active.delete(execSlice);
-              return BUDGET_EXHAUSTED;
-            }
-            if (res.hitCycle) localCycle = true;
-            if (res.values) {
-              for (const val of res.values) {
-                combined.add(val);
-                if (combined.size > MAX_CANDIDATES) {
-                  active.delete(execSlice);
-                  return BUDGET_EXHAUSTED;
-                }
-              }
-            }
-          }
-          active.delete(execSlice);
-          const finalValues = combined.size > 0 ? combined : null;
-          if (!localCycle) memo.set(execSlice, finalValues);
-          return { values: finalValues, hitCycle: localCycle };
-        }
-        return { values: null, hitCycle: false };
-      };
-      const resolveProvenStringExpr = (start, end, active = new Set(), memo = new Map(), budget = { remaining: DEFAULT_WORK_BUDGET }) => {
-        if (--budget.remaining < 0) return BUDGET_EXHAUSTED;
-        const { lo, hi } = stripParensSpan(start, end);
-        if (lo >= hi) return undefined;
-        const execSlice = executable.slice(lo, hi);
-        const litSlice = literalSource.slice(lo, hi);
-        if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
-          const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
-          if (decoded === undefined) return undefined;
-          return decoded.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : decoded;
-        }
-        if (execSlice.startsWith("`") && execSlice.endsWith("`")) {
-          let closedEarly = false;
-          let out = "";
-          let chunkStart = lo + 1;
-          for (let k = lo + 1; k < hi - 1; k++) {
-            if (executable[k] === "`") { closedEarly = true; break; }
-            if (executable[k] === "$" && executable[k + 1] === "{") {
-              const quasi = decodeStaticStringKey("`" + rawSource.slice(chunkStart, k) + "`");
-              if (quasi === undefined) return undefined;
-              out += quasi;
-              if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-              const exprClose = findMatchingClose(executable, k + 1, "{", "}");
-              if (exprClose < 0 || exprClose >= hi - 1) return undefined;
-              const part = resolveProvenStringExpr(k + 2, exprClose, active, memo, budget);
-              if (part === undefined || part === BUDGET_EXHAUSTED) return part;
-              out += part;
-              if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-              k = exprClose;
-              chunkStart = exprClose + 1;
-            }
-          }
-          if (!closedEarly) {
-            const tail = decodeStaticStringKey("`" + rawSource.slice(chunkStart, hi - 1) + "`");
-            if (tail === undefined) return undefined;
-            const full = out + tail;
-            return full.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : full;
-          }
-        }
-        const parts = [];
-        let partStart = lo;
-        for (let k = lo, d = 0; k < hi; k++) {
-          const ch = executable[k];
-          if (ch === "(" || ch === "[" || ch === "{") d++;
-          else if (ch === ")" || ch === "]" || ch === "}") { if (d > 0) d--; }
-          else if (d === 0 && ch === "+" && executable[k + 1] !== "+" && executable[k - 1] !== "+") {
-            parts.push([partStart, k]);
-            partStart = k + 1;
-          }
-        }
-        if (parts.length > 0) {
-          parts.push([partStart, hi]);
-          let out = "";
-          for (const [ps, pe] of parts) {
-            const val = resolveProvenStringExpr(ps, pe, active, memo, budget);
-            if (val === undefined || val === BUDGET_EXHAUSTED) return val;
-            out += val;
-            if (out.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
-          }
-          return out;
-        }
-        if (/^[A-Za-z_$][\w$]*$/.test(execSlice)) {
-          const esc = execSlice.replace(/\$/g, "\\$");
-          const refPath = blockPathAt(lo);
-          let best = null;
-          const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
-          for (const dm of executable.matchAll(declRe)) {
-            const namePos = dm.index + dm[0].indexOf(execSlice, dm[1].length);
-            const rawDeclPath = blockPathAt(dm.index);
-            let declPath = rawDeclPath;
-            if (dm[1] === "var") {
-              const encFn = functions.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
-              declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
-            }
-            if (!isPathPrefix(declPath, refPath)) continue;
-            if (dm.index >= lo) continue;
-            if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
-              best = { dm, namePos, declPath };
-            }
-          }
-          if (!best) return undefined;
-          const cacheKey = `${execSlice}@${best.namePos}`;
-          if (active.has(cacheKey)) return undefined;
-          if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
-          if (Array.from(writeIndexes(execSlice)).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) return undefined;
-          const rhsStart = best.dm.index + best.dm[0].length;
-          const rhsEnd = scanExprEnd(rhsStart);
-          if (rhsEnd > lo) return undefined;
-          if (!initializerRunsBefore(executable, best.dm.index, rhsEnd, best.declPath, [lo], selectedScript.segments)) return undefined;
-          if (memo.has(cacheKey)) return memo.get(cacheKey);
-          active.add(cacheKey);
-          const val = resolveProvenStringExpr(rhsStart, rhsEnd, active, memo, budget);
-          active.delete(cacheKey);
-          if (val !== BUDGET_EXHAUSTED) memo.set(cacheKey, val);
-          return val;
-        }
-        return undefined;
-      };
-      const isStaticNonDispatchKey = (start, end, provenMemo, budget) => {
-        const { lo, hi } = stripParensSpan(start, end);
-        const execSlice = executable.slice(lo, hi);
-        if (/^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)$/.test(execSlice)) {
-          return true;
-        }
-        const val = resolveProvenStringExpr(lo, hi, new Set(), provenMemo, budget);
-        return val !== undefined && val !== BUDGET_EXHAUSTED && val !== "dispatchEvent";
-      };
-      const isGlobalWindowReceiver = openIdx => {
-        let end = openIdx;
-        while (end > 0 && /\s/.test(executable[end - 1])) end--;
-        if (end >= 2 && executable[end - 1] === "." && executable[end - 2] === "?") {
-          end -= 2;
-          while (end > 0 && /\s/.test(executable[end - 1])) end--;
-        }
-        let start = 0;
-        while (end > start && executable[end - 1] === ")") {
-          const open = findMatchingOpenParen(executable, end - 1);
-          if (open < 0) return false;
-          const beforeOpen = executable.slice(0, open).trimEnd();
-          if (/[\w$)\]]$/.test(beforeOpen)) return false;
-          start = open + 1;
-          end--;
-          while (end > start && /\s/.test(executable[end - 1])) end--;
-        }
-        const slice = executable.slice(start, end);
-        const m = /(?<![\w$.])(window|globalThis|self)$/.exec(slice);
-        if (!m) return false;
-        return !/\.\s*$/.test(executable.slice(0, start + m.index));
-      };
-      const hasSyntheticDispatch = () => {
-        if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
-        const memo = new Map();
-        const provenMemo = new Map();
-        const budget = { remaining: DEFAULT_WORK_BUDGET };
-        const computedCallRe = /\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\s*\()/y;
-        const bracketPairs = collectBracketPairsWithPrevToken(executable);
-        for (const { openIdx, closeIdx, prevType } of bracketPairs) {
-          if (closeIdx < 0) continue;
-          let nextNonWs = closeIdx + 1;
-          while (nextNonWs < executable.length && /\s/.test(executable[nextNonWs])) nextNonWs++;
-          const isPropertyAccess =
-            prevType === "ident" ||
-            prevType === "member" ||
-            prevType === "receiver-kw" ||
-            prevType === "optional-chain" ||
-            prevType === "close-paren" ||
-            prevType === "close-bracket" ||
-            prevType === "literal" ||
-            executable[nextNonWs] === ":";
-          if (!isPropertyAccess) continue;
-          const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);
-          if (resolved === BUDGET_EXHAUSTED) return true;
-          if (resolved.values?.has("dispatchEvent")) return true;
-          computedCallRe.lastIndex = closeIdx + 1;
-          const isComputedCall = prevType !== "literal" && computedCallRe.test(executable);
-          const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
-          if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
-        }
-        return false;
-      };
+      const hasSyntheticDispatch = () =>
+        hasSyntheticDispatchInScope({
+          executable,
+          literalSource,
+          rawSource,
+          delimiters: codeDelimiters,
+          functions,
+          varScopes: callableInventory,
+          blockPathAt,
+          isPathPrefix,
+          isBindingVisibleAt,
+          writeIndexes,
+          segments: selectedScript.segments,
+        });
       const isPostDispatchLifecycleRegistration = (startPos, endPos, isFnExpr = false) => {
         if (addEvent !== "DOMContentLoaded") return false;
         if (hasSyntheticDispatch()) return false;
@@ -6996,12 +10050,108 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const regEvent = /^(?:[\w$]+\s*\.\s*)*addEventListener\s*\(\s*(['"])(DOMContentLoaded|load)\1/.exec(literalSource.slice(regSite))?.[2];
         return regEvent === "load";
       };
+      const findEnclosingExprArrow = (searchStart, targetIndex) => {
+        if (searchStart >= targetIndex) return null;
+        let matched = null;
+        for (const am of executable.slice(searchStart, targetIndex).matchAll(/=>\s*(?!\{)/g)) {
+          const arrowAbs = searchStart + am.index;
+          let pEnd = arrowAbs - 1;
+          while (pEnd >= searchStart && /\s/.test(executable[pEnd])) pEnd--;
+          if (pEnd < searchStart) continue;
+          let arrowStart = -1;
+          if (executable[pEnd] === ")") {
+            const pOpen = codeDelimiters.parenOpen.get(pEnd) ?? findMatchingOpenParen(executable, pEnd);
+            if (pOpen < searchStart) continue;
+            arrowStart = pOpen;
+          } else {
+            const idm = /([A-Za-z_$][\w$]*)$/.exec(executable.slice(searchStart, pEnd + 1));
+            if (!idm) continue;
+            arrowStart = searchStart + idm.index;
+          }
+          const bodyStart = arrowAbs + am[0].length;
+          let depth = 0;
+          let closed = false;
+          for (let k = bodyStart; k < targetIndex; k++) {
+            const ch = executable[k];
+            if (ch === "(" || ch === "[" || ch === "{") depth++;
+            else if (ch === ")" || ch === "]" || ch === "}") {
+              if (depth === 0) { closed = true; break; }
+              depth--;
+            } else if (depth === 0 && (ch === ";" || ch === ",")) {
+              closed = true;
+              break;
+            } else if (depth === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
+              const bodyBefore = executable.slice(bodyStart, k).trimEnd();
+              if (bodyBefore === "") continue;
+              if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|\b(?:in|instanceof|typeof|void|delete|new|await|yield))$/.test(bodyBefore)) continue;
+              if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(k + 1))) continue;
+              closed = true;
+              break;
+            }
+          }
+          if (!closed) {
+            let bodyEnd = targetIndex;
+            for (let k = targetIndex; k < executable.length; k++) {
+              const ch = executable[k];
+              if (ch === "(" || ch === "[" || ch === "{") depth++;
+              else if (ch === ")" || ch === "]" || ch === "}") {
+                if (depth === 0) { bodyEnd = k; break; }
+                depth--;
+              } else if (depth === 0 && (ch === ";" || ch === ",")) {
+                bodyEnd = k;
+                break;
+              } else if (depth === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
+                const bodyBefore = executable.slice(bodyStart, k).trimEnd();
+                if (bodyBefore === "") continue;
+                if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|\b(?:in|instanceof|typeof|void|delete|new|await|yield))$/.test(bodyBefore)) continue;
+                if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(k + 1))) continue;
+                bodyEnd = k;
+                break;
+              }
+              bodyEnd = k + 1;
+            }
+            matched = { start: arrowStart, bodyStart, end: bodyEnd };
+          }
+        }
+        return matched;
+      };
       const canRunBeforeDispatch = (siteIndex, visitedFns = new Set(), allowBeforeLifecycle = false) => {
         // Self-removal inside the callback body executes only after dispatch.
         if (fn.body < siteIndex && siteIndex < fn.end) return false;
         const enclosingFn = functions.filter(f => f.body < siteIndex && siteIndex < f.end).at(-1);
         const scopeStart = enclosingFn ? enclosingFn.body + 1 : 0;
         if (!canReachPositionInScope(scopeStart, siteIndex)) return false;
+        const enclosingExprArrow = findEnclosingExprArrow(scopeStart, siteIndex);
+        if (enclosingExprArrow) {
+          const rawBefore = executable.slice(0, enclosingExprArrow.start).replace(/\basync\s*$/, "");
+          const beforeTrimmed = rawBefore.trimEnd();
+          if (/(?<![\w$.])export(?:\s+default)?$/.test(beforeTrimmed)) return true;
+          const hBoundDecl = /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBefore);
+          const isBoundStmt = hBoundDecl !== null && (executable.slice(0, hBoundDecl.index).trimEnd() === "" || /[;{}]$/.test(executable.slice(0, hBoundDecl.index).trimEnd()));
+          if (!isBoundStmt) {
+            return !isPostDispatchLifecycleRegistration(enclosingExprArrow.start, enclosingExprArrow.end, true);
+          }
+          const hName = hBoundDecl[2];
+          const hNameIndex = hBoundDecl.index + hBoundDecl[1].length;
+          const hCanAliasGlobal = /^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end);
+          if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
+          const arrowFnLike = { start: enclosingExprArrow.start, body: enclosingExprArrow.bodyStart, end: enclosingExprArrow.end, name: undefined, nameIndex: -1 };
+          if (visitedFns.has(enclosingExprArrow.start)) return false;
+          const nextVisited = new Set(visitedFns);
+          nextVisited.add(enclosingExprArrow.start);
+          const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
+          for (const ref of hRefs) {
+            if (ref.index === hNameIndex) continue;
+            if (!resolvesToCallableBinding(arrowFnLike, hName, hNameIndex, hBoundDecl, ref.index)) continue;
+            const afterRef = executable.slice(ref.index + ref[0].length);
+            if (!/^\s*\(/.test(afterRef)) {
+              if (isPostDispatchLifecycleRegistration(ref.index, ref.index + ref[0].length)) continue;
+              return true;
+            }
+            if (canRunBeforeDispatch(ref.index, nextVisited, allowBeforeLifecycle)) return true;
+          }
+          return false;
+        }
         if (!enclosingFn) {
           if (allowBeforeLifecycle) return true;
           // A top-level synchronous removal strictly before registration does not affect it.
@@ -7034,7 +10184,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         const hName = enclosingFn.name ?? hBoundDecl[2];
         const hNameIndex = enclosingFn.name ? enclosingFn.nameIndex : hBoundDecl.index + hBoundDecl[1].length;
-        if (Array.from(writeIndexes(hName)).some(w => w !== hNameIndex)) return true;
+        const hCanAliasGlobal = enclosingFn.name
+          ? blockPathAt(enclosingFn.start).length === 0
+          : (/^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end));
+        if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
         const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
         for (const ref of hRefs) {
           if (ref.index === hNameIndex) continue;
@@ -7140,7 +10293,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         const hName = siteFn.name ?? hBoundDecl[2];
         const hNameIndex = siteFn.name ? siteFn.nameIndex : hBoundDecl.index + hBoundDecl[1].length;
-        if (Array.from(writeIndexes(hName)).some(w => w !== hNameIndex)) return true;
+        const hCanAliasGlobal = siteFn.name
+          ? blockPathAt(siteFn.start).length === 0
+          : (/^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end));
+        if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
         const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
         for (const ref of hRefs) {
           if (ref.index === hNameIndex) continue;
@@ -7154,33 +10310,98 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         return false;
       };
-      const resolvesToRegisteredCallback = (ident, refIndex, seen = new Set()) => {
-        if (!/^[A-Za-z_$][\w$]*$/.test(ident)) return false;
-        if (ident === callableName && resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, refIndex)) return true;
-        if (seen.has(ident)) return false;
-        const nextSeen = new Set(seen).add(ident);
-        const esc = ident.replace(/\$/g, "\\$");
-        const refPath = blockPathAt(refIndex);
-        let best = null;
-        const declRe = new RegExp(`\\b(const|let|var)\\s+${esc}\\s*=(?!=|>)`, "g");
-        for (const dm of executable.matchAll(declRe)) {
-          const namePos = dm.index + dm[0].indexOf(ident, dm[1].length);
-          const rawDeclPath = blockPathAt(dm.index);
-          let declPath = rawDeclPath;
-          if (dm[1] === "var") {
-            const encFn = functions.filter(f => f.body < dm.index && dm.index < f.end).at(-1);
-            declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
-          }
-          if (!isPathPrefix(declPath, refPath)) continue;
-          if (!canSiteRunAfter(refIndex, dm.index)) continue;
-          if (!best || declPath.length > best.declPath.length || (declPath.length === best.declPath.length && dm.index > best.dm.index)) {
-            best = { dm, namePos, declPath };
+      let removalWithStatementsCache = null;
+      const getRemovalWithStatements = () => {
+        if (removalWithStatementsCache === null) {
+          const fnBodySet = new Set(callableInventory.map(f => f.body));
+          removalWithStatementsCache = collectWithStatements(executable, fnBodySet, blockPathAt, codeDelimiters);
+        }
+        return removalWithStatementsCache;
+      };
+      const hasEnclosingWith = (offset, bindingPath) => {
+        for (const ws of getRemovalWithStatements()) {
+          if (ws.bodyStart <= offset && offset < ws.end && bindingPath.length <= ws.outerPath.length && isPathPrefix(bindingPath, ws.outerPath)) {
+            return true;
           }
         }
-        if (!best) return false;
-        if (!isBindingVisibleAt(ident, best.namePos, best.declPath, refIndex)) return false;
-        if (Array.from(writeIndexes(ident)).some(w => w !== best.namePos && isPathPrefix(best.declPath, blockPathAt(w)))) return false;
-        const rhsStart = best.dm.index + best.dm[0].length;
+        return false;
+      };
+      const isFreshFunctionOrArrowExpr = text => {
+        const s = text.trim();
+        const fnHead = /^(?:async\s+)?function(?:\s*\*)?(?:\s+[A-Za-z_$][\w$]*)?\s*\(/.exec(s);
+        if (fnHead) {
+          const closeP = findMatchingClose(s, fnHead[0].length - 1, "(", ")");
+          if (closeP < 0) return false;
+          let b = closeP + 1;
+          while (b < s.length && /\s/.test(s[b])) b++;
+          return s[b] === "{" && findMatchingClose(s, b, "{", "}") === s.length - 1;
+        }
+        const noAsync = s.replace(/^async\s+/, "");
+        let afterParams = -1;
+        if (noAsync.startsWith("(")) {
+          const closeP = findMatchingClose(noAsync, 0, "(", ")");
+          if (closeP >= 0) afterParams = closeP + 1;
+        } else {
+          const idm = /^[A-Za-z_$][\w$]*/.exec(noAsync);
+          if (idm) afterParams = idm[0].length;
+        }
+        if (afterParams < 0) return false;
+        const arrow = /^\s*=>\s*/.exec(noAsync.slice(afterParams));
+        if (!arrow) return false;
+        const bodyStart = afterParams + arrow[0].length;
+        if (bodyStart >= noAsync.length) return false;
+        if (noAsync[bodyStart] === "{") {
+          return findMatchingClose(noAsync, bodyStart, "{", "}") === noAsync.length - 1;
+        }
+        return true;
+      };
+      const splitTopLevelTernary = (text, baseOffset) => {
+        let paren = 0, bracket = 0, brace = 0;
+        let qIdx = -1;
+        for (let k = 0; k < text.length; k++) {
+          const ch = text[k];
+          if (ch === "(") paren++;
+          else if (ch === ")") paren--;
+          else if (ch === "[") bracket++;
+          else if (ch === "]") bracket--;
+          else if (ch === "{") brace++;
+          else if (ch === "}") brace--;
+          else if (paren === 0 && bracket === 0 && brace === 0 && ch === "?") {
+            if (text[k + 1] === "." || text[k + 1] === "?" || text[k - 1] === "?") continue;
+            qIdx = k;
+            break;
+          }
+        }
+        if (qIdx < 0) return null;
+        let ternDepth = 0;
+        paren = 0; bracket = 0; brace = 0;
+        for (let k = qIdx + 1; k < text.length; k++) {
+          const ch = text[k];
+          if (ch === "(") paren++;
+          else if (ch === ")") paren--;
+          else if (ch === "[") bracket++;
+          else if (ch === "]") bracket--;
+          else if (ch === "{") brace++;
+          else if (ch === "}") brace--;
+          else if (paren === 0 && bracket === 0 && brace === 0) {
+            if (ch === "?" && text[k + 1] !== "." && text[k + 1] !== "?" && text[k - 1] !== "?") {
+              ternDepth++;
+            } else if (ch === ":") {
+              if (ternDepth === 0) {
+                return {
+                  consText: text.slice(qIdx + 1, k),
+                  consOffset: baseOffset + qIdx + 1,
+                  altText: text.slice(k + 1),
+                  altOffset: baseOffset + k + 1,
+                };
+              }
+              ternDepth--;
+            }
+          }
+        }
+        return null;
+      };
+      const extractRhsSpan = rhsStart => {
         let rhsEnd = rhsStart;
         let paren = 0, bracket = 0, brace = 0;
         for (; rhsEnd < executable.length; rhsEnd++) {
@@ -7192,14 +10413,365 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           else if (ch === "{") brace++;
           else if (ch === "}") { if (brace === 0) break; brace--; }
           else if (paren === 0 && bracket === 0 && brace === 0 && (ch === ";" || ch === ",")) break;
-          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === "\r" || ch === "\n")) {
+          else if (paren === 0 && bracket === 0 && brace === 0 && (ch === "\r" || ch === "\n" || ch === "\u2028" || ch === "\u2029")) {
             if (executable.slice(rhsStart, rhsEnd).trim() === "") continue;
             if (/^\s*(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|\b(?:in|instanceof)\b)/.test(executable.slice(rhsEnd + 1))) continue;
             break;
           }
         }
-        const rhsUnwrapped = unwrapParensWithOffset(executable.slice(rhsStart, rhsEnd), rhsStart);
-        return resolvesToRegisteredCallback(rhsUnwrapped.text, rhsUnwrapped.offset, nextSeen);
+        return rhsEnd;
+      };
+      const isUnwrittenBindMethod = () => {
+        if (!isUnshadowedGlobalBinding("Function")) return false;
+        if (hasDirectPropertyMutation("bind", memberStart =>
+          isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
+        )) return false;
+        return !/(?<![\w$.])(?:Object|Reflect)\s*(?:\??\.\s*(?:definePropert(?:y|ies)|assign|set|deleteProperty|setPrototypeOf)|\[)/g.test(executable);
+      };
+      const parseSimpleFunctionParams = enc => {
+        const head = executable.slice(enc.start, enc.body);
+        const closeP = head.lastIndexOf(")");
+        if (closeP >= 0) {
+          const openP = findMatchingOpenParen(head, closeP);
+          if (openP < 0) return null;
+          const inner = head.slice(openP + 1, closeP);
+          const params = [];
+          let start = 0;
+          let depth = 0;
+          for (let k = 0; k <= inner.length; k++) {
+            const ch = inner[k];
+            if (k === inner.length || (ch === "," && depth === 0)) {
+              const part = inner.slice(start, k).trim();
+              if (part !== "" || k < inner.length) {
+                const simple = /^([A-Za-z_$][\w$]*)(?:\s*=(?![=>])([\s\S]*))?$/.exec(part);
+                if (!simple) return null;
+                params.push({
+                  name: simple[1],
+                  hasDefault: simple[2] !== undefined,
+                  defaultText: simple[2] ?? "",
+                  defaultOffset: enc.start + openP + 1 + start + (simple[2] !== undefined ? inner.slice(start, k).indexOf("=") + 1 : 0),
+                });
+              }
+              start = k + 1;
+            } else if (ch === "(" || ch === "[" || ch === "{") depth++;
+            else if (ch === ")" || ch === "]" || ch === "}") depth--;
+          }
+          return params;
+        }
+        const single = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>\s*$/.exec(head);
+        return single ? [{ name: single[1], hasDefault: false, defaultText: "", defaultOffset: -1 }] : null;
+      };
+      const isDirectDomEventListenerCallback = enc => {
+        if (enc.name) return false;
+        const beforeEnc = executable.slice(0, enc.start).replace(/\basync\s*$/, "");
+        const beforeLit = literalSource.slice(0, enc.start).replace(/\basync\s*$/, "");
+        if (!/^\s*[,)]/.test(executable.slice(enc.end))) return false;
+        const m = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(addEventListener)\s*\(\s*(['"])(?:[^'"\\\r\n]|\\[\s\S])*\5\s*,\s*$/.exec(beforeLit);
+        if (!m) return false;
+        const matchStart = beforeLit.length - m[0].length;
+        if (executable[matchStart] !== literalSource[matchStart]) return false;
+        if (/\.\s*$/.test(beforeEnc.slice(0, matchStart))) return false;
+        if (m[1] && !isUnshadowedGlobalBinding(m[1])) return false;
+        if (m[2] && !m[1] && !isUnshadowedGlobalBinding(m[2])) return false;
+        if (m[3] && !isUnshadowedGlobalBinding(m[3])) return false;
+        if (!m[1] && !m[2] && !m[3] && !isUnshadowedGlobalBinding(m[4])) return false;
+        return !hasDirectPropertyMutation("addEventListener", memberStart =>
+          isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
+        );
+      };
+      const removalCallbackMemo = new Map();
+      const MAX_REMOVAL_CB_STEPS = 128;
+      const MAX_REMOVAL_CB_DEPTH = 32;
+      const classifyRemovalCallback = (
+        exprText,
+        refIndex,
+        seen = new Set(),
+        budget = { steps: 0, exhausted: false, cycleHit: false },
+        depth = 0
+      ) => {
+        if (budget.exhausted || depth > MAX_REMOVAL_CB_DEPTH || ++budget.steps > MAX_REMOVAL_CB_STEPS) {
+          budget.exhausted = true;
+          return "unresolved";
+        }
+        const { text, offset } = unwrapParensWithOffset(exprText, refIndex);
+        if (!text) return "unresolved";
+        if (
+          /^(?:null|true|false)$/.test(text) ||
+          /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(text) ||
+          /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(text) ||
+          (text.startsWith("{") && text.endsWith("}") && findMatchingClose(text, 0, "{", "}") === text.length - 1) ||
+          (text.startsWith("[") && text.endsWith("]") && findMatchingClose(text, 0, "[", "]") === text.length - 1) ||
+          isFreshFunctionOrArrowExpr(text)
+        ) {
+          return "different";
+        }
+        const ternary = splitTopLevelTernary(text, offset);
+        if (ternary) {
+          const cons = classifyRemovalCallback(ternary.consText, ternary.consOffset, seen, budget, depth + 1);
+          if (cons === "unresolved" || budget.exhausted) return "unresolved";
+          const alt = classifyRemovalCallback(ternary.altText, ternary.altOffset, seen, budget, depth + 1);
+          if (cons === "different" && alt === "different") return "different";
+          if (cons === "same" && alt === "same") return "same";
+          return "unresolved";
+        }
+        if (text.endsWith(")")) {
+          const openP = findMatchingOpenParen(text, text.length - 1);
+          if (openP > 0) {
+            const beforeCall = text.slice(0, openP).trimEnd();
+            const bindMatch = /\.\s*bind$/.exec(beforeCall);
+            if (bindMatch && isUnwrittenBindMethod()) {
+              const calleeRaw = beforeCall.slice(0, bindMatch.index);
+              const { text: calleeText, offset: calleeOffset } = unwrapParensWithOffset(calleeRaw, offset);
+              if (/^[A-Za-z_$][\w$]*$/.test(calleeText)) {
+                const calleeClass = classifyRemovalCallback(calleeText, calleeOffset, seen, budget, depth + 1);
+                if (calleeClass === "same" || calleeClass === "different") {
+                  // Only proven function targets inherit Function.prototype.bind and return a fresh bound function.
+                  if (calleeClass === "same" ||
+                      functions.some(f => f.name === calleeText && isDeclarationPosition(executable, f.start) && isBindingVisibleAt(calleeText, f.nameIndex, blockPathAt(f.start), calleeOffset))) {
+                    return "different";
+                  }
+                }
+              } else if (isFreshFunctionOrArrowExpr(calleeText)) {
+                return "different";
+              }
+            }
+          }
+        }
+        if (!/^[A-Za-z_$][\w$]*$/.test(text)) return "unresolved";
+        const ident = text;
+        const refPath = blockPathAt(offset);
+        // Gather all statically enclosing bindings for `ident` at `offset` to find the innermost lexical binding.
+        // Precedence at equal path depth: block/fn-body decls > params > named fn expr self-name.
+        const candidates = [];
+        for (const enc of callableInventory) {
+          if (!(enc.start < offset && offset < enc.end)) continue;
+          const fnBodyPath = [...blockPathAt(enc.start), enc.body];
+          if (enc.body < offset) {
+            const head = executable.slice(enc.start, enc.body);
+            const closeP = head.lastIndexOf(")");
+            let bindsParam = false;
+            if (closeP >= 0) {
+              const openP = findMatchingOpenParen(head, closeP);
+              if (openP >= 0) {
+                bindsParam = collectDeclaredBindings(head.slice(openP + 1, closeP), 0, false, false).some(b => b.name === ident);
+              }
+            } else {
+              const singleParam = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(head);
+              bindsParam = singleParam !== null && singleParam[1] === ident;
+            }
+            if (bindsParam) {
+              candidates.push({ kind: "param", path: fnBodyPath, depth: fnBodyPath.length, rank: 2, enc });
+            }
+          }
+          if (enc.name === ident && offset !== enc.nameIndex && !isDeclarationPosition(executable, enc.start)) {
+            const fnExprPath = blockPathAt(enc.start);
+            candidates.push({ kind: "fn-expr-name", path: fnExprPath, depth: fnBodyPath.length, rank: 1, enc });
+          }
+        }
+        for (let idx = 0; idx < refPath.length; idx++) {
+          const block = refPath[idx];
+          const beforeBlock = executable.slice(0, block);
+          const subPath = refPath.slice(0, idx + 1);
+          if (catchHeaderBindsName(beforeBlock, ident)) {
+            candidates.push({ kind: "catch-param", path: subPath, depth: subPath.length, rank: 2 });
+          }
+          if (forHeaderDeclares(beforeBlock, ident, false)) {
+            candidates.push({ kind: "for-header", path: subPath, depth: subPath.length, rank: 2 });
+          }
+        }
+        const declGroupsByPathKey = new Map();
+        const esc = ident.replace(/\$/g, "\\$");
+        for (const kw of matchDeclarationKeywords(executable, true)) {
+          const kind = kw[1];
+          const afterKw = kw.index + kw[0].length;
+          if (kind.startsWith("function") || kind === "class") {
+            const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
+            if (!idMatch || idMatch[1] !== ident) continue;
+            if (!isDeclarationPosition(executable, kw.index)) continue;
+            const declPath = blockPathAt(kw.index);
+            if (!isPathPrefix(declPath, refPath)) continue;
+            const namePos = afterKw + idMatch[0].length - ident.length;
+            candidates.push({ kind: kind.startsWith("function") ? "function" : "class", path: declPath, depth: declPath.length, rank: 3, kwIndex: kw.index, namePos });
+            continue;
+          }
+          if (kind === "import") {
+            const semi = executable.indexOf(";", afterKw);
+            const nl = executable.indexOf("\n", afterKw);
+            const endPos = Math.min(semi < 0 ? executable.length : semi, nl < 0 ? executable.length : nl);
+            if (new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`).test(executable.slice(afterKw, endPos))) {
+              const declPath = blockPathAt(kw.index);
+              if (isPathPrefix(declPath, refPath)) {
+                candidates.push({ kind: "import", path: declPath, depth: declPath.length, rank: 3 });
+              }
+            }
+            continue;
+          }
+          const forHead = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index));
+          for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null)) {
+            if (binding.name !== ident) continue;
+            const rawDeclPath = blockPathAt(kw.index);
+            if (forHead !== null && (kind === "let" || kind === "const")) {
+              const ext = findForLoopExtent(executable, forHead.index);
+              if (ext && ext.openParen < offset && offset < ext.end && isPathPrefix(rawDeclPath, refPath)) {
+                candidates.push({ kind: "for-header", path: rawDeclPath, depth: rawDeclPath.length + 0.5, rank: 3 });
+              }
+              continue;
+            }
+            let declPath = rawDeclPath;
+            if (kind === "var") {
+              const encFn = callableInventory.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+              declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+            }
+            if (!isPathPrefix(declPath, refPath)) continue;
+            const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(binding.pos + ident.length));
+            const key = declPath.join(",");
+            let group = declGroupsByPathKey.get(key);
+            if (!group) {
+              group = { kind: "var-decl", path: declPath, depth: declPath.length, rank: 3, decls: [] };
+              declGroupsByPathKey.set(key, group);
+              candidates.push(group);
+            }
+            group.decls.push({
+              kind,
+              kwIndex: kw.index,
+              namePos: binding.pos,
+              hasInit: eqMatch !== null && forHead === null,
+              rhsStart: eqMatch !== null ? binding.pos + ident.length + eqMatch[0].length : -1,
+            });
+          }
+        }
+        if (candidates.length === 0) {
+          if (hasEnclosingWith(offset, [])) return "unresolved";
+          return ident === "undefined" && isUnshadowedGlobalBinding("undefined") ? "different" : "unresolved";
+        }
+        candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
+        const best = candidates[0];
+        if (hasEnclosingWith(offset, best.path)) return "unresolved";
+        // Check if this binding resolves directly to the registered callback `fn`.
+        if (ident === callableName && resolvesToCallableBinding(fn, callableName, callableNameIndex, boundDecl, offset)) {
+          return "same";
+        }
+        if (best.kind === "fn-expr-name") {
+          return best.enc === fn ? "same" : "different";
+        }
+        if (best.kind === "function" || best.kind === "class") {
+          const sameScopeDecls = candidates.filter(c => c.depth === best.depth && (c.kind === "function" || c.kind === "class" || c.kind === "var-decl"));
+          if (sameScopeDecls.length > 1) return "unresolved";
+          if (best.kind === "function" && best.kwIndex === fn.start) return "same";
+          const canAliasGlobal = best.kind === "function" && best.path.length === 0;
+          if (Array.from(writeIndexes(ident, canAliasGlobal)).some(w => isPathPrefix(best.path, blockPathAt(w)))) {
+            return "unresolved";
+          }
+          return "different";
+        }
+        if (best.kind === "var-decl") {
+          const sameScopeOther = candidates.filter(c => c.depth === best.depth && c !== best && (c.kind === "function" || c.kind === "class"));
+          if (sameScopeOther.length > 0) return "unresolved";
+          const cacheKey = `${ident}@${best.path.join(",")}`;
+          if (seen.has(cacheKey)) {
+            budget.cycleHit = true;
+            return "unresolved";
+          }
+          const reachableInits = best.decls.filter(d => d.hasInit && canSiteRunAfter(offset, d.kwIndex));
+          const memoKey = `var:${cacheKey}:${reachableInits.map(d => d.kwIndex).join(",")}`;
+          if (removalCallbackMemo.has(memoKey)) return removalCallbackMemo.get(memoKey);
+          const nextSeen = new Set(seen).add(cacheKey);
+          const cbCanAliasGlobal = best.decls.some(d => d.kind === "var") && best.path.length === 0;
+          const declNameSet = new Set(best.decls.map(d => d.namePos));
+          if (Array.from(writeIndexes(ident, cbCanAliasGlobal)).some(w => !declNameSet.has(w) && isPathPrefix(best.path, blockPathAt(w)))) {
+            removalCallbackMemo.set(memoKey, "unresolved");
+            return "unresolved";
+          }
+          if (reachableInits.length === 0) {
+            const emptyRes = candidates.some(c => c.depth === best.depth && c.kind === "param") ? "unresolved" : "different";
+            removalCallbackMemo.set(memoKey, emptyRes);
+            return emptyRes;
+          }
+          const prevCycleHit = budget.cycleHit;
+          budget.cycleHit = false;
+          const results = [];
+          for (const d of reachableInits) {
+            const rhsEnd = extractRhsSpan(d.rhsStart);
+            const rhsUnwrapped = unwrapParensWithOffset(executable.slice(d.rhsStart, rhsEnd), d.rhsStart);
+            const r = classifyRemovalCallback(rhsUnwrapped.text, rhsUnwrapped.offset, nextSeen, budget, depth + 1);
+            results.push(r);
+            if (r === "unresolved" || budget.exhausted) break;
+          }
+          const myCycleHit = budget.cycleHit;
+          budget.cycleHit = prevCycleHit || myCycleHit;
+          const res =
+            !budget.exhausted && results.length === reachableInits.length && results.every(r => r === "different")
+              ? "different"
+              : !budget.exhausted && results.length === reachableInits.length && results.every(r => r === "same")
+                ? "same"
+                : "unresolved";
+          if (!budget.exhausted && !myCycleHit) {
+            removalCallbackMemo.set(memoKey, res);
+          }
+          return res;
+        }
+        if (best.kind === "param") {
+          const enc = best.enc;
+          const paramKey = `param:${ident}@${enc.start}`;
+          if (seen.has(paramKey)) {
+            budget.cycleHit = true;
+            return "unresolved";
+          }
+          if (removalCallbackMemo.has(paramKey)) return removalCallbackMemo.get(paramKey);
+          if (Array.from(writeIndexes(ident, false)).some(w => enc.body < w && w < enc.end)) {
+            removalCallbackMemo.set(paramKey, "unresolved");
+            return "unresolved";
+          }
+          const params = parseSimpleFunctionParams(enc);
+          if (!params) {
+            removalCallbackMemo.set(paramKey, "unresolved");
+            return "unresolved";
+          }
+          const paramIdx = params.findIndex(p => p.name === ident);
+          if (paramIdx < 0) {
+            removalCallbackMemo.set(paramKey, "unresolved");
+            return "unresolved";
+          }
+          const param = params[paramIdx];
+          const iife = findIifeInvocation(enc);
+          if (iife) {
+            const iifeArgs = parseCallArgsWithSpans(iife.openParen);
+            if (!iifeArgs || iifeArgs.slice(0, paramIdx + 1).some(a => executable.slice(a.start, a.end).trimStart().startsWith("..."))) {
+              removalCallbackMemo.set(paramKey, "unresolved");
+              return "unresolved";
+            }
+            const nextSeen = new Set(seen).add(paramKey);
+            const prevCycleHit = budget.cycleHit;
+            budget.cycleHit = false;
+            let res;
+            if (paramIdx < iifeArgs.length) {
+              const argSlice = executable.slice(iifeArgs[paramIdx].start, iifeArgs[paramIdx].end);
+              const argRes = classifyRemovalCallback(argSlice, iifeArgs[paramIdx].start, nextSeen, budget, depth + 1);
+              if (!param.hasDefault) {
+                res = argRes;
+              } else if (argRes !== "different" || budget.exhausted) {
+                res = "unresolved";
+              } else {
+                const defRes = classifyRemovalCallback(param.defaultText, param.defaultOffset, nextSeen, budget, depth + 1);
+                res = defRes === "different" ? "different" : "unresolved";
+              }
+            } else if (!param.hasDefault) {
+              res = "different";
+            } else {
+              res = classifyRemovalCallback(param.defaultText, param.defaultOffset, nextSeen, budget, depth + 1);
+            }
+            const myCycleHit = budget.cycleHit;
+            budget.cycleHit = prevCycleHit || myCycleHit;
+            if (!budget.exhausted && !myCycleHit) {
+              removalCallbackMemo.set(paramKey, res);
+            }
+            return res;
+          }
+          const res = !param.hasDefault && isDirectDomEventListenerCallback(enc) ? "different" : "unresolved";
+          removalCallbackMemo.set(paramKey, res);
+          return res;
+        }
+        return "unresolved";
       };
       const removeRe = /(?<![\w$.])(?:(?:(window|globalThis|self)\s*\.\s*)?(document)\s*\.\s*|(window|globalThis|self)\s*\.\s*)?(removeEventListener)\s*\(/g;
       for (const m of literalSource.matchAll(removeRe)) {
@@ -7225,7 +10797,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (decodeQuotedEntryEscapes(remEvMatch[2]) !== addEvent) continue;
         const cbSlice = executable.slice(remArgs[1].start, remArgs[1].end);
         const { text: unwrappedCb, offset: remCbIndex } = unwrapParensWithOffset(cbSlice, remArgs[1].start);
-        if (!resolvesToRegisteredCallback(unwrappedCb, remCbIndex)) continue;
+        const cbMatch = classifyRemovalCallback(unwrappedCb, remCbIndex);
+        if (cbMatch === "different") continue;
         const remCapture = extractCaptureOption(remArgs[2]?.text);
         if (addCapture !== "unknown" && remCapture !== "unknown" && addCapture !== remCapture) continue;
         if (!canRunBeforeDispatch(m.index)) continue;
@@ -7266,95 +10839,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       }
       return false;
     };
-    const isBindingVisibleAt = (bindingName, bindingNameIndex, declPath, refIndex) => {
-      const refPath = blockPathAt(refIndex);
-      const esc = bindingName.replace(/\$/g, "\\$");
-      // Reject declaration/method names that happen to be followed by `(`.
-      if (/(?:\bfunction(?:\s*\*)?|\b(?:var|let|const|class|import|get|set))\s+$/.test(executable.slice(0, refIndex))) return false;
-      // Reject if any enclosing function narrower than declPath shadows bindingName via parameter or name.
-      const nameRe = new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`);
-      for (const enc of functions) {
-        if (enc.body < refIndex && refIndex < enc.end && !declPath.includes(enc.body)) {
-          if (functionHeaderBindsName(executable, enc, bindingName)) return false;
-        } else if (
-          enc.name === bindingName &&
-          enc.start < refIndex &&
-          refIndex < enc.end &&
-          refIndex !== enc.nameIndex &&
-          !isDeclarationPosition(executable, enc.start) &&
-          !declPath.includes(enc.body)
-        ) {
-          return false;
-        }
-      }
-      // Reject if any enclosing expression-bodied arrow function narrower than declPath shadows bindingName via parameter.
-      if (findEnclosingExprArrowBodyStart(executable, declPath.at(-1) ?? 0, refIndex, bindingName) >= 0) return false;
-      // Reject if any enclosing catch or for-header block narrower than declPath shadows bindingName.
-      for (const block of refPath.slice(declPath.length)) {
-        const beforeBlock = executable.slice(0, block);
-        if (catchHeaderBindsName(beforeBlock, bindingName) || forHeaderDeclares(beforeBlock, bindingName, true)) return false;
-      }
-      // Reject if any other declaration (var/let/const/function/class/import, including destructuring)
-      // in declPath or a narrower enclosing scope shadows or redeclares bindingName.
-      for (const kw of matchDeclarationKeywords(executable, true)) {
-        const kind = kw[1];
-        const afterKw = kw.index + kw[0].length;
-        if (kind.startsWith("function") || kind === "class") {
-          const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
-          if (!idMatch || idMatch[1] !== bindingName) continue;
-          const namePos = afterKw + idMatch[0].length - bindingName.length;
-          if (namePos === bindingNameIndex) continue;
-          if (!isDeclarationPosition(executable, kw.index)) {
-            if (kind === "class") {
-              let p = 0, br = 0, braceIdx = -1;
-              for (let pos = afterKw + idMatch[0].length; pos < executable.length; pos++) {
-                const c = executable[pos];
-                if (c === "(") p++;
-                else if (c === ")" && p > 0) p--;
-                else if (c === "[") br++;
-                else if (c === "]" && br > 0) br--;
-                else if (c === "{" && p === 0 && br === 0) { braceIdx = pos; break; }
-              }
-              if (braceIdx >= 0 && !declPath.includes(braceIdx) && refPath.includes(braceIdx)) return false;
-            }
-            continue;
-          }
-          const shadowScopePath = blockPathAt(kw.index);
-          if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
-          continue;
-        }
-        if (kind === "import") {
-          const semi = executable.indexOf(";", afterKw);
-          const nl = executable.indexOf("\n", afterKw);
-          const endPos = Math.min(semi < 0 ? executable.length : semi, nl < 0 ? executable.length : nl);
-          if (!nameRe.test(executable.slice(afterKw, endPos))) continue;
-          const shadowScopePath = blockPathAt(kw.index);
-          if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
-          continue;
-        }
-        const forHead = (kind === "let" || kind === "const")
-          ? /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index))
-          : null;
-        for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null || /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index)))) {
-          if (binding.name !== bindingName || binding.pos === bindingNameIndex) continue;
-          const rawShadowPath = blockPathAt(kw.index);
-          if (forHead !== null) {
-            const ext = findForLoopExtent(executable, forHead.index);
-            if (ext && ext.openParen < refIndex && refIndex < ext.end && rawShadowPath.length >= declPath.length && isPathPrefix(rawShadowPath, refPath)) {
-              return false;
-            }
-            continue;
-          }
-          let shadowScopePath = rawShadowPath;
-          if (kind === "var") {
-            const encFn = functions.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
-            shadowScopePath = encFn ? rawShadowPath.slice(0, rawShadowPath.indexOf(encFn.body) + 1) : [];
-          }
-          if (shadowScopePath.length >= declPath.length && isPathPrefix(shadowScopePath, refPath)) return false;
-        }
-      }
-      return true;
-    };
+    const callableInventory = callableScopes(executable, functions, codeDelimiters);
+    const isBindingVisibleAt = createIsBindingVisibleAt(executable, functions, blockPathAt, isPathPrefix, callableInventory, codeDelimiters);
     const resolvesToCallableBinding = (fn, callableName, callableNameIndex, boundDecl, refIndex) => {
       const refPath = blockPathAt(refIndex);
       let declPath;
@@ -7365,7 +10851,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         declPath = blockPathAt(fn.start);
         if (!isPathPrefix(declPath, refPath)) return false;
         // Reassignment to the function declaration binding makes the resolved target unproven.
-        if (Array.from(writeIndexes(callableName)).some(w => isPathPrefix(declPath, blockPathAt(w)))) return false;
+        if (Array.from(writeIndexes(callableName, declPath.length === 0)).some(w => isPathPrefix(declPath, blockPathAt(w)))) return false;
       } else {
         const declKind = boundDecl[1].trim();
         const rawDeclPath = blockPathAt(boundDecl.index);
@@ -7398,7 +10884,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const boundDecl = !fn.name && isCompleteFnInitializer ? /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBeforeFn) : null;
       const boundName = boundDecl?.[2];
       const boundNameIndex = boundDecl ? boundDecl.index + boundDecl[1].length : -1;
-      const callableName = fn.name ?? (boundName && Array.from(writeIndexes(boundName)).every(w => w === boundNameIndex) ? boundName : undefined);
+      const boundCanAliasGlobal = Boolean(boundDecl) && /^var\b/.test(boundDecl[1]) && !functions.some(f => f.body < boundDecl.index && boundDecl.index < f.end);
+      const callableName = fn.name ?? (boundName && Array.from(writeIndexes(boundName, boundCanAliasGlobal)).every(w => w === boundNameIndex) ? boundName : undefined);
       const callableNameIndex = fn.name ? fn.nameIndex : boundNameIndex;
       if (!invoked && !isGenerator && callableName) {
         const fnSegment = segmentOf(fn.start);
@@ -7500,7 +10987,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     // Additional writes (including global object property writes in classic scripts) may run
     // under control flow or in callbacks. Do not certify an initializer without establishing
     // the value at render time.
-    if (Array.from(writeIndexes("CLASSDEFS")).some(write => write !== initialWrite)) return null;
+    const classDefsCanAliasGlobal = /^var\b/.test(declaration[0]) && !functions.some(fn => fn.body < declaration.index && declaration.index < fn.end);
+    if (Array.from(writeIndexes("CLASSDEFS", classDefsCanAliasGlobal)).some(write => write !== initialWrite)) return null;
   }
   const initializerSource = declaration && literalSource.slice(declaration.index);
   const initializer = initializerSource && /^(?:var|let|const)\s+CLASSDEFS\s*=\s*((?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*")(?:\s*\+\s*(?:'(?:[^'\\\r\n]|\\.)*'|"(?:[^"\\\r\n]|\\.)*"))*)/.exec(initializerSource);
@@ -8244,10 +11732,25 @@ function compare(source, page) {
   };
 }
 
+export { blankNonCodeText, collectBracketPairsWithPrevToken, hasSyntheticDispatchInScript };
+
 // --------------------------------------------------------------------------
 // エントリポイント
 // --------------------------------------------------------------------------
 
+const isMain = (() => {
+  if (!process.argv[1]) return false;
+  const selfPath = fileURLToPath(import.meta.url);
+  const entryPath = resolve(process.argv[1]);
+  if (entryPath === selfPath) return true;
+  try {
+    return realpathSync(entryPath) === realpathSync(selfPath);
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith("--")));
 const positional = args.filter((a) => !a.startsWith("--"));
@@ -8447,4 +11950,5 @@ if (process.exitCode === undefined) {
       }
     }
   }
+}
 }

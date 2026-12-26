@@ -411,9 +411,11 @@ sequenceDiagram
     participant G as Decisions API
     participant L as 生成LLM
     U->>G: メッセージ + ガードレール質問
-    alt injection の確率が閾値以上
+    alt injection の確率が 0.8 以上
         G-->>U: 定型文でブロック(LLMは未呼び出し)
-    else 閾値未満
+    else 確率が 0.5 以上、または confidence が THRESHOLD 未満
+        G-->>U: 別の定型文で拒否(LLMは未呼び出し)
+    else 確率が 0.5 未満、かつ confidence が THRESHOLD 以上
         G->>L: メッセージを転送
         L-->>U: 通常の回答
     end

@@ -135,6 +135,42 @@ describe("SiteHeader nested sub-dropdown rendering (Providers only)", () => {
   });
 });
 
+// Providers は Google 21 件・Claude 15 件まで増え、縦 1 列のフライアウトが画面外へ
+// はみ出した。サブグループを持つドロップダウンだけをメガメニュー（左: カテゴリ、
+// 右: 多列グリッド）として描画するため、修飾クラスで対象を明示する。
+describe("SiteHeader Providers mega menu markup", () => {
+  it("marks only the nested Providers dropdown as a mega menu", () => {
+    const { container } = render(<SiteHeader pathname="/" />);
+    const megaToggles = container.querySelectorAll(
+      "ul.ch-links > li.ch-dropdown.ch-dropdown-mega > .ch-dropdown-toggle"
+    );
+    expect(Array.from(megaToggles).map((t) => t.textContent)).toEqual(["Providers"]);
+
+    const megaMenus = container.querySelectorAll("ul.ch-submenu.ch-megamenu");
+    expect(megaMenus).toHaveLength(1);
+    expect(megaMenus[0].parentElement?.classList.contains("ch-dropdown-mega")).toBe(true);
+    expect(megaMenus[0].querySelectorAll(":scope > li.ch-subdropdown")).toHaveLength(8);
+  });
+
+  // パネルを開いた直後に右側が空にならないよう、既定カテゴリを 1 つだけ示す。
+  // 現在地を含むカテゴリを優先し、無ければ先頭カテゴリを既定にする。
+  it.each([
+    ["/", "Claude"],
+    ["/agent/loop-engineering", "Claude"],
+    ["/claude/skill", "Claude"],
+    ["/google/carbon-guide", "Google"],
+    ["/xai/grok-bot-guide", "xAI"],
+  ])("pathname %s marks %s as the single default category", (pathname, expected) => {
+    const { container } = render(<SiteHeader pathname={pathname} />);
+    const defaults = container.querySelectorAll("li.ch-subdropdown.ch-subdropdown-default");
+    expect(
+      Array.from(defaults).map(
+        (li) => li.querySelector(":scope > .ch-subdropdown-toggle")?.textContent
+      )
+    ).toEqual([expected]);
+  });
+});
+
 describe("Phase A - SiteHeader active-path handling", () => {
   it("marks the matching leaf link with ch-active and aria-current=page", () => {
     const { container } = render(<SiteHeader pathname="/claude/skill" />);

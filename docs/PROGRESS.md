@@ -2,9 +2,153 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-11-19**
+> - 最終更新日: **Updated 2026-12-26**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## レビュー2件: 監査の算出キーと後置更新の誤検出（2026-12-26）
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - `({ [key]: value } = {})` の `key` は算出キーの読み取りとして扱い、書き込みに数えない。`({ value: key } = source)` と、キーの中の代入（`[key = 1]: v` など）は書き込みのまま。`document.createElement` などの差し替えを調べる走査にも同じ誤りがあったため、同様に直した。
+  - `if (document.createElement) ++n` と、改行を挟んだ `document.createElement` → `++n` を、`createElement` の差し替えとみなさない。ドット・引用符・補間のないテンプレートのキーが対象。`document.createElement++` や `if (ok) (document.createElement)++` は差し替えのまま。
+- 検証: 追加した1テストは修正前に失敗し、4か所の修正を1つずつ外しても失敗することを確認した。監査 **247件**（6分割で並列実行）が成功。原本67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。`web-next/` と `scraper/` は変更していないため、Vitest と pytest は再実行していない。
+- 未対応（今回の変更前からある問題）:
+  - `n++` の改行後に続く `document.createElement(…)` と、`++document.createElement.calls`・`delete document.createElement.calls` を、差し替えと誤認する（未解決として止まる側の誤り）。
+  - `const é = document; (é['create' + 'Element'])++` のように、受け手が非ASCII識別子で、キーが連結式の括弧付き更新を検出しない。
+
+## レビュー2件: Neon のキャンセル伝播・Hydrogen の途中保存（2026-12-26）
+
+- `Gemini-4-Neon.md`（`62a6cb1c`）: ポーリングの期限切れでリクエストを後始末している間に呼び出し元がキャンセルすると、`CancelledError` が `PollingTimeoutError` に置き換わっていた。後始末を `asyncio.gather(task, return_exceptions=True)` の1か所にまとめ、呼び出し元のキャンセルをそのまま伝播させる。期限切れだけのときは、これまでどおり `PollingTimeoutError`。
+- Hydrogen `/google/hydrogen-guide`（`549f2f03`・`831ec420`）: Long Decode の例で、`partial-<id>.txt` への保存を継続リクエストの前へ移した。継続の `create` やその後のポーリングが失敗しても、受信済みのテキストが残る。
+  - HTML 原本・`page.tsx`・契約2件を同期した。コードは3行の移動だけで、トークンは133個のまま。
+  - 継続して完了した場合も `partial-<id>.txt` は残る。表示される結果は変わらない。
+  - Markdown 原本は例のコードが異なり、各 hop のテキストと ID を永続化するよう本文で案内しているため、変更していない。
+- 検証: ガイドのコードを抜き出し、SDK をスタブにして実行した。Neon は9シナリオ（Python 3.11〜3.14）、Hydrogen は6シナリオが成功し、修正前の失敗も確認した。Hydrogen の契約3件は `page.tsx` の修正前に失敗した。原本監査 exit 0、全体 Vitest **246 files／3,233 tests**（8分割で並列実行）、pytest **299件＋39 subtests**、`bun run typecheck`、`bun run lint` が成功。
+- 未検証: `bun run build` と、実際の SDK・API での動作。
+
+## レビュー5件: 変更メソッドの別名・別名の深さ・目次の境界線・Carbon のドロワー（2026-12-26）
+
+- 原本監査（`audit_source_parity.mjs`、`915f912e`）:
+  - `const set = Reflect.set` や `const { assign } = Object`、`const R = Reflect` などの別名を経由した書き込みを、直接の呼び出しと同じ引数解析で判定する。以前は見逃していた。
+  - 変更メソッドを引数や戻り値で渡すなど、追跡できない参照があれば、クラシックスクリプトのグローバル変数はどれも書き換わりうるとみなす。`let`／`var` の別名と `Object.assign = Object.assign || f` も該当する。
+  - 受け手の証明は別名32段で打ち切り、「グローバルの可能性あり」とする。以前は1,500段で34秒かかり、5,000段でスタックオーバーフローになっていた。
+- `Gemini-decisions-api-guide.html`（`6bc89946`）: `rootMargin` の％は仕様上、幅を基準に解決される。境界線を高さの25%に保つため、px で渡し、リサイズ時に監視を作り直す。
+- Carbon の `TocObserver.tsx`（`39907e04`）: ドロワーを開いている間はヘッダーも `inert` で、クリックは届かない。機能していなかったヘッダー連動を削除し、「先にドロワーを閉じる」を契約にした。テストもこの契約に書き換えた。共有の `DrawerTocObserver` はヘッダーを `inert` にしないため変更していない。
+- 本ファイル: 現在のステータスと再開プロンプトの最新実装 HEAD を `7917534e` に更新した。
+- `web-next/tests/setup.ts`（`3d0bf2c9`）: `matchMedia` モックの空の関数4件を `vi.fn()` に替えた。`64f50eb4` から失敗していた `bun run lint` が exit 0（674 files）になった。変更後に全体 Vitest と型検査を再実行し、件数・結果とも同じ。
+- 検証: 監査の追加2テストは、修正前に失敗することを確認した。監査 **246件**（8分割で並列実行）、全体 Vitest **246 files／3,233 tests**（5分割で並列実行）、`bun run typecheck`、変更した2ファイルの Biome、pytest **299件＋39 subtests** が成功。原本67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。目次はスタブの DOM で、リサイズ前後の境界線を確認した。
+- 未検証: `bun run build` と、実ブラウザでの目次・ドロワーの動作。
+- 未対応（今回の変更前からある問題）:
+  - `document.createElement` などの差し替えを調べる別の解析は、`const set = Reflect.set; set(document, 'createElement', fn)` のような別名を検出しない。
+  - 同じ解析は1段ごとに全宣言を走査し直すため、別名の連鎖が長いと遅い（1,000段で約1.5秒、2,000段で約5秒）。深さの上限によりクラッシュはしない。追加テストはこの経路だけ1,000段にしている。
+  - Carbon のドロワーを開いている間、「目次」ボタンは見えているが `inert` な本文の中にあり、クリックでは閉じられない。閉じるボタン・背景・Escape・目次リンクでは閉じられる。
+
+## レビュー3件: OpenAI の同一モデル名の繰り返し・監査フィクスチャ・Robotics の更新日（2026-12-26）
+
+- `providers/openai.py`: 価格の後ろに同じモデル名が続いても、その価格を無効にしない。`<p>GPT-6.2 Sol $9.00 / 1M input, GPT-6.2 Sol output $19.00</p>` のような完全なレコードが fallback に落ちていた。別モデルと未登録の派生版（`GPT-6.2 Sol Pro` など）が続く場合は、これまでどおり採用しない。価格データは変更していない。
+- `audit_source_formats.test.mjs`: `Object.create` を差し替えるフィクスチャを、`document` を返すブロック本体のアロー関数にした。式本体のアロー関数は別の制限で未解決になるため、差し替えの検出を無効にしてもテストが通っていた。監査スクリプトは変更していない。
+- `Gemini-robotics-2-5-guide`: Markdown のタイトル直下に最終更新日を追加し、末尾の「最終更新」（HTML・Markdown）も 2026-12-26 に揃えた。調査基準日 2026-11-15 は変更していない。
+- 検証: 追加した正例12件は、修正前に失敗することを確認した。pytest **299件＋39 subtests** が成功。監査 **244件**（6分割で並列実行）も成功。
+
+## レビュー5件: 監査の computed access・Google 料金の日付・図のフォント待ち（2026-12-26）
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - 未解決のキーに続く `['call']`・`['apply']`・`['bind']` の呼び出しを、`.call(…)` などと同じく dispatch の可能性ありとする。`dispatchEvent` ではないと証明できるキーは、これまでどおり対象外。
+  - `obj. key = …` のように空白や改行を挟んだメンバー名を、`key` 束縛への書き込みに数えない。`1.` の直後の改行と `[... key]` は、本物の書き込みとして検出を維持する。
+  - `[x = key] = []` の `key` は既定値の読み取りとして扱う。`[key = 1] = values` と、既定値の中の代入は書き込みのまま。
+- `providers/google.py`: `scrape()` が UTC 日付を1回だけ取得し、全モデルとエイリアスの解決に使う。実行中に日付が変わると、3.8 Flash と 3.7 Flash（エイリアス）の価格が食い違う可能性があった。価格データは変更していない。
+- `Gemini-robotics-2-5-guide.html`: 図の描画前に `document.fonts.ready` を待つ。現在このページは Web フォントを読み込まないため、予防的な対応。
+- 検証: 追加した3テストは、修正前に失敗することを確認した。監査 **244件**（6分割で並列実行）、pytest **285件＋39 subtests** が成功。原本67件（`archive/` とルート直下のHTML）の監査出力と、そこに含まれるスクリプト79本の dispatch 判定は修正前と同一。
+  - 描画スクリプトの解析まで進む Fable 5.2 の原本は、修正前後とも未解決。このため図ソース解決への影響は、追加テストの CLI ケースと既存の監査テストで確認した。
+- 未対応（今回の変更前からある問題）:
+  - Fable 5.2 の原本監査が exit 1。CLASSDEFS の未解決10件は `025423fa`（2026-11-22）から続いている。ほかに原本と `page.tsx` の本文の差が9件ある。
+  - 監査は `[...key] = …` を書き込みとして検出せず、`({ [key]: x } = {})` の `key` を書き込みと誤認する。
+
+## レビュー4件: ガードレール図・長い入力の単価・ER の訳語（2026-12-26）
+
+- `Gemini-decisions-api-guide`: Step 9-1 の図を `screen_input` に合わせて3分岐にした。転送するのは、注入の確率が 0.5 未満かつ confidence が THRESHOLD 以上のときだけ。HTML の2か所と Markdown の計3か所は同じ内容。
+- コスト計算機: API 表の注記（`web-next/lib/i18n.tsx` の `apiNote`）に、試算は各行に表示した単価だけを使い、長い入力の割増を含まないことを明記した。計算式・価格データ・スキーマは変更していない。
+  - 入力欄はトークン/時で、1リクエストの長さが分からない。そのため上位の単価は自動で選ばない。
+- `Gemini-robotics-2-5-guide`: Embodied Reasoning の訳を「身体性推論」に直した（HTML・Markdown 各3か所）。
+- 見送り: `.github/workflows/test.yaml` の監査除外9件。`bun audit` の再実行でも9件すべてが `cheerio` 経由で、アプリでの入力は固定の `sourceHtml` だけだった。解除条件は次の項目のとおり。
+- 検証: 注記は失敗するテスト2件を先に確認してから実装した。全体 Vitest **246 files／3,231 tests**、`bun run typecheck`、変更した2ファイルの Biome が成功。図は3か所の一致と、mermaid 10.9.8 での構文解析を確認した。
+- 未検証: `bun run build` と、実ブラウザでの図の表示（HTML が読み込むのは mermaid 9.4.3）。
+
+## `bun audit` 14件への対応と Decisions ガイドの目次追従（2026-12-25）
+
+- 依存: `overrides` を更新し、14件中5件（critical 1・high 2・moderate 2）を解消した。`vite` 8.1.7、`dompurify` 3.5.2、`semver` 7.8.6、`parse5` 8.1.1。`rolldown` 1.1.8 などが連動して変わる。
+- 除外: 残り9件（high 2・moderate 7）は `.github/workflows/test.yaml` の監査ステップで `--ignore` に指定した。すべて `cheerio` 経由の `css-what` と `domutils`。
+  - `cheerio` 1.2.0 に修正版がない。`domutils` 4.1.2 と `css-what` 8.1.0 を `overrides` で強制すると監査は0件になるが、`adapter.isTag is not a function` で `/governance/ai-governance` と `/local-llm/finetuning-best-practices` が描画できない。`css-select` 7.0.0 を足しても `_compileToken` がなく動かない。
+  - アプリで `cheerio` が読むのは固定の `sourceHtml` だけで、外部入力は届かない。外部入力を渡す変更をするときは、この除外を見直す。
+  - 解除条件: `cheerio` の修正版が出るか、上記2ページの `cheerio` を `parse5` などへ置き換えたとき。
+  - `make audit` と `bun run audit` は除外なしのため、9件を表示して失敗する。
+- 目次: `Gemini-decisions-api-guide.html` は、見出しが判定範囲から出たときも現在地を選び直す。境界線より上にある最後の見出しを選ぶ。
+- 検証: 上記2ページの描画HTMLが更新前とバイト単位で一致。全体 Vitest **246 files／3,229 tests**（4分割で並列実行）と `bun run typecheck` が成功。CIの監査コマンドは exit 0。目次は修正前に失敗する再現ケースで確認した。
+- 未検証: `bun run build` と、`dompurify` 更新後の実ブラウザでのMermaid表示。
+
+## グローバルナビのメガメニュー化（2026-12-20）
+
+- 背景: registry の増加で Providers ▸ Google が 21 件・Claude が 15 件になり、2 段目フライアウト（`.ch-subsubmenu`）が縦 1 列・高さ上限なしで画面下へはみ出していた。モバイルの `.ch-links` も展開時にスクロールできなかった。パネルは 0.85 透過で、入れ子の `backdrop-filter` も効かない（`.ch-nav` が backdrop root のため）。そのため背後の表が透けていた。
+- 実装: Providers をヘッダー直下の幅広パネルへ変更した。
+  - 左はカテゴリのレール（12rem）、右は `repeat(auto-fill, minmax(15rem, 1fr))` の縦スクロール可能なグリッド。
+  - 表示の優先順位は `:has()` で決める（開いたカテゴリ［クリック／キーボード操作］ > ホバー中 > 既定［現在地のカテゴリ、無ければ先頭］）。当初はホバーを最優先にしていたが、`dbee938f`（2026-12-22）で変更した。
+  - `SiteHeader.tsx` は `.ch-dropdown-mega`／`.ch-megamenu`／`.ch-subdropdown-default` を付けるだけで、DOM 構造は変えていない。`nav-links.ts`・taxonomy・registry・`SiteHeaderClient.tsx` は無変更。
+- その他の調整:
+  - フラットなドロップダウンは画面の高さで打ち切り、縦スクロールにした。最大幅は 26rem で、長い題名は折り返す。
+  - モバイルの `.ch-links` に `max-height: calc(100dvh - var(--ch-height))` を付け、スクロールできるようにした。
+  - パネルの背景は `--ch-panel-bg`（不透明度 0.98）。
+  - トップ行の li をヘッダーの全高まで伸ばし、トグルとパネルの隙間でホバーが切れる問題を解消した。
+- ブレークポイント: トップ行（10 グループ＋GitHub）は約 1,200px を必要とする。
+  - ヘッダーのハンバーガー切替を 768px から 1200px へ引き上げた（デスクトップ表示は 1201px から）。
+  - 項目の間隔は `clamp(1rem, 1.25vw, 1.5rem)`。
+  - 免責バナーの 768px／480px は変更していない。
+- 検証: Red `941e9919`（新規 22 件が失敗）→ Green `3578a440` → Refactor `51fbffb9`。
+  - 追加修正: Red `b72d8767` → Fix `f6aae5f0`。基準の li がトグル幅しかないため、折り返しを許すとフラットなドロップダウンが min-width 120px まで縮んでいた。これを `width: max-content` で修正した。また、レールとパネルの間の 0.25rem の隙間でホバーが外れる問題を、パネルの左端をレールの右端（padding＋幅）に一致させて修正した。この不変条件は導出値で検証している。
+  - 契約: `components/site/SiteHeader.test.tsx`（修飾クラスと、5 パスでの既定カテゴリ）と、新規の `tests/site-header-css.test.ts`（postcss で globals.css をメディア条件ごとに完全一致で照合、18 件）。
+  - 全体 Vitest **246 files／3,229 tests** が成功。`bun run typecheck` も成功。
+  - 変更ファイルの Biome は 0 diagnostics。全体の `bun run lint` は、既存の `tests/setup.ts` の空ブロック 4 件で失敗したまま。
+  - npm・ビルドは未実行。
+- 目視（ユーザー担当）:
+  - 稼働中の dev サーバー（localhost:3000）はユーザーが起動したものなので、停止もキャッシュ削除もしていない。
+  - `web-next/.next` を削除して再起動したあと、次の幅で確認する: 1850px と 1280px（メガメニュー）、1000px と 375px（ハンバーガー表示とスクロール）。
+
+## Gemini 4 Hydrogen ガイド移行（2026-12-20）
+
+- 指定HTML（`Gemini-4-hydrogen-guide.html`）を `/google/hydrogen-guide`（`web-next/app/google/hydrogen-guide/`）へ Pure JSX で 100% 完全移植。
+- 転写内容: 全 21 見出し（H1×1・H2×12［目次 H2×1 + 章 H2×11］・H3×8）、12 段落、6 リスト（`ul`×5・`ol`×1、計 31 項目）、12 表 81 行、3 コード例（Python×3）、6 Mermaid 図解（`d0`〜`d5`、`theme="dark"`）、callout 3 件（`.note`×1［`data-variant="good"`］・`.warn`×2［`data-variant="warn"`］）、11 目次リンク、25 外部リンク（`target="_blank" rel="noopener noreferrer"`）、横スクロール領域 21 箇所の `tabIndex={0}`＋`role="region"`＋`aria-label`。
+- 構文ハイライト: 原本 SRI 一致の公式 highlight.js 11.9.0 で全 3 コード例の全 133 トークンを静的トークン化し、`.codeLine`（`white-space: pre`）と明示的先頭空白で保持。配色は原本 `<style>` 直書きの 6 `.hljs-*` ルールを CSS Modules へ転写（外部 stylesheet は原本どおり 0 件）。
+- スタイリング・レイアウト: 原本 42 CSS 規則を `.root` スコープへ 100% 転写（図の配置は共有 `MermaidDiagram` へ委譲）。270px 固定目次、900px 通常フロー目次（`position: static; width: auto`）、リストの点（`disc`）・番号（`decimal`）・入れ子（`circle`/`square`）・ブラウザ既定 `padding-left: 40px`、表の全列左寄せ（`text-align: left !important`）、アンカーめり込み防止、`<b>`/`<strong>` の太字復元、共有ヘッダー＋免責バナー配置、共有計算機の表スタイル隔離、関連ページのダークテーマ＆270px オフセットを実装。
+- レジストリ・日付: `web-next/lib/page-registry.ts` の Google カテゴリへ登録（`addedAt` / `lastReviewed`: `2026-12-20`、ナビ・検索・RSS・sitemap・関連ページを自動導出）。本文の情報基準日（2026-12-03）は原本どおり維持し、確認日・公開日はヒーロー内（`hero-dates`）へ表示。
+- 原本保存: `Gemini-4-hydrogen-guide.html`（SHA-256 `06e1cc7a...`）→ `archive/html/Google/`、`Gemini-4-hydrogen-guide.md`（SHA-256 `6456af0e...`）→ `archive/md/Google/` へ内容無変更・100% リネーム保存。HTML 本文にも明記のとおり Markdown 版とは詳細範囲が異なるため指定 HTML を正本とし混在させない。
+- テスト・検証: 原本固定契約 40 件（ページ 31 + 操作 9）を作成。`TocObserver.tsx` のカバレッジは Statements 100% / Branches 90.32% / Functions 100% / Lines 100%。原本照合監査 `audit_source_parity.mjs` exit 0（漏れなし）、Mermaid 10.9.8 による全 6 図の構文解析成功、CSS ローカル未定義変数 0 件、`bunx biome check app/google/hydrogen-guide lib/page-registry.ts`（8 files / 0 diagnostics）、`bun run typecheck`（0 errors）、全体 Vitest **245 files / 3,204 tests すべて成功**（`--maxWorkers=1 --testTimeout=30000`）。`web-next/.next` キャッシュを削除済み。
+- TDD コミット履歴: Archive `dce4ec26` → Red `fd6f7774` → Green `f9a57c49` → Refactor `bab89339`。
+- 制約遵守: サンドボックス環境につき `npm`・`bun run build` は未実行。依存・設定・ロックファイルは無変更。目視確認はユーザー担当（`http://localhost:3000/google/hydrogen-guide`）。
+
+## Gemini 4 Carbon ガイド移行（2026-12-20）
+
+- 指定HTML（`Gemini-4-carbon-guide.html`）を `/google/carbon-guide`（`web-next/app/google/carbon-guide/`）へ Pure JSX で 100% 完全移植。
+- 転写内容: 全 68 見出し（H1×1・H2×17・H3×47・H4×3）、46 段落（本文 37 + `.diagram-fallback` 9）、10 リスト（`ul`×7・`ol`×3、計 37 項目）、25 表 192 行、7 コード例（Python×5・Markdown×2）、9 Mermaid 図解（`d0`〜`d8`）、8 `blockquote`、17 目次リンク、192 出典リンク（`#src-S*`）、32 外部リンク（`target="_blank" rel="noopener noreferrer"`）、2 外部 stylesheet（Google Fonts + highlight.js 11.9.0 `github-dark.min.css` SRI 付き）。
+- 構文ハイライト: 原本 SRI（`sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp`）と完全一致する公式 highlight.js 11.9.0 で全 7 コード例の全 149 トークンを静的トークン化し、`.codeLine`（`white-space: pre`）と明示的先頭空白で保持。
+- スタイリング・レイアウト: 原本 60 CSS 規則を `.root` スコープへ 100% 転写（図の配置は共有 `MermaidDiagram` へ委譲）。290px 固定目次、900px モバイルドロワー開閉（`--mobile-bar-height` 実測連携・背景 `inert`・`Tab` フォーカス循環・`Escape` クローズ・サイトヘッダー連動）、リストの点（`disc`）・番号（`decimal`）・入れ子（`circle`/`square`）・`padding-left: 1.5em`、表の全列左寄せ（`text-align: left !important`）、アンカーめり込み防止、共有計算機の表・フッター隔離、関連ページのダークテーマ＆290px オフセット、`.diagram-canvas:has(:global(.mermaid:not(:empty))) .diagram-fallback { display: none }` を実装。
+- レジストリ・日付: `web-next/lib/page-registry.ts` の Google カテゴリへ登録（`addedAt` / `lastReviewed`: `2026-12-20`、ナビ・検索・RSS・sitemap・関連ページを自動導出）。本文の調査基準日（2026年12月6日 / 2026-12-06）は原本どおり維持し、確認日・公開日はヒーロー内（`hero-dates`）へ表示。
+- 原本保存: `Gemini-4-carbon-guide.html`（SHA-256 `d4b68530...`）→ `archive/html/Google/`、`Gemini-4-carbon-guide.md`（SHA-256 `7d107046...`）→ `archive/md/Google/` へ内容無変更・100% リネーム保存。Markdown 版は見出し構成に差があるため指定 HTML を正本とし混在させない。
+- テスト・検証: 原本固定契約 52 件（ページ 32 + 操作 20）を作成。`TocObserver.tsx` のカバレッジは Statements 99.43% / Branches 93.33% / Functions 100% / Lines 100%。原本照合監査 `audit_source_parity.mjs` exit 0（漏れなし）、Mermaid 10.9.8 による全 9 図の構文解析成功、CSS ローカル未定義変数 0 件、`bunx biome check app/google/carbon-guide lib/page-registry.ts`（8 files / 0 diagnostics）、`bun run typecheck`（0 errors）、全体 Vitest **243 files / 3,164 tests すべて成功**（`--maxWorkers=1 --testTimeout=30000`）。`web-next/.next` キャッシュを削除済み。
+- TDD コミット履歴: Archive `a8f1bdd5` → Red `347c261e` → Test Helper `cca40169` → Green `9567e19f` → Refactor `bc3af524`。
+- 制約遵守: サンドボックス環境につき `npm`・`bun run build` は未実行。依存・設定・ロックファイルは無変更。目視確認はユーザー担当（`http://localhost:3000/google/carbon-guide`）。
+
+## Home 月次価格更新（2026-12-19）
+
+- 公式の料金・非推奨ページ（Google AI Studio、OpenAI developers、Claude、Z.ai、Meta、Kimi、Grok、DeepSeek）を2026-12-19に確認し、確認できた変更だけを`_FALLBACKS`へTDDで反映（Red `c8cb72ba` → Green `8344e806`）。
+- 追加9件: Gemini Helium・Gemini 4 Neon・GPT-6.3 Astra・GPT-6.2 Astra・GPT-6.2 Sol・GPT-6.1 Terra・GLM-5.4・Muse Ember 1.1／1.0。API 98→107件、ツール34件は不変。
+- 価格: Carbon／Argonは日付判定で$4/$20へ切り替わり、Carbonの特価注記を標準価格へ修正。GPT-5.6 Solを公式Standardの$5/$30へ訂正（従来の$4/$20は公式表のStandard行と一致しない）。
+- ルーティング: Argon→Carbon（12/15）、2.5 Pro→3.8 Flash（12/1）、2.5 Flash→3.5 Flash-Lite（12/1）、Omni 1.1→1.2 Flash（12/10）は`_FLASH_ALIAS_TARGETS`で後継の価格（期限切替を含む）を導出し、Deprecated表示。
+- 提供終了は削除せずtag-legと終了日・後継で表示: OpenAIのRetired 10件・Deprecated 7件、Claude Opus 4.5（2027-01-22予定）・Sonnet 4.5（11/30終了）、Kimi K2系（12月末予定）、Gemini 3.1 Flash-Lite（2027-05-07予定）。Vertex 2.5 Proの「Google AIと同額」表記を修正。
+- 既存テストの期待値変更: Omni 1.1／Previewの固定タプル（プラン承認済み）と、Metaの全モデル一覧の完全一致テスト（`TestMeta._EXPECTED`）へのEmber 2件の追加。いずれもRed時に公式値で更新。
+- データ: AWSはPricing APIでライブ取得成功（`success`）。Google（Google AI／Vertex AI）・Meta・Microsoftはライブ抽出を設計上無効としており、Chromiumの有無にかかわらず常にハードコードのフォールバック値を使用。Playwrightのchromium headless shell（1208）未導入による取得失敗はライブ抽出を試行するソース（OpenAI・Anthropic・DeepSeek・Moonshot・xAI・ZhipuのAPI 6社、およびサブスクリプションツール全34プラン）のみに適用され、これらもフォールバック値へ退避した。要手動確認は、常時手動保守が必要なGoogle AI・Meta（今回確認済み）・Vertex AI（今回未確認）・Microsoft（今回未確認）、今回見送ったKimi K3.1 Pro等、およびライブ取得失敗かつ今回未確認のサブスクリプションツール全34プラン（更新前のスナップショットもAWS以外はfallback。差分はすべて上記の変更で説明でき、想定外の`success`値なし）。為替161.50（2026-12-18）。
+- Home: `addedAt`・`lastReviewed`・`PRICING_PUBLICATION_DATE`を2026-12-19へ（Red `a8f65752` → Green）。RefLinksのGemini料金の説明からArgonを除き、Carbon／Heliumへ。
+- 見送り: Kimi K3.1 Proの価格（公式表が空で取得できない）、Grok Build 0.1／Grok 4.1 Fastの提供終了、Vertexの価格、一覧にない旧モデル。
+- 今後: 2027-01-01以降に再生成する（3.8／3.6 Flashの特価終了）。スクレイパーの`_URL`（OpenAI・Moonshot・xAI・Z.ai）が古いため別途向け直す。
+- 検証: pytest 231件＋39 subtests、全体Vitest 241 files／3112 tests（`--maxWorkers=1 --testTimeout=30000`）、型検査、変更パスのBiomeが成功。全体の`bun run lint`は既存の`web-next/tests/setup.ts`の空ブロック4件（`64f50eb4`由来、今回の変更外）で失敗。ビルドは未実行（Antigravity環境）。
 
 ## カード走査の全反復実行・モジュール書き込み順・Fable図の判断分岐等の追加レビュー22件（2026-11-19）
 
@@ -557,8 +701,13 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `ab2ed0ad`（2026-11-16のレビュー14件までの修正はコミット済み）。
-- **次の作業**: Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（7ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。2026-11-11の移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
+- **最新実装 HEAD**: `831ec420`（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
+- **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
+  - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
+    - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
+    - 1000px と 375px: ハンバーガー表示で Providers ▸ Google を開いたまま最下部までスクロールできること。
+  - Gemini 4 Hydrogen `/google/hydrogen-guide`: 270px固定目次・900px通常フロー目次・11章・リストの点と番号・12表81行・3コード例（highlight.js 11.9.0 独自ダーク配色）・6図解（ダークテーマ）・callout 3件を確認。
+  - Gemini 4 Carbon `/google/carbon-guide`: 290px目次・900pxモバイルバー＋ドロワー開閉・17章・リストの点と番号・25表192行・7コード例（highlight.js 11.9.0 `github-dark`）・9図解（ダークテーマ）・192出典リンクを確認。
   - Fable 5.2 `/claude/fable-5-2-best-practices`: 288px目次・900px開閉・19章・点と番号・45表363行・19コード例・10図・9リスト41チェックの独立進捗を確認。
   - Codex `/codex/best-practices`: 目次のアンカー移動でヘッダー・免責バナー・モバイルバーに見出しが隠れないことを確認。
   - Antigravity `/google/antigravity-best-practices`: 268px目次・900pxモバイル開閉・27章・点と番号・61表404行・18コード例・11図・8行チェックと単一進捗を確認。
@@ -566,17 +715,17 @@
   - Argon `/google/argon-best-practices`: 264px目次・900pxモバイル開閉・16章・本文の点と番号／heroのマーカーなし・16表118行・6コード例・7図・12チェック進捗を確認。
   - Fable `/claude/fable-5-1-best-practices`: 264px目次・900pxモバイル開閉・17章・点と番号・40表・12コード例・10図・8／5／5チェック進捗を確認。
   - Astra `/codex/astra-best-practices`: 264px目次・900pxモバイル開閉・17章・本文の点と番号／heroのマーカーなし・24表・11コード例・12図・8／7／7チェック進捗を確認。
-- **ルート実数**: `page.tsx` 107件、registry 107エントリ（2026-11-13実測。Fable 5.2を追加）。
+- **ルート実数**: `page.tsx` 109件、registry 109エントリ（2026-12-20実測。Gemini 4 Hydrogen を追加）。
 - **動作検証**:
-  - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Fable 5.2移行時はユーザー指定により未実行だった。
-  - `bun run typecheck` ✅（`tsc --noEmit`。2026-11-16 実測）
-  - `bun run lint` ✅（Biome check / 657 files / 0 diagnostics。2026-11-15 実測）
+  - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Hydrogen・Carbon移行時はユーザー指定により未実行。
+  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-26 実測）
+  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-26 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **240 files／3077 testsすべて成功**（2026-11-15追加レビュー5件修正後の実測）。型・lint657 filesも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,233 testsすべて成功**（2026-12-26 実測。`--shard` で6分割して並列実行）。型検査・全体lintも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
-  - **バックエンド (`scraper/`)**: `uv run pytest -q` で141件＋39 subtests成功（2026-11-15実測。UV_CACHE_DIRを一時領域へ指定）。
+  - **バックエンド (`scraper/`)**: `uv run pytest -q` で299件＋39 subtests成功（2026-12-26 実測）。
 
 ## 最近の追加内容
 
@@ -1040,9 +1189,9 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 44ea0cb9（2026-11-17のレビュー14件までの修正はコミット済み）。
+最新実装HEAD: 831ec420（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
-次の作業: Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
+次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices
 288px目次・900px開閉・19章・点と番号・45表363行・19コード例・10図・9リスト41チェックの独立進捗を確認。
 Codex: http://localhost:3000/codex/best-practices （アンカー移動の余白を確認）
