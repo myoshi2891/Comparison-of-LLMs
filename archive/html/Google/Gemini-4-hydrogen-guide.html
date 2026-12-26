@@ -678,6 +678,9 @@ while True:
         parts.append(part)
     text = "".join(parts)
     if it.status != "completed":
+        if text:
+            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
         # 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。
         # それ以外の incomplete や failed 等は部分出力を保持して未完了として報告する
         token = getattr(it, "continuation_token", None)
@@ -697,9 +700,6 @@ while True:
                 generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
             )
             continue
-        if text:
-            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
-                f.write(text)
         raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
     break
 print(text)  # completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）
