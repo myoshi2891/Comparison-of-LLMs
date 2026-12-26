@@ -708,14 +708,14 @@
 - **ルート実数**: `page.tsx` 109件、registry 109エントリ（2026-12-20実測。Gemini 4 Hydrogen を追加）。
 - **動作検証**:
   - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Hydrogen・Carbon移行時はユーザー指定により未実行。
-  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-20 実測）
-  - 変更パスの Biome ✅（`bunx biome check app/google/hydrogen-guide lib/page-registry.ts` / 8 files / 0 diagnostics。2026-12-20 実測。全体の `bun run lint` は既存の `web-next/tests/setup.ts` 空ブロック4件で失敗）
+  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-26 実測）
+  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-26 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3229 testsすべて成功**（2026-12-20 グローバルナビのメガメニュー化後の実測）。型検査・対象Biomeも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,233 testsすべて成功**（2026-12-26 実測。`--shard` で6分割して並列実行）。型検査・全体lintも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
-  - **バックエンド (`scraper/`)**: `uv run pytest -q` で141件＋39 subtests成功（2026-11-15実測。UV_CACHE_DIRを一時領域へ指定）。
+  - **バックエンド (`scraper/`)**: `uv run pytest -q` で299件＋39 subtests成功（2026-12-26 実測）。
 
 ## 最近の追加内容
 
