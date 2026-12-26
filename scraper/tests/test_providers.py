@@ -250,12 +250,22 @@ class TestOpenAI:
                 "<div>GPT-6.3 Astra " + "note " * 40 + "$8.10 / 1M input</div>"
                 "<div>GPT-6.3 Astra " + "note " * 40 + "output $40.10</div>",
             ),
+            # 以下は output 側だけ正しく取れる形にし、input 側の境界の漏れが fallback に隠れないようにする。
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol $9.00 / 1M input, GPT-6 Sol</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol $9.00 / 1M input, GPT-6.2 Sol Pro</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
         ],
         ids=[
             "card-previous-output", "both-neighbors", "previous-paragraph", "previous-div",
             "previous-split-divs", "previous-inline", "next-other-family", "next-price-first-output",
             "next-price-first-input", "output-as-input",
             "own-cached-only", "variant-space", "variant-hyphen", "distant-price",
+            "next-inline-model", "next-inline-variant",
         ],
     )
     def test_incomplete_record_keeps_fallback(self, name, html):
@@ -275,8 +285,15 @@ class TestOpenAI:
             "<tr><td>Input</td><td>$3.10</td><td>{name}</td></tr>"
             "<tr><td>Output</td><td>$15.10</td><td>{name}</td></tr>",
             "<div>{name}</div><div>$3.10 / 1M input</div><div>{name} output $15.10<br>GPT-5.2 TBD</div>",
+            # 同じブロックで同じモデル名が繰り返されても、価格は自分のもの。
+            "<p>{name} $3.10 / 1M input, {name} output $15.10</p>",
+            "<p>{name} output $15.10, {name} $3.10 / 1M input</p>",
+            "<p>Input $3.10 {name}, Output $15.10 {name}</p>",
         ],
-        ids=["per-1m", "per-million", "reverse", "reverse-row", "split-divs"],
+        ids=[
+            "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
+            "repeated-name", "repeated-name-output-first", "repeated-name-reverse",
+        ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
         html = (

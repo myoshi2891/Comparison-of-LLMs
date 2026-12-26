@@ -35,8 +35,8 @@ _BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
 _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}")
-# 逆に、同じブロックで価格の後ろに別モデル名が続くなら、その価格は後ろのモデルのもの。
-_NOT_NEXT_MODEL = rf"(?!{bounded_gap(rf'{_MODEL_NAME}|{_BLOCK_TAG}|<br')}(?:{_MODEL_NAME}))"
+# 価格の後ろに続く最初のモデル名までを、ブロックの区切りと改行を挟まずに読む。
+_NEXT_MODEL_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|<br")
 
 _GPT_6_3_ASTRA = "GPT-6.3 Astra"
 _GPT_6_2_ASTRA = "GPT-6.2 Astra"
@@ -280,12 +280,14 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         fb_in, fb_out = fallback_map[name]
         # モデル名をキーに周辺の価格テキストを探す
         key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
+        # 同じブロックで価格の後ろに別モデル名が続くなら、その価格は後ろのモデルのもの（同じモデル名の繰り返しは除く）。
+        not_next_model = rf"(?!{_NEXT_MODEL_GAP}(?!{key})(?:{_MODEL_NAME}))"
         in_price = extract_price(html, [
-            rf"{key}{_INPUT_GAP}\$([\d.]+)\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{_NOT_NEXT_MODEL}",
+            rf"{key}{_INPUT_GAP}\$([\d.]+)\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{not_next_model}",
             rf"{_BLOCK_START}{_REVERSE_INPUT_GAP}\binput\b{_REVERSE_INPUT_GAP}\$([\d.]+){_REVERSE_INPUT_GAP}{key}",
         ])
         out_price = extract_price(html, [
-            rf"{key}{_GAP}\boutput\b{_GAP}\$([\d.]+)(?![\d.]){_NOT_NEXT_MODEL}",
+            rf"{key}{_GAP}\boutput\b{_GAP}\$([\d.]+)(?![\d.]){not_next_model}",
             rf"{_BLOCK_START}{_REVERSE_GAP}\boutput\b{_REVERSE_GAP}\$([\d.]+){_REVERSE_GAP}{key}",
         ])
         pi, si = sanity_check(in_price, f"OpenAI/{name}/in", fb_in)
