@@ -6359,11 +6359,15 @@ test("bounds alias depth in receiver proofs and treats deeper chains as possibly
 			`${card}<script>${chain(n)}\n${edit(`a${n - 1}`)} const box = document.createElement('div'); box.append(document.createElement('span')); const c = document.querySelector('#c1'); var src = c.querySelector('script').textContent; mermaid.render('x', src);</script>`,
 			page,
 		);
-	for (const edit of [(a) => `Reflect.set(${a}, 'src', 'x');`, (a) => `Reflect.set(${a}, 'createElement', fn);`]) {
+	// createElement 側は宣言数の二乗で走査するため、段数を抑える。
+	for (const [edit, deepestLinks] of [
+		[(a) => `Reflect.set(${a}, 'src', 'x');`, 5000],
+		[(a) => `Reflect.set(${a}, 'createElement', fn);`, 1000],
+	]) {
 		assert.equal(run(8, edit).status, 0, `short chain resolves: ${edit("a")}`);
 		assert.equal(run(100, edit).status, 1, `deep chain is unresolved: ${edit("a")}`);
 		// クラッシュも終了コード 1 になる（出力は空で JSON 解析に失敗する）ため、未解決の報告まで確認する。
-		const deepest = run(5000, edit);
+		const deepest = run(deepestLinks, edit);
 		assert.equal(deepest.status, 1);
 		assert.ok(deepest.data.unresolvedMermaidSources.length > 0);
 	}

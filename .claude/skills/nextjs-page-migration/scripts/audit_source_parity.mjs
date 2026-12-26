@@ -272,6 +272,10 @@ function isTextContentKey(write, rawSource) {
 const JS_IDENT_STICKY_RE = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
 const JS_IDENT_CONT_END_RE = /[\p{ID_Continue}$\u200C\u200D]$/u;
 
+// Alias links followed when proving a receiver or tracing a method alias. Deeper chains stay unproven,
+// which bounds both the recursion and the `seen` copies made per link.
+const MAX_ALIAS_PROOF_DEPTH = 32;
+
 /**
  * Start of the identifier-character run ending at `end` (inclusive), or `end + 1` when there is none.
  * Accepts the characters JS_IDENT_STICKY_RE does, reading a surrogate pair as one character;
@@ -4533,7 +4537,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
   const nonGlobalDeclMemo = new Map();
   const nonGlobalIdentMemo = new Map();
   const isProvenLocalNonGlobalIdent = (ident, refPos, seen = new Set()) => {
-    if (getHasWithStmt() || seen.has(ident)) return false;
+    if (getHasWithStmt() || seen.has(ident) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
     if (/^(?:window|globalThis|self|this)$/.test(ident)) return false;
     const memoKey = seen.size === 0 ? `${ident}@${refPos}` : null;
     if (memoKey !== null && nonGlobalIdentMemo.has(memoKey)) return nonGlobalIdentMemo.get(memoKey);
@@ -5066,37 +5070,14 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       Object: /^(?:definePropert(?:y|ies)|assign|setPrototypeOf)$/,
       Reflect: /^(?:defineProperty|set|deleteProperty|setPrototypeOf)$/,
     };
-    const reflectRe = /(?<![\w$.])(?:(?:window|globalThis|self)(?:\s*\))*\s*\??\.\s*)?(Object|Reflect)(?:\s*\))*\s*(?:\??\.\s*([A-Za-z_$][\w$]*)(?:\s*\))*\s*(?:\??\.\s*(call|apply|bind)\s*)?(?:\?\.\s*)?\(|(?:\?\.\s*)?\[)/g;
-    for (const m of executable.matchAll(reflectRe)) {
-      let prev = m.index - 1;
-      while (prev >= 0 && /\s/.test(executable[prev])) prev--;
-      if (prev >= 0 && executable[prev] === ".") continue;
-      const owner = m[1];
-      let method = m[2];
-      let methodKeySpan = null;
-      let fnInvoker = m[3];
-      let openParen = m.index + m[0].length - 1;
-      if (method === undefined) {
-        const openBracket = openParen;
-        const closeBracket = resolvedDelimiters.bracketClose.get(openBracket);
-        if (closeBracket === undefined) {
-          entries.push({ start: m.index, owner, method: null, methodKeySpan: null, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
-          continue;
-        }
-        const callHead = /^(?:\s*\))*\s*(?:\??\.\s*(call|apply|bind)\s*)?(?:\?\.\s*)?\(/.exec(executable.slice(closeBracket + 1));
-        if (!callHead) continue;
-        const { lo: mLo, hi: mHi } = stripOuterParensSpan(executable, openBracket + 1, closeBracket, resolvedDelimiters.parenClose);
-        const decodedMethod = resolvePureStaticPropertyKey(executable, rawSource, mLo, mHi, resolvedDelimiters);
-        if (decodedMethod !== undefined) method = decodedMethod;
-        else methodKeySpan = { keyLo: mLo, keyHi: mHi };
-        fnInvoker = callHead[1];
-        openParen = closeBracket + 1 + callHead[0].length - 1;
-      }
-      if (method !== undefined && !mutatingMethods[owner].test(method)) continue;
+    const pushUnresolved = (start, owner) => {
+      entries.push({ start, owner, method: null, methodKeySpan: null, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+    };
+    const recordMutatorCall = (start, owner, method, methodKeySpan, fnInvoker, openParen) => {
       const closeParen = resolvedDelimiters.parenClose.get(openParen);
       if (closeParen === undefined) {
-        entries.push({ start: m.index, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
-        continue;
+        entries.push({ start, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal: true, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+        return;
       }
       const rawArgs = splitTopLevelItems(openParen + 1, closeParen);
       let realArgs = rawArgs;
@@ -5114,17 +5095,181 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         // Bound mutator may be called later with additional args; conservatively treat as unknown unless bound target is proven non-global.
         const boundTarget = rawArgs && rawArgs.length >= 2 ? rawArgs[1] : null;
         const targetCouldBeGlobal = !boundTarget || (owner === "Reflect" && (method === undefined || method === "set")) || canSpanBeGlobalTarget(boundTarget.lo, boundTarget.hi);
-        entries.push({ start: m.index, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
-        continue;
+        entries.push({ start, owner, method: method ?? null, methodKeySpan, realArgs: null, targetCouldBeGlobal, exactKeys: new Set(), dynamicKeys: [], hasUnknownKey: true });
+        return;
       }
       if (method !== undefined) {
         const analyzed = analyzeMethodArgs(owner, method, realArgs);
         if (analyzed.targetCouldBeGlobal) {
-          entries.push({ start: m.index, owner, method, methodKeySpan: null, realArgs, ...analyzed });
+          entries.push({ start, owner, method, methodKeySpan: null, realArgs, ...analyzed });
         }
       } else {
-        entries.push({ start: m.index, owner, method: null, methodKeySpan, realArgs, analyzeMethodArgs, mutatingMethods });
+        entries.push({ start, owner, method: null, methodKeySpan, realArgs, analyzeMethodArgs, mutatingMethods });
       }
+    };
+    const { prevNonWs, openOf } = getDelimiterHierarchy();
+    const nextNonWsAt = pos => {
+      while (pos < executable.length && /\s/.test(executable[pos])) pos++;
+      return pos;
+    };
+    // The parens closing right after a reference must group it: in `run(Reflect.set)(x)` they end a call.
+    const closersGroupReference = (from, closers) => {
+      for (let k = from; k < from + closers.length; k++) {
+        if (executable[k] !== ")") continue;
+        const open = resolvedDelimiters.parenOpen.get(k);
+        if (open === undefined || canEndReceiverExprAt(prevNonWs[open], false)) return false;
+      }
+      return true;
+    };
+    const widenOverGroupingParens = (start, end) => {
+      let lo = start;
+      let hi = end;
+      for (;;) {
+        const open = prevNonWs[lo];
+        const close = nextNonWsAt(hi);
+        if (open < 0 || executable[open] !== "(" || resolvedDelimiters.parenClose.get(open) !== close) break;
+        if (canEndReceiverExprAt(prevNonWs[open], false)) break;
+        // `if (Reflect.set)` ends at a control header, not at a grouping paren.
+        if (isControlHeaderParenAt(close)) break;
+        lo = open;
+        hi = close + 1;
+      }
+      return { lo, hi };
+    };
+    // References that only test, compare or overwrite the value never hand the method to other code.
+    const isInertReference = (start, end) => {
+      const { lo, hi } = widenOverGroupingParens(start, end);
+      const before = executable.slice(Math.max(0, lo - 64), lo).trimEnd();
+      if (/(?:(?<![\p{ID_Continue}$.])(?:typeof|void|delete|instanceof|new|extends)|[=!]=|!)$/u.test(before)) return true;
+      const next = nextNonWsAt(hi);
+      if (/^(?:[=!]==?|=(?![=>])|&&|\?(?![.?]))/.test(executable.slice(next, next + 3))) return true;
+      return executable[next] === ")" && executable[prevNonWs[lo]] === "(" && isControlHeaderParenAt(next) &&
+        /(?<![\p{ID_Continue}$.])(?:if|while)$/u.test(executable.slice(0, prevNonWs[lo]).trimEnd());
+    };
+    const findConstBinding = (name, namePos) =>
+      (getVarDeclIndex().get(name) ?? []).find(d => d.namePos === namePos && d.kind === "const" && !d.inFor);
+    // `const alias = <reference>` with nothing else in the initializer.
+    const constAliasOf = (start, end) => {
+      const { lo, hi } = widenOverGroupingParens(start, end);
+      const eq = prevNonWs[lo];
+      if (eq < 1 || executable[eq] !== "=") return null;
+      const nameEnd = prevNonWs[eq];
+      const nameStart = identifierRunStart(executable, nameEnd);
+      if (nameStart > nameEnd) return null;
+      const next = nextNonWsAt(hi);
+      const endsInitializer = next >= executable.length || ";,}]".includes(executable[next]) ||
+        (/[\r\n\u2028\u2029]/.test(executable.slice(hi, next)) &&
+          !/^(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(executable.slice(next, next + 12)));
+      if (!endsInitializer) return null;
+      const name = executable.slice(nameStart, nameEnd + 1);
+      const decl = findConstBinding(name, nameStart);
+      return decl ? { name, decl } : null;
+    };
+    const MAX_ALIAS_REFERENCES = 256;
+    let aliasReferenceCount = 0;
+    // Visits every use of a const alias; false when the traced chain or its reference count is too large.
+    const forEachAliasReference = ({ name, decl }, depth, visit) => {
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return false;
+      const declPath = blockPathAtLocal(decl.kwIndex);
+      const refRe = new RegExp(`(?<![\\p{ID_Continue}$.])${name.replace(/\$/g, "\\$")}(?![\\p{ID_Continue}$\\u200C\\u200D])`, "gu");
+      for (const ref of executable.matchAll(refRe)) {
+        const start = ref.index;
+        const end = start + name.length;
+        if (start === decl.namePos || isSpacedMemberName(executable, start)) continue;
+        if (++aliasReferenceCount > MAX_ALIAS_REFERENCES) return false;
+        const next = nextNonWsAt(end);
+        // Property names, `name(…) {` methods and `set name(…)` accessors only share the spelling.
+        if (executable[next] === ":" && "{,".includes(executable[prevNonWs[start]] ?? ";")) continue;
+        if (executable[next] === "(") {
+          const close = resolvedDelimiters.parenClose.get(next);
+          if (close !== undefined && /^[ \t]*\{/.test(executable.slice(close + 1, close + 65))) continue;
+        }
+        if (/^[ \t]+(?!(?:in|instanceof|of)(?![\p{ID_Continue}$]))[\p{ID_Start}$_]/u.test(executable.slice(end, end + 64))) continue;
+        const refPath = blockPathAtLocal(start);
+        if (declPath.length > refPath.length || !declPath.every((b, idx) => refPath[idx] === b)) continue;
+        // The visibility check also answers false inside `with` and after a `get`/`set` token (`= Reflect.set\nset(…)`),
+        // where nothing proves a shadow; keep those references.
+        const unprovable = getHasWithStmt() || /(?<![\p{ID_Continue}$])[gs]et\s*$/u.test(executable.slice(Math.max(0, start - 64), start));
+        if (!unprovable && !getIsBindingVisibleAt()(name, decl.namePos, declPath, start)) continue;
+        visit(start, end);
+      }
+      return true;
+    };
+    const mutatorCallRe = /((?:\s*\))*)\s*(?:\??\.\s*(call|apply|bind)\s*)?(?:\?\.\s*)?\(/y;
+    // `method` is null when a computed key (`methodKeySpan`) names the method.
+    const traceMutatorReference = (start, end, owner, method, methodKeySpan, depth) => {
+      mutatorCallRe.lastIndex = end;
+      const call = mutatorCallRe.exec(executable);
+      if (call && closersGroupReference(end, call[1])) {
+        recordMutatorCall(start, owner, method ?? undefined, methodKeySpan, call[2], mutatorCallRe.lastIndex - 1);
+        return;
+      }
+      if (isInertReference(start, end)) return;
+      if (method === null) {
+        entries.push({ start, owner, method: null, methodKeySpan, realArgs: null, analyzeMethodArgs, mutatingMethods });
+        return;
+      }
+      const alias = constAliasOf(start, end);
+      if (!alias || !forEachAliasReference(alias, depth, (lo, hi) => traceMutatorReference(lo, hi, owner, method, null, depth + 1))) {
+        pushUnresolved(start, owner);
+      }
+    };
+    // `const { set, assign: a } = Reflect`: trace the mutators it binds; false when one may bind another way.
+    const traceDestructuredMutators = (start, end, owner, depth) => {
+      const { lo } = widenOverGroupingParens(start, end);
+      const eq = prevNonWs[lo];
+      const patternClose = eq >= 0 && executable[eq] === "=" ? prevNonWs[eq] : -1;
+      if (patternClose < 0 || executable[patternClose] !== "}") return false;
+      const props = splitTopLevelItems((openOf.get(patternClose) ?? patternClose) + 1, patternClose);
+      if (!props) return false;
+      for (const prop of props) {
+        const text = executable.slice(prop.lo, prop.hi);
+        const key = /^\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*(?=[:=]|$)/u.exec(text);
+        if (!key) return false;
+        if (!mutatingMethods[owner].test(key[1])) continue;
+        const binding = /^(\s*(?:[\p{ID_Start}$_][\p{ID_Continue}$]*\s*:\s*)?)([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*$/u.exec(text);
+        const decl = binding && findConstBinding(binding[2], prop.lo + binding[1].length);
+        if (!decl || !forEachAliasReference({ name: binding[2], decl }, depth, (refLo, refHi) =>
+          traceMutatorReference(refLo, refHi, owner, key[1], null, depth + 1))) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const ownerMemberRe = /((?:\s*\))*)\s*(?:\??\.\s*([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[)/y;
+    const traceOwnerReference = (start, end, owner, depth) => {
+      ownerMemberRe.lastIndex = end;
+      const member = ownerMemberRe.exec(executable);
+      if (member && closersGroupReference(end, member[1])) {
+        const memberEnd = ownerMemberRe.lastIndex;
+        if (member[2] !== undefined) {
+          if (mutatingMethods[owner].test(member[2])) traceMutatorReference(start, memberEnd, owner, member[2], null, depth);
+          return;
+        }
+        const closeBracket = resolvedDelimiters.bracketClose.get(memberEnd - 1);
+        if (closeBracket === undefined) {
+          pushUnresolved(start, owner);
+          return;
+        }
+        const { lo: keyLo, hi: keyHi } = stripOuterParensSpan(executable, memberEnd, closeBracket, resolvedDelimiters.parenClose);
+        const method = resolvePureStaticPropertyKey(executable, rawSource, keyLo, keyHi, resolvedDelimiters);
+        if (method === undefined) traceMutatorReference(start, closeBracket + 1, owner, null, { keyLo, keyHi }, depth);
+        else if (mutatingMethods[owner].test(method)) traceMutatorReference(start, closeBracket + 1, owner, method, null, depth);
+        return;
+      }
+      // `Object(value)` converts its argument and `{ Object: … }` is a property name.
+      const next = nextNonWsAt(end);
+      if (executable[next] === "(" || (executable[next] === ":" && "{,".includes(executable[prevNonWs[start]] ?? ";"))) return;
+      if (isInertReference(start, end) || traceDestructuredMutators(start, end, owner, depth)) return;
+      const alias = constAliasOf(start, end);
+      if (!alias || !forEachAliasReference(alias, depth, (lo, hi) => traceOwnerReference(lo, hi, owner, depth + 1))) {
+        pushUnresolved(start, owner);
+      }
+    };
+    const ownerRe = /(?<![\w$.])(?:(?:window|globalThis|self)(?:\s*\))*\s*\??\.\s*)?(Object|Reflect)(?![\p{ID_Continue}$])/gu;
+    for (const m of executable.matchAll(ownerRe)) {
+      if (prevNonWs[m.index] >= 0 && executable[prevNonWs[m.index]] === ".") continue;
+      traceOwnerReference(m.index, m.index + m[0].length, m[1], 0);
     }
     globalReflectiveWrites = entries;
     return globalReflectiveWrites;
@@ -8260,7 +8405,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     if (/^Object\s*\.\s*create\s*\(\s*null\s*\)$/.test(target)) {
       return allowObjectCreate && isUnwrittenObjectCreate();
     }
-    if (!/^[A-Za-z_$][\w$]*$/.test(target) || seen.has(target)) return false;
+    if (!/^[A-Za-z_$][\w$]*$/.test(target) || seen.has(target) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
     if (/^(?:document|(?:HTML)?Document|Node|EventTarget|Object|Function|window|globalThis|self)$/.test(target)) return false;
     const targetEsc = target.replace(/\$/g, "\\$");
     const shadowRe = new RegExp(
