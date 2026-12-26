@@ -3442,6 +3442,9 @@
             noteFontSize: 16,
           },
         });
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
         for (const el of document.querySelectorAll('.diagram-canvas')) {
           const id = el.dataset.diagramId;
           try {
