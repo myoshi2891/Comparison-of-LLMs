@@ -6,6 +6,20 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー5件: 監査の computed access・Google 料金の日付・図のフォント待ち（2026-12-26）
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - 未解決のキーに続く `['call']`・`['apply']`・`['bind']` の呼び出しを、`.call(…)` などと同じく dispatch の可能性ありとする。`dispatchEvent` ではないと証明できるキーは、これまでどおり対象外。
+  - `obj. key = …` のように空白や改行を挟んだメンバー名を、`key` 束縛への書き込みに数えない。`1.` の直後の改行と `[... key]` は、本物の書き込みとして検出を維持する。
+  - `[x = key] = []` の `key` は既定値の読み取りとして扱う。`[key = 1] = values` と、既定値の中の代入は書き込みのまま。
+- `providers/google.py`: `scrape()` が UTC 日付を1回だけ取得し、全モデルとエイリアスの解決に使う。実行中に日付が変わると、3.8 Flash と 3.7 Flash（エイリアス）の価格が食い違う可能性があった。価格データは変更していない。
+- `Gemini-robotics-2-5-guide.html`: 図の描画前に `document.fonts.ready` を待つ。現在このページは Web フォントを読み込まないため、予防的な対応。
+- 検証: 追加した3テストは、修正前に失敗することを確認した。監査 **244件**（6分割で並列実行）、pytest **285件＋39 subtests** が成功。原本67件（`archive/` とルート直下のHTML）の監査出力と、そこに含まれるスクリプト79本の dispatch 判定は修正前と同一。
+  - 描画スクリプトの解析まで進む Fable 5.2 の原本は、修正前後とも未解決。このため図ソース解決への影響は、追加テストの CLI ケースと既存の監査テストで確認した。
+- 未対応（今回の変更前からある問題）:
+  - Fable 5.2 の原本監査が exit 1。CLASSDEFS の未解決10件は `025423fa`（2026-11-22）から続いている。ほかに原本と `page.tsx` の本文の差が9件ある。
+  - 監査は `[...key] = …` を書き込みとして検出せず、`({ [key]: x } = {})` の `key` を書き込みと誤認する。
+
 ## レビュー4件: ガードレール図・長い入力の単価・ER の訳語（2026-12-26）
 
 - `Gemini-decisions-api-guide`: Step 9-1 の図を `screen_input` に合わせて3分岐にした。転送するのは、注入の確率が 0.5 未満かつ confidence が THRESHOLD 以上のときだけ。HTML の2か所と Markdown の計3か所は同じ内容。
