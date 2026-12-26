@@ -6,6 +6,13 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー3件: OpenAI の同一モデル名の繰り返し・監査フィクスチャ・Robotics の更新日（2026-12-26）
+
+- `providers/openai.py`: 価格の後ろに同じモデル名が続いても、その価格を無効にしない。`<p>GPT-6.2 Sol $9.00 / 1M input, GPT-6.2 Sol output $19.00</p>` のような完全なレコードが fallback に落ちていた。別モデルと未登録の派生版（`GPT-6.2 Sol Pro` など）が続く場合は、これまでどおり採用しない。価格データは変更していない。
+- `audit_source_formats.test.mjs`: `Object.create` を差し替えるフィクスチャを、`document` を返すブロック本体のアロー関数にした。式本体のアロー関数は別の制限で未解決になるため、差し替えの検出を無効にしてもテストが通っていた。監査スクリプトは変更していない。
+- `Gemini-robotics-2-5-guide`: Markdown のタイトル直下に最終更新日を追加し、末尾の「最終更新」（HTML・Markdown）も 2026-12-26 に揃えた。調査基準日 2026-11-15 は変更していない。
+- 検証: 追加した正例12件は、修正前に失敗することを確認した。pytest **299件＋39 subtests** が成功。監査 **244件**（6分割で並列実行）も成功。
+
 ## レビュー5件: 監査の computed access・Google 料金の日付・図のフォント待ち（2026-12-26）
 
 - 原本監査（`audit_source_parity.mjs`）:
