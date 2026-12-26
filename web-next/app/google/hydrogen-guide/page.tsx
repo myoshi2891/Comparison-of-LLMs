@@ -1029,6 +1029,33 @@ export default function Gemini4HydrogenGuidePage() {
                 {"\n"}
                 <span className={styles.codeLine}>
                   {"        "}
+                  <span className="hljs-keyword">{"if"}</span>
+                  {" text:"}
+                </span>
+                {"\n"}
+                <span className={styles.codeLine}>
+                  {"            "}
+                  <span className="hljs-keyword">{"with"}</span>{" "}
+                  <span className="hljs-built_in">{"open"}</span>
+                  {"("}
+                  <span className="hljs-string">
+                    {'f"partial-'}
+                    <span className="hljs-subst">{"{interaction_id}"}</span>
+                    {'.txt"'}
+                  </span>
+                  {", "}
+                  <span className="hljs-string">{'"w"'}</span>
+                  {", encoding="}
+                  <span className="hljs-string">{'"utf-8"'}</span>
+                  {") "}
+                  <span className="hljs-keyword">{"as"}</span>
+                  {" f:"}
+                </span>
+                {"\n"}
+                <span className={styles.codeLine}>{"                f.write(text)"}</span>
+                {"\n"}
+                <span className={styles.codeLine}>
+                  {"        "}
                   <span className="hljs-comment">
                     {
                       "# 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。"
@@ -1147,33 +1174,6 @@ export default function Gemini4HydrogenGuidePage() {
                   {"            "}
                   <span className="hljs-keyword">{"continue"}</span>
                 </span>
-                {"\n"}
-                <span className={styles.codeLine}>
-                  {"        "}
-                  <span className="hljs-keyword">{"if"}</span>
-                  {" text:"}
-                </span>
-                {"\n"}
-                <span className={styles.codeLine}>
-                  {"            "}
-                  <span className="hljs-keyword">{"with"}</span>{" "}
-                  <span className="hljs-built_in">{"open"}</span>
-                  {"("}
-                  <span className="hljs-string">
-                    {'f"partial-'}
-                    <span className="hljs-subst">{"{interaction_id}"}</span>
-                    {'.txt"'}
-                  </span>
-                  {", "}
-                  <span className="hljs-string">{'"w"'}</span>
-                  {", encoding="}
-                  <span className="hljs-string">{'"utf-8"'}</span>
-                  {") "}
-                  <span className="hljs-keyword">{"as"}</span>
-                  {" f:"}
-                </span>
-                {"\n"}
-                <span className={styles.codeLine}>{"                f.write(text)"}</span>
                 {"\n"}
                 <span className={styles.codeLine}>
                   {"        "}
