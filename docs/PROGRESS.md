@@ -15,9 +15,13 @@
 - `Gemini-decisions-api-guide.html`（`6bc89946`）: `rootMargin` の％は仕様上、幅を基準に解決される。境界線を高さの25%に保つため、px で渡し、リサイズ時に監視を作り直す。
 - Carbon の `TocObserver.tsx`（`39907e04`）: ドロワーを開いている間はヘッダーも `inert` で、クリックは届かない。機能していなかったヘッダー連動を削除し、「先にドロワーを閉じる」を契約にした。テストもこの契約に書き換えた。共有の `DrawerTocObserver` はヘッダーを `inert` にしないため変更していない。
 - 本ファイル: 現在のステータスと再開プロンプトの最新実装 HEAD を `7917534e` に更新した。
-- 検証: 監査の追加2テストは、修正前に失敗することを確認した。監査 **246件**（8分割で並列実行）、全体 Vitest **246 files／3,233 tests**（5分割で並列実行）、`bun run typecheck`、変更した2ファイルの Biome が成功。原本67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。目次はスタブの DOM で、リサイズ前後の境界線を確認した。
+- 検証: 監査の追加2テストは、修正前に失敗することを確認した。監査 **246件**（8分割で並列実行）、全体 Vitest **246 files／3,233 tests**（5分割で並列実行）、`bun run typecheck`、変更した2ファイルの Biome、pytest **299件＋39 subtests** が成功。原本67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。目次はスタブの DOM で、リサイズ前後の境界線を確認した。
 - 未検証: `bun run build` と、実ブラウザでの目次・ドロワーの動作。
-- 未対応（今回の変更前からある問題）: `document.createElement` などの差し替えを調べる別の解析は、`const set = Reflect.set; set(document, 'createElement', fn)` のような別名を検出しない。
+- 未対応（今回の変更前からある問題）:
+  - `bun run lint` が exit 1。`web-next/tests/setup.ts` の空ブロック4件（`noEmptyBlockStatements`、`64f50eb4` で追加）による。
+  - `document.createElement` などの差し替えを調べる別の解析は、`const set = Reflect.set; set(document, 'createElement', fn)` のような別名を検出しない。
+  - 同じ解析は1段ごとに全宣言を走査し直すため、別名の連鎖が長いと遅い（1,000段で約1.5秒、2,000段で約5秒）。深さの上限によりクラッシュはしない。追加テストはこの経路だけ1,000段にしている。
+  - Carbon のドロワーを開いている間、「目次」ボタンは見えているが `inert` な本文の中にあり、クリックでは閉じられない。閉じるボタン・背景・Escape・目次リンクでは閉じられる。
 
 ## レビュー3件: OpenAI の同一モデル名の繰り返し・監査フィクスチャ・Robotics の更新日（2026-12-26）
 
