@@ -6,6 +6,16 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー2件: 監査の CRLF の行継続と `var` の再宣言（2026-12-27）
+
+- 原本監査（`audit_source_parity.mjs`、`96192a01`）:
+  - 引用符付き文字列の `\` の後の CRLF を、1つの行継続として読む。以前は LF で文字列が終わったと誤認し、`window['dispatch\⏎Event'](…)` を見逃していた。dispatch 判定で文字列を読む正規表現2か所も同様に直し、分割代入の算出キーにも対応した。LF と CR だけの行継続は、これまでどおり動く。
+  - `function other() {}` と同じスコープにある初期化子なしの `var other;` を、別の束縛とみなさない。宣言の順序は問わない。以前は `removeEventListener(…, other)` を未解決としていた。初期化子・代入・分割代入・`for` 頭部の `var`、`let`／`class` との重複は、未解決のまま。
+- 検証: 追加した2テストは修正前に失敗した（`67894119`）。レキサー・正規表現2か所・再宣言の統合は、外すといずれかのテストが失敗する。監査 **255件**（8分割で並列実行）が成功。原本の HTML 67件と Markdown 75件の監査出力、スクリプト277本の dispatch 判定は、修正前と同一（CR を含む原本はない）。`web-next/` と `scraper/` は変更していないため、Vitest と pytest は再実行していない。
+- 未対応（今回の変更前からある問題）:
+  - 見逃す側の誤り: `const s = document.querySelector('#c1 script'); s.textContent = 'x'` による図ソースの書き換え、`document['removeEventListener'](…)` による削除、イベント名に行継続を含む `removeEventListener` を検出せず、一致と判定する。
+  - 止まる側の誤り: 描画関数自身を `var draw;` で再宣言した場合と、再宣言した関数の `other.bind(…)` を削除に渡した場合は、未解決になる。
+
 ## レビュー1件: Carbon のドロワーを開いたときのフォーカス先（2026-12-27）
 
 - Carbon の `TocObserver.tsx`（`d866641e`）: モバイルのドロワーを開いたとき、常に先頭ではなく、現在地の目次リンク（`aria-current="location"`）へフォーカスする。現在地がなければ先頭のリンク、リンクがなければ閉じるボタンへ移す。
@@ -741,7 +751,7 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `d866641e`（2026-12-27 の Carbon のフォーカス修正までコミット済み）。
+- **最新実装 HEAD**: `96192a01`（2026-12-27 の監査の CRLF・`var` 再宣言の修正までコミット済み）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
     - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
@@ -1229,7 +1239,7 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: d866641e（2026-12-27 の Carbon のフォーカス修正までコミット済み）。
+最新実装HEAD: 96192a01（2026-12-27 の監査の CRLF・var 再宣言の修正までコミット済み）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
 次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices
