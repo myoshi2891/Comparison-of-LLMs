@@ -3761,6 +3761,7 @@ function hasSyntheticDispatchInScope({
   isBindingVisibleAt = null,
   writeIndexes = null,
   segments = [],
+  isClassic = false,
 }) {
   if (/(?<![\p{ID_Continue}$])dispatchEvent(?![\p{ID_Continue}$])/u.test(executable)) return true;
   const resolvedDelimiters = delimiters ?? pairCodeDelimiters(executable);
@@ -4145,6 +4146,8 @@ function hasSyntheticDispatchInScope({
   const GLOBAL_OBJECT_RE = /^(?:window|globalThis|self)$/;
   // Assignments whose whole value is a global object or a bare identifier: name -> [{ pos, value, valuePos }].
   // Only this positive evidence makes a receiver an alias; unknown receivers stay ordinary (`rows[i]`).
+  // In a classic script `window.name = …` also assigns the global binding `name` (viaGlobal), whatever
+  // binding of that name is in scope at the write.
   let aliasAssignments = null;
   const getAliasAssignments = () => {
     if (aliasAssignments) return aliasAssignments;
@@ -4152,15 +4155,29 @@ function hasSyntheticDispatchInScope({
     const ident = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*`;
     const continuesExpr = String.raw`\.(?!\d)|[[(\x60&*/%^<>]|\?(?!\?)|\|(?!\|)|==|=>|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$])`;
     // The value is matched in a lookahead so each link of `a = b = window` is collected.
-    const assignRe = new RegExp(
-      String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})\s*=(?![=>])` +
-      String.raw`(?=(\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)*)(${ident})(?![\p{ID_Continue}$\u200C\u200D])(?!\s*(?:${continuesExpr})|(?:\s*\))+\s*(?:\.(?!\d)|\?\.|\[)))`,
-      "gu"
-    );
-    for (const m of executable.matchAll(assignRe)) {
-      const list = aliasAssignments.get(m[1]) ?? [];
-      list.push({ pos: m.index, value: m[3], valuePos: m.index + m[0].length + m[2].length });
-      aliasAssignments.set(m[1], list);
+    const assignValue =
+      String.raw`\s*=(?![=>])` +
+      String.raw`(?=(\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)*)(${ident})(?![\p{ID_Continue}$\u200C\u200D])(?!\s*(?:${continuesExpr})|(?:\s*\))+\s*(?:\.(?!\d)|\?\.|\[)))`;
+    const add = (name, pos, m, prefix, value, viaGlobal) => {
+      const list = aliasAssignments.get(name) ?? [];
+      list.push({ pos, value, valuePos: m.index + m[0].length + prefix.length, viaGlobal });
+      aliasAssignments.set(name, list);
+    };
+    const assignRe = new RegExp(String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})${assignValue}`, "gu");
+    for (const m of executable.matchAll(assignRe)) add(m[1], m.index, m, m[2], m[3], false);
+    if (!isClassic) return aliasAssignments;
+    const memberRe = new RegExp(String.raw`(?:\.\s*(?:window|globalThis|self)\s*)*(?:\.\s*(${ident})(?![\p{ID_Continue}$\u200C\u200D])|\[)`, "gu");
+    const assignValueRe = new RegExp(assignValue, "uy");
+    for (const member of executable.matchAll(memberRe)) {
+      const memberEnd = member.index + member[0].length;
+      const close = member[1] === undefined ? resolvedDelimiters.bracketClose.get(memberEnd - 1) : memberEnd - 1;
+      if (close === undefined) continue;
+      assignValueRe.lastIndex = close + 1;
+      const m = assignValueRe.exec(executable);
+      if (!m || !GLOBAL_OBJECT_RE.test(receiverIdentifierBefore(member.index)?.name ?? "")) continue;
+      // An unproven key on a global object is already unresolved where the access itself is checked.
+      const name = member[1] ?? resolveProvenKey(memberEnd, close, provenMemo, budget);
+      if (typeof name === "string") add(name, member.index, m, m[1], m[2], true);
     }
     return aliasAssignments;
   };
@@ -4179,7 +4196,7 @@ function hasSyntheticDispatchInScope({
         const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
         for (const binding of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
           const list = variableDeclarations.get(binding.name) ?? [];
-          list.push({ pos: binding.pos, path });
+          list.push({ pos: binding.pos, path, kind: kw[1] });
           variableDeclarations.set(binding.name, list);
         }
       }
@@ -4200,19 +4217,37 @@ function hasSyntheticDispatchInScope({
     const fn = resolvedVarScopes.filter(f => f.start <= pos && pos < f.end && functionHeaderBindsName(executable, f, name)).at(-1);
     return fn ? -2 - fn.start : -1;
   };
+  // Whether `name` at `pos` is the binding a classic `window.name = …` assigns: undeclared, or a top-level
+  // var/function. Top-level let/const/class and inner bindings are not properties of the global object.
+  const refersToClassicGlobal = (name, pos) => {
+    const globalDeclarations = new Set(
+      getVariableDeclarations(name).filter(d => d.kind === "var" && d.path.length === 0).map(d => d.pos)
+    );
+    for (const kw of matchDeclarationKeywords(executable)) {
+      if (!kw[1].startsWith("function")) continue;
+      const afterKw = kw.index + kw[0].length;
+      const id = /^\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)/u.exec(executable.slice(afterKw));
+      if (id?.[1] !== name || blockPathAt(kw.index).length > 0) continue;
+      globalDeclarations.add(afterKw + id[0].length - name.length);
+    }
+    return isBindingVisibleAt(name, -1, [], pos, globalDeclarations);
+  };
   const isWindowAlias = (name, pos, seen = new Set(), depth = 0) => {
     const assignments = getAliasAssignments().get(name);
     if (!assignments) return false;
     if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
     if (typeof isBindingVisibleAt !== "function") return true;
     const binding = resolveBindingId(name, pos);
+    let isGlobal;
     return assignments.some(a => {
-      if (seen.has(a.pos) || resolveBindingId(name, a.pos) !== binding) return false;
+      if (seen.has(a.pos)) return false;
+      if (a.viaGlobal ? !(isGlobal ??= refersToClassicGlobal(name, pos)) : resolveBindingId(name, a.pos) !== binding) return false;
       seen.add(a.pos);
       return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen, depth + 1);
     });
   };
-  const isGlobalWindowReceiver = openIdx => {
+  // The plain identifier, optionally grouped in parens, that a member access at `openIdx` reads from.
+  const receiverIdentifierBefore = openIdx => {
     let end = openIdx;
     while (end > 0 && /\s/.test(executable[end - 1])) end--;
     if (end >= 2 && executable[end - 1] === "." && executable[end - 2] === "?") {
@@ -4222,19 +4257,22 @@ function hasSyntheticDispatchInScope({
     let start = 0;
     while (end > start && executable[end - 1] === ")") {
       const open = resolvedDelimiters.parenOpen.get(end - 1);
-      if (open === undefined || open < start) return false;
-      if (isNonGroupingParenPrefix(open)) return false;
+      if (open === undefined || open < start) return null;
+      if (isNonGroupingParenPrefix(open)) return null;
       start = open + 1;
       end--;
       while (end > start && /\s/.test(executable[end - 1])) end--;
     }
-    if (end <= start) return false;
+    if (end <= start) return null;
     const identStart = Math.max(identifierRunStart(executable, end - 1), start);
-    const ident = executable.slice(identStart, end);
     let beforeIdent = identStart - 1;
     while (beforeIdent >= 0 && /\s/.test(executable[beforeIdent])) beforeIdent--;
-    if (beforeIdent >= 0 && executable[beforeIdent] === ".") return false;
-    return GLOBAL_OBJECT_RE.test(ident) || isWindowAlias(ident, identStart);
+    if (beforeIdent >= 0 && executable[beforeIdent] === ".") return null;
+    return { name: executable.slice(identStart, end), pos: identStart };
+  };
+  const isGlobalWindowReceiver = openIdx => {
+    const receiver = receiverIdentifierBefore(openIdx);
+    return receiver !== null && (GLOBAL_OBJECT_RE.test(receiver.name) || isWindowAlias(receiver.name, receiver.pos));
   };
   const memo = new Map();
   const provenMemo = new Map();
@@ -5535,7 +5573,8 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
     }
     return withStatements;
   };
-  return (bindingName, bindingNameIndex, declPath, refIndex) => {
+  // `sameBinding` holds further declaration positions of the same binding (`var x; var x;`).
+  return (bindingName, bindingNameIndex, declPath, refIndex, sameBinding = null) => {
     const refPath = blockPathAt(refIndex);
     const esc = bindingName.replace(/\$/g, "\\$");
     // Reject declaration/method names that happen to be followed by `(`.
@@ -5621,7 +5660,7 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
         const idMatch = /^\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)/u.exec(executable.slice(afterKw));
         if (!idMatch || idMatch[1] !== bindingName) continue;
         const namePos = afterKw + idMatch[0].length - bindingName.length;
-        if (namePos === bindingNameIndex) continue;
+        if (namePos === bindingNameIndex || sameBinding?.has(namePos)) continue;
         if (!isDeclarationPosition(executable, kw.index)) {
           if (kind === "class") {
             let p = 0, br = 0, braceIdx = -1;
@@ -5654,7 +5693,7 @@ function createIsBindingVisibleAt(executable, braceFunctions, blockPathAt, isPat
         ? /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index))
         : null;
       for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null || /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index)))) {
-        if (binding.name !== bindingName || binding.pos === bindingNameIndex) continue;
+        if (binding.name !== bindingName || binding.pos === bindingNameIndex || sameBinding?.has(binding.pos)) continue;
         const rawShadowPath = blockPathAt(kw.index);
         if (forHead !== null) {
           const ext = findForLoopExtent(executable, forHead.index);
@@ -5709,6 +5748,7 @@ function hasSyntheticDispatchInScript(rawSource, isModule = false) {
     isPathPrefix,
     isBindingVisibleAt,
     writeIndexes,
+    isClassic: !isModule,
   });
 }
 
@@ -10042,6 +10082,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           isBindingVisibleAt,
           writeIndexes,
           segments: selectedScript.segments,
+          isClassic: selectedScript.classic,
         });
       const isPostDispatchLifecycleRegistration = (startPos, endPos, isFnExpr = false) => {
         if (addEvent !== "DOMContentLoaded") return false;

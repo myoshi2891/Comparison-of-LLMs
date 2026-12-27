@@ -6433,6 +6433,84 @@ test("separates computed-key reads and updates of a following target from writes
 	}
 });
 
+test("tracks window aliases assigned through classic global properties without crossing lexical or module bindings", () => {
+	const read = "const fire = w[getKey()]; fire.call(w, ev);";
+	const viaAlias = "const target = w; const fire = target[getKey()]; fire.call(target, ev);";
+	// 宣言済みの w は、module では window のプロパティにならない。
+	const declared = [
+		`var w; window.w = window; ${read}`,
+		`var w; window.w = window; ${viaAlias}`,
+		`var w; window.w = window; const target = window.w; const fire = target[getKey()]; fire.call(target, ev);`,
+		`var w; globalThis . w = (self); ${read}`,
+		`var w; globalThis.self.w = window; ${read}`,
+		`var w; window['w'] = window; ${read}`,
+		`var w; window.self[("w")] = window; ${read}`,
+		`var w; const p = 'w'; window[p] = window; ${read}`,
+		`var w; (window)['\\x77'] = window; ${read}`,
+		`var w; const root = window; window.w = root; ${read}`,
+		`var w, v; window.v = window.w = window; const fire = v[getKey()]; fire.call(v, ev);`,
+		`var w = null; var w; window.w = window; ${read}`,
+		`if (ready) { var w; } window.w = window; ${read}`,
+		`function w() {} window.w = window; ${read}`,
+		`function w(size = getSize()) {} window.w = window; ${read}`,
+		`var w; window.w = window; function run() { ${read} }`,
+		// 書き込み位置の内側の束縛は、更新先のグローバル束縛に影響しない。
+		`var w; function init() { let w = []; window.w = window; draw(w); } ${read}`,
+	];
+	for (const code of declared) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), true, `classic global property alias: ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `module isolation: ${code}`);
+	}
+	assert.equal(hasSyntheticDispatchInScript(`window.w = window; ${read}`, false), true, "undeclared classic global");
+
+	const controls = [
+		// トップレベルの let／const／class は window のプロパティではない。
+		`let w = []; window.w = window; ${read}`,
+		`const w = []; window.w = window; ${viaAlias}`,
+		`class w {} window['w'] = window; ${read}`,
+		// 読み取り位置で、内側の束縛がグローバル束縛を隠す。
+		`var w; window.w = window; function run() { var w = []; ${read} }`,
+		`var w; window.w = window; function run(w) { ${read} }`,
+		`var w; window.w = window; function run() { function w() {} ${read} }`,
+		`var w; window.w = window; { let w = []; ${read} }`,
+		`var w; window.w = window; { class w {} ${read} }`,
+		`var w; window.w = window; try { boot(); } catch (w) { ${read} }`,
+		"var w; window.w = window; const pick = w => w[getKey()];",
+		"var w; window.w = window; const pick = (w) => w[getKey()];",
+		"var w; window.w = window; for (const w of rows) draw(w[getKey()]);",
+		// window のプロパティ w への、window の代入ではない。
+		`var w; o.w = window; ${read}`,
+		`var w; o.window.w = window; ${read}`,
+		`var w; o['w'] = window; ${read}`,
+		`var w; o.window['w'] = window; ${read}`,
+		`var w; pick(window)['w'] = window; ${read}`,
+		`var w; window.v = window; ${read}`,
+		`var w; window['v'] = window; ${read}`,
+		`var w; const p = 'v'; window[p] = window; ${read}`,
+		`var w; window.w = rows; ${read}`,
+		`var w; window['w'] = rows; ${read}`,
+		`var w; window.w = window.rows; ${read}`,
+		`var w; log(window.w == window, window['w'] === window); ${read}`,
+	];
+	for (const code of controls) {
+		assert.equal(hasSyntheticDispatchInScript(code, false), false, `not a window alias (classic): ${code}`);
+		assert.equal(hasSyntheticDispatchInScript(code, true), false, `not a window alias (module): ${code}`);
+	}
+
+	// CLI のライフサイクル判定も同じ別名の一覧を使う。
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const status = (decl, attributes = "") =>
+		audit(
+			`${card}<script${attributes}>function draw() { const src = ${JSON.stringify(chart)}; mermaid.render('x', src); } document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', () => { document.removeEventListener('DOMContentLoaded', draw); }); ${decl} window.w = window; ${viaAlias}</script>`,
+			page,
+		).status;
+	assert.equal(status("var w;"), 1, "classic var updated through window");
+	assert.equal(status("let w = [];"), 0, "classic let is not a window property");
+	assert.equal(status("var w = [];", ' type="module"'), 0, "module var is not a window property");
+});
+
 test("bounds window-alias proofs and keeps deeper chains possibly global", () => {
 	const chain = (root, links) =>
 		`const a0 = ${root}; ${Array.from({ length: links }, (_, i) => `const a${i + 1} = a${i};`).join(" ")} const v = a${links}[pick()];`;
