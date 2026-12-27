@@ -10619,6 +10619,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (inner.some(enc => w < enc.body && parameterBindingsOf(enc).some(b => b.name === ident && b.pos === w))) return false;
           const target = collectCallbackBindings(ident, w)[0];
           if (!target || target.depth <= best.depth) return true;
+          // `with (window) { cb = draw; }` can reach the global binding past an inner `cb`.
+          if (hasEnclosingWith(w, target.path)) return true;
           // Sloppy mode copies a function declared in a block to the enclosing var binding.
           return target.kind === "function" && !callableInventory.some(enc => enc.body === target.path.at(-1));
         });
