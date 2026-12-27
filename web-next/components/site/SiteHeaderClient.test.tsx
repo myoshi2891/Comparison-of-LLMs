@@ -302,14 +302,17 @@ describe("SiteHeaderClient mega menu aria-expanded", () => {
       .filter((t) => t.getAttribute("aria-expanded") === "true")
       .map((t) => t.textContent);
 
-  // jsdom は :hover を再現しないため、対象のカテゴリだけが :hover に一致するようにする。
+  // jsdom は :hover を再現せず、キーボードで得た :focus-visible もマウスイベントのたびに解除する。
+  // ブラウザと同じく、対象のカテゴリだけを :hover に一致させ、フォーカスがある間は :focus-visible を保つ。
   let hovered: HTMLElement | null = null;
   const hover = (name: string | null) => {
-    const matches = Element.prototype.matches;
+    const { matches, querySelector } = Element.prototype;
     const mega = document.querySelector(".ch-megamenu") as HTMLElement;
     for (const li of document.querySelectorAll<HTMLElement>("li.ch-subdropdown")) {
       li.matches = (selector: string) =>
         selector === ":hover" ? li === hovered : matches.call(li, selector);
+      li.querySelector = (selector: string) =>
+        querySelector.call(li, selector.replace(":focus-visible", ":focus"));
     }
     hovered = name === null ? null : category(name).li;
     if (hovered) fireEvent.mouseOver(hovered);

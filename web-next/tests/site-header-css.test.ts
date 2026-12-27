@@ -24,13 +24,16 @@ const MOBILE = "(width <= 1200px)";
 type Decls = Record<string, string>;
 
 /**
- * Collapses whitespace so multi-line CSS values compare deterministically.
+ * Collapses whitespace, including just inside parentheses, so multi-line CSS compares deterministically.
  *
  * @param value - The raw selector or declaration value
  * @returns The value with whitespace runs collapsed to single spaces
  */
 function norm(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (paren) => paren.trim())
+    .trim();
 }
 
 /**
