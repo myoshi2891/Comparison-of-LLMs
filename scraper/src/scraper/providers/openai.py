@@ -35,27 +35,31 @@ _PER_MILLION = (
     rf"(?!{_SP}(?:char|image|pixel|request|call|quer|page|second|minute))"
 )
 # それ以外の単位（"/ 1K" / "per token" / "/ image" など）。"input / output" のような区切りの `/` は単位ではない。
-_OTHER_UNIT = (
-    rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
-    rf"|/{_SP}(?!{_PER_MILLION}|input\b|output\b|cached?\b)[a-z\d]"
-)
+_PER_OTHER = rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
+_OTHER_UNIT = rf"{_PER_OTHER}|/{_SP}(?!{_PER_MILLION}|input\b|output\b|cached?\b)[a-z\d]"
+# 価格より前では、"text/image" のような `/` を単位と取り違えないよう、`/` は 1,000 トークン単位だけを見る。
+_LABEL_UNIT = rf"{_PER_OTHER}|/{_SP}(?:(?:1{_SP})?k|1,?000(?!,?000)|thousand|tokens?)\b"
 # 標準入力の価格は、output・cached のラベルと、別の区分・単位の表記を越えて探さない。
-_NOT_INPUT = rf"\b(?:output|cached?)\b|{_TIER}|{_OTHER_UNIT}"
+_NOT_INPUT = rf"\b(?:output|cached?)\b|{_TIER}|{_LABEL_UNIT}"
 _INPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_INPUT}")
-_GAP = bounded_gap(rf"{_RECORD_END}|{_TIER}|{_OTHER_UNIT}")
+_GAP = bounded_gap(rf"{_RECORD_END}|{_TIER}|{_LABEL_UNIT}")
 # 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
 # ブロックの先頭からモデル名までを、別モデル名とブロックの区切りを挟まずに読む。
 _BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
-_REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_OTHER_UNIT}")
-# 価格の後ろに、次の欄より先に別の区分・単位が付いていれば、100 万トークンあたりの標準価格ではない。
-# "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
+_REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_LABEL_UNIT}")
+# 100 万トークンあたりの標準価格ではない価格を除く。
+# - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
+# - 区分は、次の欄より先に現れるものを見る。同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように
+#   自分の価格を持つ区分名は、次の欄のラベルなので除く。
+_UNIT_LEAD = rf"(?:(?!{_RECORD_END})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
+_INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 _NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
 _NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:output|cached?)\b")
 _IS_STANDARD = (
-    rf"(?!{_NEXT_FIELD_GAP}"
-    rf"(?:{_TIER}(?!{_SP}(?::{_SP}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$))|{_OTHER_UNIT}))"
+    rf"(?!{_UNIT_LEAD}(?:{_OTHER_UNIT}))"
+    rf"(?!{_NEXT_FIELD_GAP}{_TIER}(?!{_INLINE_SP}(?::{_SP}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$)))"
 )
 # 価格の後ろに続く最初のモデル名までを、ブロックの区切り・改行・レコードを区切る `;` を挟まずに読む。
 # 文字参照（&nbsp; など）の `;` は区切りではないため、参照全体を 1 単位として読む。
