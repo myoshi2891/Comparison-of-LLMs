@@ -2989,10 +2989,12 @@ F --> G["本番トラフィックで定期的に再校正"]`,
                 el.style.whiteSpace = 'normal';
                 const svgEl = el.querySelector('svg');
                 if (svgEl) {
+                  // width 属性を外して auto にすると、小さい図が列幅まで引き伸ばされる
+                  const naturalWidth = svgEl.getAttribute('width');
                   svgEl.removeAttribute('width');
                   svgEl.removeAttribute('height');
                   svgEl.style.display = 'block';
-                  svgEl.style.width = 'auto';
+                  svgEl.style.width = naturalWidth ? naturalWidth + 'px' : 'auto';
                   svgEl.style.maxWidth = '100%';
                   svgEl.style.height = 'auto';
                   svgEl.style.margin = '0 auto';
