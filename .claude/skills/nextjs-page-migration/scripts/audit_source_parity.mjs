@@ -309,16 +309,27 @@ function isSpacedMemberName(executable, index) {
 }
 
 /**
- * True when `eval` can give the binding declared at `declIndex` another value at `refIndex`. Evaluated
- * code can assign any `let`/`var`; a `const` can only be shadowed, by a `var` that a direct eval adds to a
- * function enclosing the reference but not the declaration.
+ * True when `eval` can give the binding declared at `declIndex` another value at `refIndex`. Code evaluated
+ * within the scope of a `let`/`var` (`declPath`) can assign it, also when `eval` is looked up by its name
+ * (`window['eval']`, `Reflect.get(window, 'eval')`). A `const` can only be shadowed, by a `var` that a direct
+ * eval adds to a function enclosing the reference but not the declaration.
  */
-function evalCanRebind(executable, kind, declIndex, refIndex, scopes) {
-  return Array.from(executable.matchAll(EVAL_REFERENCE_RE)).some(m =>
-    kind !== "const" ||
-    scopes.some(f => f.start <= m.index && m.index < f.end && f.start <= refIndex && refIndex < f.end &&
-      !(f.start <= declIndex && declIndex < f.end))
-  );
+function evalCanRebind({ executable, rawSource, kind, declIndex, declPath, refIndex, scopes, blockPathAt }) {
+  const references = Array.from(executable.matchAll(EVAL_REFERENCE_RE), m => m.index);
+  if (kind === "const") {
+    return references.some(at =>
+      scopes.some(f => f.start <= at && at < f.end && f.start <= refIndex && refIndex < f.end &&
+        !(f.start <= declIndex && declIndex < f.end))
+    );
+  }
+  for (const m of rawSource.matchAll(/(['"\x60])eval\1/g)) {
+    // Inside another string or a comment the quote itself is masked.
+    if (executable[m.index] === m[1]) references.push(m.index);
+  }
+  return references.some(at => {
+    const path = blockPathAt(at);
+    return declPath.every((block, i) => path[i] === block);
+  });
 }
 
 function findMatchingOpenParen(src, closeParen) {
@@ -4053,7 +4064,10 @@ function hasSyntheticDispatchInScope({
       const cacheKey = `${execSlice}@${best.namePos}`;
       if (active.has(cacheKey)) return undefined;
       if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
-      if (evalCanRebind(executable, best.dm[1], best.dm.index, lo, resolvedVarScopes)) return undefined;
+      if (evalCanRebind({
+        executable, rawSource, kind: best.dm[1], declIndex: best.dm.index, declPath: best.declPath,
+        refIndex: lo, scopes: resolvedVarScopes, blockPathAt,
+      })) return undefined;
       const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
       active.add(cacheKey);
       let val;
@@ -8627,6 +8641,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     }
     if (!isPathPrefixLocal(declPath, reflectPathAt(refPos))) return false;
     if (!getUnrelatedVisibility()(target, decl.namePos, declPath, refPos)) return false;
+    if (evalCanRebind({
+      executable, rawSource, kind: decl.kind, declIndex: decl.kwIndex, declPath,
+      refIndex: refPos, scopes: reflectScopes, blockPathAt: reflectPathAt,
+    })) return false;
     const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + target.length));
     if (!eqMatch) return false;
     const rhsStart = decl.namePos + target.length + eqMatch[0].length;
@@ -9065,7 +9083,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const cacheKey = `${execSlice}@${best.namePos}`;
         if (active.has(cacheKey)) return undefined;
         if (!getUnrelatedVisibility()(execSlice, best.namePos, best.declPath, lo)) return undefined;
-        if (evalCanRebind(executable, best.dm[1], best.dm.index, lo, scopes)) return undefined;
+        if (evalCanRebind({
+          executable, rawSource, kind: best.dm[1], declIndex: best.dm.index, declPath: best.declPath,
+          refIndex: lo, scopes, blockPathAt: reflectPathAt,
+        })) return undefined;
         const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
         active.add(cacheKey);
         try {
@@ -9249,7 +9270,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     return reflectiveCalls !== null && reflectiveCalls.every(({ args, isReflectSet }) => {
       if (args.length === 0 || args.some(a => a.text.startsWith("..."))) return false;
       if (!isProvenUnrelatedTarget(args[0].text, args[0].start, new Set(), { allowObjectCreate: true, disallowSetters: isReflectSet })) return false;
-      return !(isReflectSet && args.length >= 4 && args[3].text !== "" &&
+      return !(isReflectSet && args.length >= 4 &&
         !isProvenUnrelatedTarget(args[3].text, args[3].start, new Set(), { allowObjectCreate: true, disallowSetters: true }));
     });
   };
@@ -9300,6 +9321,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           depth--;
         }
       }
+      // An empty list or a trailing comma leaves an empty last item that is not an argument.
+      if (args.at(-1).text === "") args.pop();
       calls.push({ args, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
     }
     return calls;
