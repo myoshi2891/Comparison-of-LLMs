@@ -6875,6 +6875,43 @@ test("keeps identifier keys unresolved when direct eval can rebind them", () => 
 	assert.equal(laterNoteStatus("let key = 'title'; document[key] = null;"), 0, "unchanged creator key");
 });
 
+test("keeps receivers and keys unresolved when a named or looked-up eval can rebind them", () => {
+	const swap = '"g = document"';
+	const write = "g.createElement = null;";
+	for (const body of [
+		`let g = {}; eval(${swap}); ${write}`,
+		`var g = {}; eval(${swap}); Reflect.set(g, 'createElement', null);`,
+		`let g = {}; (0, eval)(${swap}); ${write}`,
+		`let g = {}; Reflect.apply(eval, null, [${swap}]); ${write}`,
+		`let g = {}; window['eval'](${swap}); ${write}`,
+		`let g = {}; window[\`eval\`](${swap}); ${write}`,
+		`let g = {}; Reflect.get(window, 'eval')(${swap}); ${write}`,
+		`let g = {}; eval(${swap}); const h = g; h.createElement = null;`,
+		`function run() { let g = {}; eval(${swap}); ${write} } run();`,
+		// sloppy の関数内の eval は、外側の const を隠す var を作れる。
+		`const g = {}; function run() { eval("var g = document"); ${write} } run();`,
+	]) {
+		assert.equal(laterNoteStatus(body), 1, `eval may rebind the receiver: ${body}`);
+	}
+	for (const body of [
+		`let g = {}; ${write}`,
+		`const g = {}; eval("1 + 1"); ${write}`,
+		`const g = {}; window['eval']("1 + 1"); ${write}`,
+		`let g = {}; parser.eval("1 + 1"); ${write}`,
+		`let g = {}; log("run 'eval' later"); ${write}`,
+		// 別の関数の中の eval からは、この関数の変数は見えない。
+		`function run() { let g = {}; ${write} } function other() { eval("1 + 1"); } run();`,
+	]) {
+		assert.equal(laterNoteStatus(body), 0, `receiver stays proven: ${body}`);
+	}
+
+	const use = "window[key](0, 0);";
+	for (const call of ["window['eval'](code);", "Reflect.get(window, 'eval')(code);"]) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${call} ${use}`, false), true, `key: ${call}`);
+		assert.equal(hasSyntheticDispatchInScript(`const key = 'scrollTo'; ${call} ${use}`, false), false, `const key: ${call}`);
+	}
+});
+
 test("reads contextual keywords as receivers unless they delimit a loop header", () => {
 	const swap = name => `${name}.key = 'dispatch' + 'Event'; window[key]();`;
 	for (const name of ["of", "let", "yield", "await", "async", "root"]) {
@@ -7066,6 +7103,8 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		"{ const inner = 1; } Reflect.set({}, 'createElement', inner);",
 		"function outer() { function inner() {} } Reflect.set({}, 'createElement', inner);",
 		"Object.assign({}, { el: document.createElement('div'), x: missing });",
+		"Reflect.set({}, 'createElement', missing,);",
+		"Reflect.set({}, 'createElement', null, document,);",
 		"Object.assign({}, { el: document.createElement('div') }); Reflect.set({}, 'createElement', missing);",
 	]) {
 		assert.equal(laterNoteStatus(prefix), 1, `argument may throw: ${prefix}`);
@@ -7079,6 +7118,10 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		// 引数の中の作成メソッドも同じ判定を使うため、判定が自分自身を呼び続けないことを確かめる。
 		"Object.assign({}, { el: document.createElement('div') });",
 		"Reflect.set({}, 'el', document.createElement('i'));",
+		// 末尾のカンマは引数を増やさない。
+		"Reflect.set({}, 'createElement', null,);",
+		"Reflect.set({}, 'createElement', null, {}, /* 末尾 */ );",
+		"Object.assign({}, { createElement: null },);",
 		"const obj = {}; Object.defineProperty(obj, 'createElement', { value: 1 });",
 	]) {
 		assert.equal(laterNoteStatus(prefix), 0, `proven arguments: ${prefix}`);
