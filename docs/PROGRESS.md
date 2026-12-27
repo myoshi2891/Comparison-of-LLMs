@@ -2,9 +2,33 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-12-26**
+> - 最終更新日: **Updated 2026-12-27**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## レビュー12件: 監査の別名・束縛判定、ガイドの例、Web の余白と事前接続（2026-12-27）
+
+修正9件、見送り3件。
+
+- 原本監査（`audit_source_parity.mjs`、`7f9ac743`）:
+  - `window` の別名の証明を32段で打ち切り、それより深い連鎖は「グローバルの可能性あり」とする。以前は1,000段で約10秒かかっていた。
+  - `(document[getKey()])(…)`・`(document[getKey()]).call(…)` のように、括弧で囲んだ呼び出し対象も dispatch の可能性ありとする。`if (rows[key()]) (fn)()` や、`dispatchEvent` ではないと証明できるキーは対象外。
+  - `removeEventListener` のコールバックを判定するとき、内側の同名変数への書き込みを無視する。別の束縛だと証明できた場合に限り、`with` の中、`window.other = …`、`foo()` の改行後に続くブロック、ブロック内の関数宣言は未解決のまま。
+  - `for (var cb = draw; …)`・`for (var cb of …)` の `cb` を未代入とみなさず、未解決とする。以前は、削除された描画処理を見逃して一致と判定していた。
+  - CLI の対照フィクスチャから、例外を投げて `mermaid.render` に届かない `Object.defineProperty(undefined, …)` を外した。
+- `Gemini-4-Neon.md`（`30ed2528`）: 思考レベル比較のスクリプトで、`completed` でも思考・出力トークンのどちらかが数値でなければ失敗にする。`0` は受け入れる。
+- `Gemini-decisions-api-guide.html`（`b2421445`）: 図を Mermaid が出力した幅で表示する。`width` 属性を外して `auto` にしていたため、小さい図が列幅まで引き伸ばされる状態だった。
+- Hydrogen（`74cef551`・`23c4728b`）: 未定義だった `--header-height` を `.root` に定義し、見出しの余白を免責バナーの実測高さに連動させた。`scroll-margin-top` の式は規約とテストが固定しているため変えていない。
+- Carbon（`74cef551`・`23c4728b`）: `fonts.gstatic.com` への事前接続を削除した。スタイルシート2件と HTML 原本は変更していない。
+- 見送り:
+  - Carbon の `TocObserver.tsx` で `siteHeader` を `inert` の対象外にする案。`siteHeader` は存在せず、「先にドロワーを閉じる」契約（`714e7788`・`39907e04`）とも矛盾する。
+  - `providers/openai.py` の抽出範囲。`e33b4724` で対応済み。GPT-6 系8モデルで、価格がないときに隣のレコードの価格を拾わず fallback になることを確認した。
+  - 段階料金の表示。API 表の注記（`RATE_TIER_NOTICE`）が、表示単価だけの試算で長い入力の割増を含まないと明記済み。
+- 検証: 追加したテストは修正前に失敗することを確認した。監査の追加4テストは、10か所のガードを1つずつ外しても失敗する。監査 **251件**、全体 Vitest **246 files／3,234 tests**（5分割で並列実行）、`bun run typecheck`、`bun run lint`、pytest **299件＋39 subtests** が成功。原本67件の監査出力とスクリプト72本の dispatch 判定は、修正前と同一。Neon の例は `curl` をスタブにし、bash と zsh で8シナリオずつ確認した。
+- 未検証: `bun run build` と、実ブラウザでの図の幅・見出しの余白。
+- 未対応（今回の変更前からある問題）:
+  - `var { cb } = { cb: draw }` や `const [cb] = [draw]` で取り出したコールバックの削除を見逃し、一致と判定する。
+  - `function unused() { const draw = 1; }` のように、描画関数と同名の内側の変数があるだけで未解決になる（止まる側の誤り）。
 
 ## レビュー2件: 監査の算出キーと後置更新の誤検出（2026-12-26）
 
@@ -701,7 +725,7 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `831ec420`（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
+- **最新実装 HEAD**: `23c4728b`（2026-12-27 のレビュー12件までコミット済み）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
     - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
@@ -721,7 +745,7 @@
   - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-26 実測）
   - `bun run lint` ✅（全体 674 files、exit 0。2026-12-26 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,233 testsすべて成功**（2026-12-26 実測。`--shard` で6分割して並列実行）。型検査・全体lintも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,234 testsすべて成功**（2026-12-27 実測。`--shard` で5分割して並列実行）。型検査・全体lintも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
@@ -1189,7 +1213,7 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 831ec420（2026-12-26 のレビュー2件［Neon のキャンセル伝播・Hydrogen の途中保存］までコミット済み）。
+最新実装HEAD: 23c4728b（2026-12-27 のレビュー12件までコミット済み）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
 次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices
