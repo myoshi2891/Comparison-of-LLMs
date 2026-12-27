@@ -311,6 +311,66 @@ class TestOpenAI:
         assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
         assert model.scrape_status == "fallback"
 
+    # 標準価格ではない、または 100 万トークン単位ではないと明記された価格は、入力・出力のどちらでも採用しないこと。
+    # 片側だけ誤って取れても組にならないよう、もう片側は正しく取れる形にする。
+    @pytest.mark.parametrize("side", ["input", "output"])
+    @pytest.mark.parametrize(
+        "field",
+        [
+            # 別単価の区分が価格の後ろに付く。
+            "{side} $1.05 (Batch)",
+            "{side}: $1.05 / 1M tokens Batch",
+            "{side}: $1.05 / 1M tokens, Flex processing",
+            "{side}</b><b>$1.05</b><b>Priority",
+            "{side}: $1.05 / 1M Batch {side} tokens",
+            "{side} $1.05 (Batch) Cached input: $0.10",
+            # 区分が価格の前に付く。
+            ": Batch {side}: $1.05",
+            "{side} (Flex): $1.05",
+            # 100 万トークン単位ではない。
+            "{side}: $1.05 / 1K tokens",
+            "{side}: $1.05 / 1,000 tokens",
+            "{side}: $1.05 per 1,000 tokens",
+            "{side}: $1.05 per thousand tokens",
+            "{side}: $1.05 per token",
+            "{side}: $1.05&nbsp;/&nbsp;1K tokens",
+            "{side}: $1.05 <span>/ <b>1K</b> tokens</span>",
+            "{side}: $1.05 USD per 1K tokens",
+            "{side}: $1.05 (per 1K tokens)",
+            "{side} (per 1K tokens): $1.05",
+            "{side}: $1.05 / image",
+            "{side}: $1.05 per minute",
+            "{side}: $1.05 per 1M characters",
+        ],
+    )
+    def test_other_tier_or_unit_keeps_fallback(self, side, field):
+        name = "GPT-6.2 Sol"
+        other = "output $19.00" if side == "input" else "input $9.00"
+        html = f"<p>{name} {field.format(side=side)}</p><p>{name} {other}</p>"
+        with patch("scraper.providers.openai.get_page_text", return_value=html):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
+    # 価格がモデル名より前にある並びと、価格の後ろに input が来る並びでも同じ。
+    @pytest.mark.parametrize(
+        "own",
+        [
+            "<p>Input $1.05 {name} (Batch)</p><p>Output $19.00 {name}</p>",
+            "<p>Input $1.05 / 1K tokens {name}</p><p>Output $19.00 {name}</p>",
+            "<p>Input $9.00 {name}</p><p>Output $1.05 {name} (Flex)</p>",
+            "<p>Input $9.00 {name}</p><p>Output $1.05 / 1K tokens {name}</p>",
+            "<p>{name} $1.05 / 1M input (Batch)</p><p>{name} output $19.00</p>",
+            "<p>{name} $1.05 / 1M characters input</p><p>{name} output $19.00</p>",
+        ],
+    )
+    def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=own.format(name=name)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
     @pytest.mark.parametrize(
@@ -334,11 +394,24 @@ class TestOpenAI:
             # `;` で区切られた別モデルのレコードは、手前の完全なレコードの価格を無効にしない。
             "<p>{name} $3.10 / 1M input, {name} output $15.10; GPT-5.4 $2.60 / 1M input, GPT-5.4 output $15.60</p>",
             "<p>{name} input: $3.10; GPT-5.4 input: $2.60</p><p>{name} output: $15.10; GPT-5.4 output: $15.60</p>",
+            # 100 万トークン単位の表記ゆれ。
+            "<p>{name} input: $3.10 / million tokens</p><p>{name} output: $15.10 / 1 million tokens</p>",
+            "<p>{name} input: $3.10/MTok</p><p>{name} output: $15.10 per 1,000,000 tokens</p>",
+            "<p>{name} input: $3.10&nbsp;/&nbsp;1M tokens</p><p>{name} output (per 1M tokens): $15.10</p>",
+            # 価格の後ろの区分名が、次の欄のラベルである並び。
+            "<p>{name} input: $3.10 / 1M tokens Batch input: $1.55 / 1M tokens</p>"
+            "<p>{name} output: $15.10 / 1M tokens Batch: $7.55</p>",
+            # `/` は単位だけでなく、入力と出力の区切りにも使われる。
+            "<p>{name} input $3.10 / output</p><p>{name} output $15.10 / input</p>",
+            # 単位や区分が、後ろの別レコードにだけ付いている並び。
+            "<p>{name} input: $3.10</p><p>{name} output: $15.10</p><p>Batch and Flex are billed per 1K tokens</p>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
             "repeated-name", "repeated-name-output-first", "repeated-name-reverse",
             "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
+            "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "slash-separator",
+            "next-record-tier-and-unit",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
