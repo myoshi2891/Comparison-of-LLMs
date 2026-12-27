@@ -268,13 +268,19 @@ class TestOpenAI:
             ),
             (
                 "GPT-6.2 Sol",
-                "<p>GPT-6.2 Sol Batch input: $1.05 / 1M tokens</p><p>GPT-6.2 Sol output $19.00</p>",
+                "<table><tr><td>GPT-6.2 Sol</td><td>Batch input</td><td>$1.05</td></tr></table>"
+                "<p>GPT-6.2 Sol output $19.00</p>",
             ),
             (
                 "GPT-6.2 Sol",
                 "<p>GPT-6.2 Sol input: $9.05 GPT-6.1 Terra</p><p>GPT-6.2 Sol output $19.00</p>",
             ),
-            # 区切り記号があっても、後ろのモデルの名前が価格の後に来る並びでは、価格の持ち主を決められない。
+            # 後ろのモデル名が探索範囲の端にあっても、末尾の桁を捨てた価格（$9.0）を採用しない。
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol input: $9.05" + " " * 80 + "GPT-6.1 Terra</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            # `;` の区切りが無い（文字参照の `;` しか無い）並びでは、価格がどちらのモデルのものか決められない。
             (
                 "GPT-6.2 Sol",
                 "<p>GPT-6.2 Sol $9.00 / 1M input</p><p>GPT-6.2 Sol output $19.00 GPT-5.4 input $2.60</p>",
@@ -295,7 +301,7 @@ class TestOpenAI:
             "own-cached-only", "variant-space", "variant-hyphen", "distant-price",
             "next-inline-model", "next-inline-variant",
             "label-first-cached-only", "label-first-next-variant", "label-first-batch",
-            "label-first-next-inline-model", "next-inline-no-separator", "next-inline-nbsp",
+            "label-first-next-inline-model", "label-first-truncated-digits", "next-inline-no-separator", "next-inline-nbsp",
             "next-inline-numeric-entity",
         ],
     )
