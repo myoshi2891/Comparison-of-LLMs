@@ -14,14 +14,15 @@
   - 受け手が `document` と無関係だという証明でも、`eval` による束縛の変更を考慮する。`let g = {}; eval("g = document"); g.createElement = null;` を一致と判定していた。`window['eval']` と `Reflect.get(window, 'eval')` も対象で、キーの証明にも同じ判定を使う。
   - 変数のスコープの外にある `eval` と、`eval` で値が変わらない `const` では、これまでどおり証明を認める。
   - `Reflect.set({}, 'createElement', null,)` の末尾カンマを、空の引数として数えない。以前は未解決になっていた。
-- `providers/openai.py`（`1c354878`）:
-  - 価格の前後に `Batch`・`Flex`・`Priority` が付いていれば採用せず、fallback を使う。`Batch input: $…` のように自分の価格を持つ区分名は、次の欄のラベルとして扱う。
+- `providers/openai.py`（`1c354878`・`1e754ce5`）:
+  - 価格の前後に `Batch`・`Flex`・`Priority` が付いていれば採用せず、fallback を使う。同じ段落・セルの中で `Batch input: $…` のように自分の価格を持つ区分名は、次の欄のラベルとして扱う。
   - `/ 1K tokens`・`per token`・`/ image`・`per 1M characters` など、100万トークン単位ではないと明記された価格も採用しない。換算はしない。単位の記載がない価格は、これまでどおり採用する。
+  - 最初の実装（`1c354878`）には2つの誤りがあり、`1e754ce5` で直した。`<p>… $1.05 Batch</p><p>Output: …` の `Batch` を次の段落のラベルとみなし、別区分の価格を採用していた。また、`(text/image)` や `60 requests per minute` を価格の単位とみなし、正しい価格まで fallback にしていた。
   - 指摘は入力側だけだったが、出力側でも同じ誤りを再現した。入力と出力は組で採用するため、両方に適用した。価格データは変更していない。
 - `site-header-css.test.ts`（`ee9a3e06`）: `innerHTML` をやめ、DOM API と `replaceChildren()` で組み立てる。64通りの状態の検証は変えていない。
 - 検証:
-  - 監査とスクレイパーは、追加したテストが修正前に失敗することを確認した。新しい判定を1か所ずつ壊すと（監査9通り、スクレイパー23通り）、すべてテストが失敗する。CSS の契約は、`globals.css` のセレクターを1つ壊すと失敗する。
-  - 監査 **266件**（9分割で並列実行）、pytest **401件＋39 subtests**、`bun run typecheck`、`bun run lint` が成功。原本148件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。Hydrogen・Carbon の原本監査は exit 0。
+  - 監査とスクレイパーの追加テストには、修正前に失敗するケースと、正しい入力を拒まないことを守る回帰ケース（修正前から成功）がある。前者は修正前の失敗を確認した。新しい判定を1か所ずつ壊すと（監査9通り、スクレイパー30通り）、すべてテストが失敗する。CSS の契約は、`globals.css` のセレクターを1つ壊すと失敗する。
+  - 監査 **266件**（9分割で並列実行）、pytest **418件＋39 subtests**、`bun run typecheck`、`bun run lint` が成功。原本148件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。Hydrogen・Carbon の原本監査は exit 0。
   - `web-next/` の変更は上記のテスト1ファイルだけのため、Vitest はこのファイル（19件）だけを再実行した。
 - 未検証: 実際の料金ページでの抽出と、`bun run build`。
 - 未対応: 監査は、`new Function("g = document")()` や文字列を渡す `setTimeout` による書き換えと、`eval` による図ソースの変数（`src`）の書き換えを検出しない。
@@ -818,7 +819,7 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `577ee74c`（2026-12-28 のレビュー26件と、続くレビュー5件の修正までコミット済み。2026-12-27 の監査の `window.name = window` による別名の修正 `42a813e1` を含む）。
+- **最新実装 HEAD**: `1e754ce5`（2026-12-28 のレビュー26件と、続くレビュー5件の修正までコミット済み。2026-12-27 の監査の `window.name = window` による別名の修正 `42a813e1` を含む）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
     - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Tab でパネル内のリンクへ移動したあと、別カテゴリへホバーしても表示が変わらないことも確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
@@ -843,7 +844,7 @@
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
-  - **バックエンド (`scraper/`)**: `uv run pytest -q` で401件＋39 subtests成功（2026-12-28 実測）。
+  - **バックエンド (`scraper/`)**: `uv run pytest -q` で418件＋39 subtests成功（2026-12-28 実測）。
 
 ## 最近の追加内容
 
@@ -1307,7 +1308,7 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 577ee74c（2026-12-28 のレビュー26件と、続くレビュー5件の修正までコミット済み。2026-12-27 の監査の window.name = window による別名の修正 42a813e1 を含む）。
+最新実装HEAD: 1e754ce5（2026-12-28 のレビュー26件と、続くレビュー5件の修正までコミット済み。2026-12-27 の監査の window.name = window による別名の修正 42a813e1 を含む）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
 次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1280×360 でカテゴリ一覧の縦スクロール、1000px／375px でハンバーガー表示とスクロール）と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Hydrogen: http://localhost:3000/google/hydrogen-guide
