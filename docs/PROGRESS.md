@@ -6,6 +6,13 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー1件: Carbon のドロワーを開いたときのフォーカス先（2026-12-27）
+
+- Carbon の `TocObserver.tsx`（`d866641e`）: モバイルのドロワーを開いたとき、常に先頭ではなく、現在地の目次リンク（`aria-current="location"`）へフォーカスする。現在地がなければ先頭のリンク、リンクがなければ閉じるボタンへ移す。
+- 検証: 現在地のテストは修正前に失敗した（`01057d5f`）。閉じるボタンのテストは、既存の動作を守る回帰テスト。優先順位の3段を1つずつ外すと、いずれかのテストが失敗する。全体 Vitest **246 files／3,236 tests**（5分割で並列実行）、`bun run typecheck`、`bun run lint` が成功。`scraper/` は変更していないため、pytest は再実行していない。
+- 未検証: `bun run build` と、実ブラウザでのフォーカス移動。
+- 未対応: 共有の `DrawerTocObserver`・`BookTocObserver` と、Antigravity などページ個別の `TocObserver` は、開いたときに先頭のリンクへフォーカスする。今回の指摘の対象外。
+
 ## 監査の残件2件: 分割代入のコールバックと同名の内側の変数（2026-12-27）
 
 - 原本監査（`audit_source_parity.mjs`）:
@@ -734,7 +741,7 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `184cd0b8`（2026-12-27 のレビュー12件までコミット済み）。
+- **最新実装 HEAD**: `d866641e`（2026-12-27 の Carbon のフォーカス修正までコミット済み）。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
     - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
@@ -751,10 +758,10 @@
 - **ルート実数**: `page.tsx` 109件、registry 109エントリ（2026-12-20実測。Gemini 4 Hydrogen を追加）。
 - **動作検証**:
   - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Hydrogen・Carbon移行時はユーザー指定により未実行。
-  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-26 実測）
-  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-26 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
+  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-27 実測）
+  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-27 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,234 testsすべて成功**（2026-12-27 実測。`--shard` で5分割して並列実行）。型検査・全体lintも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,236 testsすべて成功**（2026-12-27 実測。`--shard` で5分割して並列実行）。型検査・全体lintも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
