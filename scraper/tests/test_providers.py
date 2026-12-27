@@ -360,6 +360,8 @@ class TestOpenAI:
             "<p>Input $1.05 / 1K tokens {name}</p><p>Output $19.00 {name}</p>",
             "<p>Input $9.00 {name}</p><p>Output $1.05 {name} (Flex)</p>",
             "<p>Input $9.00 {name}</p><p>Output $1.05 / 1K tokens {name}</p>",
+            "<p>Input $9.00 {name}</p><p>Batch output $1.05 {name}</p>",
+            "<p>Input $9.00 {name}</p><p>Output (per 1K tokens) $1.05 {name}</p>",
             "<p>{name} $1.05 / 1M input (Batch)</p><p>{name} output $19.00</p>",
             "<p>{name} $1.05 / 1M characters input</p><p>{name} output $19.00</p>",
         ],
@@ -401,6 +403,8 @@ class TestOpenAI:
             # 価格の後ろの区分名が、次の欄のラベルである並び。
             "<p>{name} input: $3.10 / 1M tokens Batch input: $1.55 / 1M tokens</p>"
             "<p>{name} output: $15.10 / 1M tokens Batch: $7.55</p>",
+            # 区分が cached の欄に付いている並び。
+            "<p>{name} input: $3.10 / 1M tokens, Cached input (Batch): $0.31</p><p>{name} output: $15.10</p>",
             # `/` は単位だけでなく、入力と出力の区切りにも使われる。
             "<p>{name} input $3.10 / output</p><p>{name} output $15.10 / input</p>",
             # 単位や区分が、後ろの別レコードにだけ付いている並び。
@@ -410,7 +414,7 @@ class TestOpenAI:
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
             "repeated-name", "repeated-name-output-first", "repeated-name-reverse",
             "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
-            "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "slash-separator",
+            "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "cached-field-tier", "slash-separator",
             "next-record-tier-and-unit",
         ],
     )
