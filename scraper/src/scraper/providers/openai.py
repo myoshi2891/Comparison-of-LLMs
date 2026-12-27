@@ -25,8 +25,8 @@ _URL = "https://openai.com/api/pricing/"
 # 別モデル名（本文中の "GPT models" 等は除く）とレコードの終端。ここを越えた価格は別レコードのもの。
 _MODEL_NAME = r"\bchatgpt-|\bgpt(?!\s+[a-z])|\bo\d"
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}"
-# 標準入力の価格は output・cached のラベルを越えて探さない。
-_NOT_INPUT = r"\b(?:output|cached)\b"
+# 標準入力の価格は output・cached と、別単価の batch などのラベルを越えて探さない。
+_NOT_INPUT = r"\b(?:output|cached?|batch|flex|priority)\b"
 _INPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_INPUT}")
 _GAP = bounded_gap(_RECORD_END)
 # 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
@@ -35,8 +35,12 @@ _BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
 _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}")
-# 価格の後ろに続く最初のモデル名までを、ブロックの区切りと改行を挟まずに読む。
-_NEXT_MODEL_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|<br")
+# 価格の後ろに続く最初のモデル名までを、ブロックの区切り・改行・レコードを区切る `;` を挟まずに読む。
+# 文字参照（&nbsp; など）の `;` は区切りではないため、参照全体を 1 単位として読む。
+_NEXT_MODEL_GAP = (
+    rf"(?:(?!{_MODEL_NAME}|{_BLOCK_TAG}|<br)"
+    r"(?:<[^<>]*>|&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);|[^$<;])){0,80}?"
+)
 
 _GPT_6_3_ASTRA = "GPT-6.3 Astra"
 _GPT_6_2_ASTRA = "GPT-6.2 Astra"
@@ -284,6 +288,8 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         not_next_model = rf"(?!{_NEXT_MODEL_GAP}(?!{key})(?:{_MODEL_NAME}))"
         in_price = extract_price(html, [
             rf"{key}{_INPUT_GAP}\$([\d.]+)\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{not_next_model}",
+            # ラベルが価格より前にある並び。(?![\d.]) は、末尾の桁を捨てて not_next_model を通り抜けるのを防ぐ。
+            rf"{key}{_INPUT_GAP}\binput\b{_INPUT_GAP}\$([\d.]+)(?![\d.]){not_next_model}",
             rf"{_BLOCK_START}{_REVERSE_INPUT_GAP}\binput\b{_REVERSE_INPUT_GAP}\$([\d.]+){_REVERSE_INPUT_GAP}{key}",
         ])
         out_price = extract_price(html, [
