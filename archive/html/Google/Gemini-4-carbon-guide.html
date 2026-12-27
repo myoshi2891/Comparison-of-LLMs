@@ -1805,8 +1805,11 @@ print(&quot;Usage:&quot;, interaction.usage)
             <code>gemini-4-carbon</code> を指定できます <a class="cite" href="#src-S31">S31</a>。
           </p>
           <pre><code class="language-python">from google import genai
+from google.genai import types
 
-client = genai.Client()
+client = genai.Client(
+    http_options=types.HttpOptions(api_version=&quot;v1beta&quot;)
+)
 
 interaction = client.interactions.create(
     agent=&quot;antigravity-preview-09-2026&quot;,

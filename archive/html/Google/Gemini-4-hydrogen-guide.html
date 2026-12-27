@@ -273,7 +273,7 @@
 
         <section class="section" id="s0">
           <h2>更新サマリー(11/13 版からの変更点)</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>項目</th>
@@ -330,8 +330,8 @@
             は「日常のエージェント実行エンジン」と位置づけています。深い判断は Carbon / Neon、実行は
             Hydrogen、という分業が前提です。
           </p>
-          <div class="dg" data-id="d0"></div>
-          <div class="table-wrap">
+          <div class="dg" data-id="d0" tabindex="0"></div>
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>項目</th>
@@ -394,8 +394,8 @@
         <section class="section" id="s2">
           <h2>2. Step 1: モデル選定</h2>
           <p>機能制約を先に確認し、判断系は上位モデル、実行系は Hydrogen に振り分けます。</p>
-          <div class="dg" data-id="d1"></div>
-          <div class="table-wrap">
+          <div class="dg" data-id="d1" tabindex="0"></div>
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>モデル</th>
@@ -440,7 +440,7 @@
 
         <section class="section" id="s3">
           <h2>3. Step 2: Thinking level の設計と評価</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>Level</th>
@@ -465,7 +465,7 @@
             </table>
           </div>
           <h3>実測の目安(Simon Willison、同一の40トークンプロンプトでの SVG 生成)</h3>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>Hydrogen の level</th>
@@ -504,7 +504,7 @@
             Willison は「xhigh は結果に大きな差を生み、Neon
             に匹敵する」と報告しています。<b>単発のテスト</b>なので、自社評価セットで確認してください。
           </p>
-          <div class="dg" data-id="d2"></div>
+          <div class="dg" data-id="d2" tabindex="0"></div>
           <p>
             <code>thinking_budget</code> の扱いは提供面で異なります。Agent Platform では HTTP
             400、Gemini API の GenerateContent では警告つきでレベルへ対応付けられます。<code
@@ -512,7 +512,7 @@
             >
             は HTTP 400 なので <code>LOW</code> を使います。
           </p>
-          <pre><code class="language-python">from google import genai
+          <pre tabindex="0"><code class="language-python">from google import genai
 from google.genai import types
 
 client = genai.Client()
@@ -544,8 +544,8 @@ print(resp.text)
 
         <section class="section" id="s4">
           <h2>4. Step 3: Gemini 3.8 Flash からの移行</h2>
-          <div class="dg" data-id="d3"></div>
-          <div class="table-wrap">
+          <div class="dg" data-id="d3" tabindex="0"></div>
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>領域</th>
@@ -605,7 +605,7 @@ print(resp.text)
             同期リクエストの出力は既定 65,536 トークンです。超える場合は
             <code>max_output_tokens</code> を 65,536 超にし、継続方式を選びます。
           </p>
-          <div class="dg" data-id="d4"></div>
+          <div class="dg" data-id="d4" tabindex="0"></div>
           <ul>
             <li>
               <b>Interactions API</b>: <code>background=True</code>(<code>store=True</code>
@@ -638,7 +638,7 @@ print(resp.text)
               でもゼロデータ保持は保証されません。
             </li>
           </ul>
-          <pre><code class="language-python">import time
+          <pre tabindex="0"><code class="language-python">import time
 from google import genai
 
 client = genai.Client()
@@ -678,6 +678,9 @@ while True:
         parts.append(part)
     text = "".join(parts)
     if it.status != "completed":
+        if text:
+            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
+                f.write(text)
         # 使用可能な continuation_token と残り出力枠(ceiling)がある場合のみ上限を引き上げて継続する。
         # それ以外の incomplete や failed 等は部分出力を保持して未完了として報告する
         token = getattr(it, "continuation_token", None)
@@ -697,9 +700,6 @@ while True:
                 generation_config={"max_output_tokens": max_output_tokens, "thinking_level": "high"},
             )
             continue
-        if text:
-            with open(f"partial-{interaction_id}.txt", "w", encoding="utf-8") as f:
-                f.write(text)
         raise RuntimeError(f"未完了: status={it.status}, id={interaction_id}, partial_chars={len(text)}")
     break
 print(text)  # completed 確認後に全 model_output ステップのテキストを出力（必要に応じて保存）
@@ -739,8 +739,8 @@ print(text)  # completed 確認後に全 model_output ステップのテキス�
             Orchestrator も Carbon と Hydrogen を同一セッションで切り替え、Terminal-Bench 4.0 で
             Carbon に近い成功率のままクォータ消費24%減・完了19%高速と公表されています。
           </p>
-          <div class="dg" data-id="d5"></div>
-          <pre><code class="language-python"># 概念コード: Neon が計画し、Hydrogen が各ステップを実行する
+          <div class="dg" data-id="d5" tabindex="0"></div>
+          <pre tabindex="0"><code class="language-python"># 概念コード: Neon が計画し、Hydrogen が各ステップを実行する
 plan = client.interactions.create(
     model="gemini-4-neon",
     input="この移行作業を、対象ファイル・検証コマンド・再計画条件つきの手順に分解して",
@@ -763,7 +763,7 @@ step = client.interactions.create(
 
         <section class="section" id="s7">
           <h2>7. Step 7: コスト最適化</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>モデル</th>
@@ -822,7 +822,7 @@ step = client.interactions.create(
 
         <section class="section" id="s8">
           <h2>8. Step 8: 評価・安全性・プロンプトインジェクション対策</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>指標(Google公表値)</th>
@@ -864,7 +864,7 @@ step = client.interactions.create(
 
         <section class="section" id="s9">
           <h2>9. 提供面・アンチパターン・チェックリスト</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>提供面</th>
@@ -894,7 +894,7 @@ step = client.interactions.create(
             </table>
           </div>
           <h3>アンチパターン</h3>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>NG</th>
@@ -949,7 +949,7 @@ step = client.interactions.create(
         <section class="section" id="s10">
           <h2>10. 補足: その他のベストプラクティスと根拠ソース</h2>
           <h3>A. 著名な開発者・Google関係者の発信</h3>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>発信者</th>
@@ -1013,7 +1013,7 @@ step = client.interactions.create(
             </table>
           </div>
           <h3>B. 追加のベストプラクティスと根拠</h3>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0">
             <table>
               <tr>
                 <th>#</th>

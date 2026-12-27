@@ -85,10 +85,16 @@ const heroDesc: RichEntry = {
     ),
 };
 
+// text と render で同じ文を使う（JSX の折り返しで日本語に空白が入るのも防ぐ）
+const RATE_TIER_NOTICE = {
+  ja: "リクエストの入力長で単価が変わるモデルも、各行に表示した in / out 単価だけで試算し、長い入力の割増は含みません（トークン/時からは1リクエストの長さを判定できないため）。",
+  en: "For models whose rates depend on request input length, totals use only the in / out rates shown in each row and exclude long-input surcharges (tokens per hour do not reveal request size).",
+} as const;
+
 const apiNote: RichEntry = {
   text: {
-    ja: "📌 計算前提: 上記コストは24時間365日連続使用した場合の累積API費用です。各セルの上段は USD ($)、下段は 日本円 (¥)。キャッシュ割引・Batch API割引は未適用。ヘッダークリックでソート可能。",
-    en: "📌 Assumptions: Costs assume 24/7 continuous usage. Upper = USD ($), Lower = JPY (¥). Cache/Batch discounts not applied. Click headers to sort.",
+    ja: `📌 計算前提: 上記コストは24時間365日連続使用した場合の累積API費用です。各セルの上段は USD ($)、下段は 日本円 (¥)。キャッシュ割引・Batch API割引は未適用。${RATE_TIER_NOTICE.ja}ヘッダークリックでソート可能。`,
+    en: `📌 Assumptions: Costs assume 24/7 continuous usage. Upper = USD ($), Lower = JPY (¥). Cache/Batch discounts not applied. ${RATE_TIER_NOTICE.en} Click headers to sort.`,
   },
   render: (lang) =>
     lang === "ja" ? (
@@ -97,13 +103,14 @@ const apiNote: RichEntry = {
         <strong>24時間365日連続使用</strong>
         した場合の累積API費用です。各セルの上段は <strong>USD ($)</strong>、下段は{" "}
         <strong>日本円 (¥)</strong>。キャッシュ割引・Batch API割引は未適用。
+        {RATE_TIER_NOTICE.ja}
         ヘッダークリックでソート可能。
       </>
     ) : (
       <>
         <strong>📌 Assumptions:</strong> Costs assume <strong>24/7 continuous usage</strong>. Upper
         = <strong>USD ($)</strong>, Lower = <strong>JPY (¥)</strong>. Cache/Batch discounts not
-        applied. Click headers to sort.
+        applied. {RATE_TIER_NOTICE.en} Click headers to sort.
       </>
     ),
 };

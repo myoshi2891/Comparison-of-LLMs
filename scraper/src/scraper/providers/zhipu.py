@@ -7,7 +7,15 @@
 from __future__ import annotations
 import logging
 
-from scraper.browser import get_page_text, extract_price, model_key_pattern, sanity_check
+from scraper.browser import (
+    RECORD_END_TAG,
+    VARIANT_GUARD,
+    bounded_gap,
+    extract_price,
+    get_page_text,
+    model_key_pattern,
+    sanity_check,
+)
 from scraper.models import ApiModel
 from scraper.provenance import FallbackResolver
 
@@ -17,12 +25,20 @@ _PROVIDER = "Zhipu(GLM)"
 _URL = "https://z.ai/pricing"
 
 _GLM_5_3 = "GLM-5.3"
+_GLM_5_4 = "GLM-5.4"
 _GLM_4_6 = "GLM-4.6"
 _GLM_5_3_FLASHX = "GLM-5.3-FlashX"
 _GLM_5_3_FLASH = "GLM-5.3-Flash"
 
-# フォールバック価格（USD / 1M tokens）
+# 別モデル名（本文中の "GLM flagship" 等は除く）とレコードの終端。ここを越えた価格は別レコードのもの。
+_RECORD_END = rf"\bglm(?!\s+[a-z])|{RECORD_END_TAG}"
+# 標準入力の価格は output・cached のラベルを越えて探さない。
+_INPUT_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:output|cached)\b")
+_GAP = bounded_gap(_RECORD_END)
+
+# フォールバック価格（USD / 1M tokens）。https://docs.z.ai/guides/overview/pricing (2026-12-19)
 _FALLBACKS: dict[str, tuple[float, float]] = {
+    _GLM_5_4:         ( 1.40,  4.40),
     _GLM_5_3:         ( 1.40,  4.40),
     "GLM-5.2":        ( 1.40,  4.40),
     _GLM_4_6:         ( 0.60,  2.20),
@@ -30,13 +46,15 @@ _FALLBACKS: dict[str, tuple[float, float]] = {
     _GLM_5_3_FLASH:   ( 0.15,  0.50),
 }
 _TAG = {
-    _GLM_5_3:         "最新 Flagship",
+    _GLM_5_4:         "最新 Flagship",
+    _GLM_5_3:         "Stable",
     "GLM-5.2":        "Stable",
     _GLM_4_6:         "Budget",
     _GLM_5_3_FLASHX:  "Fast",
     _GLM_5_3_FLASH:   "Budget",
 }
 _CLS = {
+    _GLM_5_4:         "tag-oss",
     _GLM_5_3:         "tag-oss",
     "GLM-5.2":        "tag-oss",
     _GLM_4_6:         "tag-oss",
@@ -44,15 +62,17 @@ _CLS = {
     _GLM_5_3_FLASH:   "tag-oss",
 }
 _SUB_JA = {
-    _GLM_5_3:         "最新旗艦 / OSS / 高コスパ",
-    "GLM-5.2":        "前世代旗艦 / OSS",
+    _GLM_5_4:         "最新旗艦 / GLM-5.3 と同額 / キャッシュ入力 $0.26",
+    _GLM_5_3:         "前世代旗艦 / OSS / 高コスパ",
+    "GLM-5.2":        "前々世代旗艦 / OSS",
     _GLM_4_6:         "低コスト枠 / OSS / 前世代 (公式値へ修正)",
     _GLM_5_3_FLASHX:  "Flash の高速版 / OSS / 低遅延向け",
     _GLM_5_3_FLASH:   "最安クラス / OSS / 大量処理向け",
 }
 _SUB_EN = {
-    _GLM_5_3:         "Latest flagship / OSS / cost-efficient",
-    "GLM-5.2":        "Prev flagship / OSS",
+    _GLM_5_4:         "Latest flagship / same price as GLM-5.3 / cached input $0.26",
+    _GLM_5_3:         "Prev flagship / OSS / cost-efficient",
+    "GLM-5.2":        "Two gens back flagship / OSS",
     _GLM_4_6:         "Budget tier / OSS / prev-gen (corrected to official)",
     _GLM_5_3_FLASHX:  "Faster Flash variant / OSS / low latency",
     _GLM_5_3_FLASH:   "Cheapest class / OSS / high-volume",
@@ -85,12 +105,12 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
     for name in _FALLBACKS:
         # ハードコード値ではなく fallback_map を見る（既存のスクレイプ成功値を尊重）
         fb_in, fb_out = fallback_map[name]
-        key = model_key_pattern(name, _FALLBACKS)
+        key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
         in_price = extract_price(html, [
-            rf"{key}[^$]*?\$([\d.]+)",
+            rf"{key}{_INPUT_GAP}\$([\d.]+)",
         ])
         out_price = extract_price(html, [
-            rf"{key}[^$]*?output[^$]*?\$([\d.]+)",
+            rf"{key}{_GAP}\boutput\b{_GAP}\$([\d.]+)",
         ])
         pi, si = sanity_check(in_price, f"Zhipu/{name}/in", fb_in)
         po, so = sanity_check(out_price, f"Zhipu/{name}/out", fb_out)

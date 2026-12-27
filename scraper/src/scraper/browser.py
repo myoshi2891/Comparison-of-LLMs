@@ -24,6 +24,21 @@ _PRICE_MAX = 2000.0
 # モデル名中の区切り（ハイフン / 空白）の表記ゆれを吸収する正規表現断片
 _SEP = r"[-\s]?"
 
+# 未登録の派生版（"X-Air" / "X Air" / "XV" 等）は別モデルなので、モデル名キーの直後に置いて一致させない。
+# 空白の後に続いてよい単語は価格のラベルだけとし、それ以外は派生版とみなす（外れても fallback に落ちる）。
+VARIANT_GUARD = (
+    r"(?![-.]?[a-z\d])"
+    r"(?!(?:\s|&nbsp;)+(?!(?:input|output|cached|price|pricing)\b)[a-z])"
+)
+
+# レコードの終端となるタグ。ここを越えた価格は別レコードのもの。
+RECORD_END_TAG = r"</(?:p|tr|li|dl|section|article)\b|<dt\b"
+
+
+def bounded_gap(stop: str) -> str:
+    """stop と $ を越えずに 80 単位まで読む断片を返す（長い属性で届かなくならないようタグは 1 単位と数える）。"""
+    return rf"(?:(?!{stop})(?:<[^<>]*>|[^$<])){{0,80}}?"
+
 
 def get_page_text(url: str, wait_selector: str | None = None, timeout_ms: int = 30_000) -> str:
     """

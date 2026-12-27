@@ -140,8 +140,8 @@ const entries: PageEntry[] = [
     topics: [],
     summary:
       "AI モデルの API 料金とコーディングツールのサブスク料金を時間別に比較するコスト計算機。",
-    addedAt: "2026-11-13",
-    lastReviewed: "2026-11-13",
+    addedAt: "2026-12-19",
+    lastReviewed: "2026-12-19",
   },
   {
     slug: "/agent/context-engineering-best-practices",
@@ -755,6 +755,30 @@ const entries: PageEntry[] = [
       "バイブコーディング脱却からマルチエージェント検証、EARS記法、GitHub Spec Kit・AWS Kiro・BMAD実践まで網羅した、中級・上級エンジニア向け仕様駆動開発の実践ガイド。",
     addedAt: "2026-07-26",
     lastReviewed: "2026-07-26",
+  },
+  {
+    slug: "/google/hydrogen-guide",
+    title: "Gemini 4 Hydrogen 完全ガイド",
+    group: "Providers",
+    category: "Google",
+    provider: "google",
+    topics: ["google", "gemini", "hydrogen", "agent", "api", "cost", "security"],
+    summary:
+      "Gemini 4 Hydrogen の概要・モデル選定・4段階 thinking_level・3.8 Flash からの移行・Long Decode・Neon/Carbon との分業・コスト最適化・安全性を学ぶ中級〜上級ガイド。",
+    addedAt: "2026-12-20",
+    lastReviewed: "2026-12-20",
+  },
+  {
+    slug: "/google/carbon-guide",
+    title: "Gemini 4 Carbon 完全ガイド",
+    group: "Providers",
+    category: "Google",
+    provider: "google",
+    topics: ["google", "gemini", "carbon", "agent", "api", "cost", "security"],
+    summary:
+      "Gemini 4 Carbon の位置づけ・仕様・料金・モデル選定・thinking_level・long decode・Argon/3.xからの移行・マルチエージェント・セキュリティと評価を学ぶ中級〜上級ガイド。",
+    addedAt: "2026-12-20",
+    lastReviewed: "2026-12-20",
   },
   {
     slug: "/google/argon-best-practices",

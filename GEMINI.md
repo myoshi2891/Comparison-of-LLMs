@@ -1,9 +1,17 @@
 # GEMINI.md
 
-Updated 2026-11-17
+Updated 2026-12-20
 
 GEMINI.md は Gemini CLI / Gemini Code Assist 向けの入り口。
 本リポジトリでは **CLAUDE.md が正本** とし、GEMINI.md はその委譲 pointer として機能する。
+
+2026-12-20グローバルナビ更新: Providersをメガメニュー化し、ドロップダウンとモバイルメニューを画面の高さでスクロールできるようにした。ヘッダーのハンバーガー切替は1200pxへ引き上げた。全体Vitest 246 files／3,229 tests成功。詳細はCLAUDE.md／docs/PROGRESS.mdを参照。
+
+Gemini 4 Hydrogen `/google/hydrogen-guide` を追加（2026-12-20）。指定HTMLの全 21 見出し・12 段落・6 リスト 31 項目・12 表 81 行・3 コード例（highlight.js 11.9.0 全 133 トークン）・6 図解・callout 3 件・11 目次・25 外部リンク・42 CSS 規則を Pure JSX へ完全転写。40 契約（ページ 31／操作 9）、全体 Vitest 245 files／3,204 tests、型検査・対象 Biome・HTML 監査 exit 0・6 図解析が成功。270px 固定目次・900px 通常フロー目次・点と番号・入れ子・全列左寄せ・コード空白を保持。registry の Google カテゴリから導線を導出し、HTML／Markdown は内容無変更保存。npm・ビルド未実行、目視確認はユーザー担当（localhost:3000/google/hydrogen-guide）。詳細は CLAUDE.md／docs/PROGRESS.md を参照。
+
+Gemini 4 Carbon `/google/carbon-guide` を追加（2026-12-20）。指定HTMLの全 68 見出し・46 段落・10 リスト 37 項目・25 表 192 行・7 コード例（highlight.js 11.9.0 全 149 トークン）・9 図解・8 引用・17 目次・192 出典・32 外部リンク・60 CSS 規則を Pure JSX へ完全転写。52 契約（ページ 32／操作 20）、全体 Vitest 243 files／3,164 tests、型検査・対象 Biome・HTML 監査 exit 0・9 図解析が成功。290px 固定目次・900px モバイルバー＋ドロワー開閉・点と番号・入れ子・全列左寄せ・コード空白を保持。registry の Google カテゴリから導線を導出し、HTML／Markdown は内容無変更保存。npm・ビルド未実行、目視確認はユーザー担当（localhost:3000/google/carbon-guide）。詳細は CLAUDE.md／docs/PROGRESS.md を参照。
+
+2026-12-19価格データ更新: 公式確認分の新モデル9件・価格訂正・ルーティング・提供終了表示を反映し、HomeのaddedAt／lastReviewedを2026-12-19へ。詳細はCLAUDE.md／docs/PROGRESS.mdを参照。
 
 2026-11-17レビュー14件: 監査のループ添字・ASI改行、Moonshotのbatch output、Gemini 4ガイド例、README前提条件jqを修正。詳細はCLAUDE.md／docs/PROGRESS.mdを参照。
 

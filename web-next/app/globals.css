@@ -1043,6 +1043,11 @@ footer {
  */
 :root {
   --ch-bg: rgba(13, 17, 23, 0.85);
+  /*
+   * ドロップダウンのパネル背景。.ch-nav の backdrop-filter が backdrop root になるため、
+   * 内側のパネルに backdrop-filter を重ねても本文はぼけず、0.85 透過では背後の表が透ける。
+   */
+  --ch-panel-bg: rgba(13, 17, 23, 0.98);
   --ch-border: #30363d;
   --ch-text: #eaf0f5;
   --ch-text-hover: #58a6ff;
@@ -1125,7 +1130,8 @@ body.has-common-header {
   list-style: none;
   margin: 0;
   padding: 0;
-  gap: 1.5rem;
+  /* トップ行 10 グループ + GitHub を 1,201px 以上で 1 行に収めるため、狭い画面では間隔を詰める。 */
+  gap: clamp(1rem, 1.25vw, 1.5rem);
   align-items: center;
 }
 
@@ -1179,13 +1185,12 @@ body.has-common-header {
   top: 100%;
   left: 50%;
   transform: translateX(-50%);
-  background-color: var(--ch-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: var(--ch-panel-bg);
   border: 1px solid var(--ch-border);
   border-radius: 8px;
   list-style: none;
-  margin: 0.5rem 0 0;
+  /* デスクトップでは li がヘッダー全高に伸びるため、隙間なくヘッダー下端から開く。 */
+  margin: 0;
   padding: 0.5rem 0;
   min-width: 120px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -1216,10 +1221,46 @@ body.has-common-header {
   color: var(--ch-text-hover);
 }
 
-@media (min-width: 769px) {
+/*
+ * ヘッダーのデスクトップ表示は 1,200px 超（width > 1200px）から。トップ行（10 グループ + GitHub）は
+ * 約 1,200px を要し、1,200px 以下（width <= 1200px）ではハンバーガーへ切り替える
+ * （免責バナーの 768px / 480px とは独立）。補完的な幅範囲とし、端数幅の空白を作らない。
+ */
+@media (width > 1200px) {
+  /* ホバー領域をヘッダー全高へ広げ、トグルとパネルの隙間で :hover が途切れないようにする。 */
+  .ch-links {
+    align-self: stretch;
+    align-items: stretch;
+  }
+
+  .ch-links > li {
+    display: flex;
+    align-items: center;
+  }
+
   .ch-dropdown:hover .ch-submenu,
   .ch-dropdown-open .ch-submenu {
     display: block;
+  }
+
+  /*
+   * フラットなドロップダウン（推薦書籍など）は画面高さで打ち切って縦スクロールする。
+   * .ch-megamenu には overflow を付けない — 内側の絶対配置パネルが切り取られるため。
+   */
+  .ch-submenu:not(.ch-megamenu) {
+    /*
+     * 基準の li はトグル幅しかないため、折り返しを許すと shrink-to-fit が min-content へ縮む。
+     * max-content を明示し、26rem を超える題名だけを折り返す。
+     */
+    width: max-content;
+    max-width: min(26rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - var(--ch-height) - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ch-submenu:not(.ch-megamenu) a {
+    white-space: normal;
   }
 }
 
@@ -1268,9 +1309,7 @@ body.has-common-header {
   position: absolute;
   top: 0;
   left: 100%;
-  background-color: var(--ch-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background-color: var(--ch-panel-bg);
   border: 1px solid var(--ch-border);
   border-radius: 8px;
   list-style: none;
@@ -1302,10 +1341,83 @@ body.has-common-header {
   color: var(--ch-text-hover);
 }
 
-@media (min-width: 769px) {
+@media (width > 1200px) {
   .ch-subdropdown:hover > .ch-subsubmenu,
   .ch-subdropdown-open > .ch-subsubmenu {
     display: block;
+  }
+
+  /*
+   * ── Providers メガメニュー ──
+   * Google 21 件・Claude 15 件の縦 1 列フライアウトが画面下へはみ出したため、
+   * ヘッダー直下の幅広パネルに切り替える（左: カテゴリのレール、右: 多列グリッド）。
+   * DOM は従来どおり li.ch-subdropdown > button + ul.ch-subsubmenu で、
+   * SiteHeader が .ch-dropdown-mega / .ch-megamenu / .ch-subdropdown-default を付ける。
+   */
+  .ch-dropdown-mega {
+    position: static; /* パネルの基準を Providers の li ではなく .ch-nav にする */
+  }
+
+  .ch-megamenu {
+    width: min(64rem, calc(100vw - 2rem));
+    height: min(32rem, calc(100dvh - var(--ch-height) - 1.5rem));
+    padding: 0.5rem;
+  }
+
+  .ch-megamenu > .ch-subdropdown {
+    position: static; /* カテゴリパネルの基準を .ch-megamenu にそろえる */
+    width: 12rem;
+  }
+
+  .ch-megamenu .ch-subsubmenu {
+    /* 左端はレールの右端（padding 0.5rem + 幅 12rem）に接する。隙間があると移動中に :hover が外れる。 */
+    inset: 0.5rem 0.5rem 0.5rem 12.5rem;
+    min-width: 0;
+    padding: 0.25rem 0.5rem 0.25rem 1rem;
+    border: none;
+    border-left: 1px solid var(--ch-border);
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    align-content: start;
+    gap: 2px 0.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ch-megamenu .ch-subsubmenu a {
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    line-height: 1.45;
+    white-space: normal;
+  }
+
+  /*
+   * 表示するカテゴリは常に 1 つ。優先順位: 開いたもの（クリック／キーボード操作） > ホバー中 > 既定
+   * （現在地を含むカテゴリ、無ければ先頭）。開いたカテゴリがある間は別カテゴリへのホバーで
+   * 隠れず、キーボード操作で展開したカテゴリのリンクへ確実に到達できるようにする。
+   */
+  .ch-megamenu > .ch-subdropdown > .ch-subsubmenu {
+    display: none;
+  }
+
+  .ch-megamenu > .ch-subdropdown-open > .ch-subsubmenu,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subsubmenu,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover))
+    > .ch-subdropdown-default
+    > .ch-subsubmenu {
+    display: grid;
+  }
+
+  .ch-megamenu > .ch-subdropdown-open > .ch-subdropdown-toggle,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subdropdown-toggle,
+  .ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover))
+    > .ch-subdropdown-default
+    > .ch-subdropdown-toggle {
+    background-color: rgba(88, 166, 255, 0.1);
+    color: var(--ch-text-hover);
+    box-shadow: inset 2px 0 0 var(--ch-text-hover);
   }
 }
 
@@ -1340,7 +1452,7 @@ body.has-common-header {
   transform: translateY(-8px) rotate(-45deg);
 }
 
-@media (max-width: 768px) {
+@media (width <= 1200px) {
   .ch-hamburger {
     display: flex;
   }
@@ -1350,9 +1462,11 @@ body.has-common-header {
     top: var(--ch-height);
     left: 0;
     right: 0;
-    background-color: var(--ch-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* Providers ▸ Google などを展開してビューポートより高くなっても最下部まで届くようにする。 */
+    max-height: calc(100dvh - var(--ch-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background-color: var(--ch-panel-bg);
     border-bottom: 1px solid var(--ch-border);
     flex-direction: column;
     padding: 1rem 0;

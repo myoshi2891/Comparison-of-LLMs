@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-13",
-  "jpy_rate": 159.7,
-  "jpy_rate_date": "2026-11-12",
+  "generated_at": "2026-12-19",
+  "jpy_rate": 161.5,
+  "jpy_rate_date": "2026-12-18",
   "api_models": [
     {
       "provider": "Anthropic",
@@ -150,12 +150,12 @@
     {
       "provider": "Anthropic",
       "name": "Claude Opus 4.5",
-      "tag": "Stable",
-      "cls": "tag-flag",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 5.0,
       "price_out": 25.0,
-      "sub_ja": "1M ctx / 前世代 Opus / 旧トークナイザ",
-      "sub_en": "1M ctx / prev-gen Opus / previous tokenizer",
+      "sub_ja": "非推奨 / 2027-01-22 提供終了予定 / 後継 Opus 5.5",
+      "sub_en": "Deprecated / shutdown 2027-01-22 / successor Opus 5.5",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -214,12 +214,12 @@
     {
       "provider": "Anthropic",
       "name": "Claude Sonnet 4.5",
-      "tag": "Deprecated",
+      "tag": "Retired",
       "cls": "tag-leg",
       "price_in": 3.0,
       "price_out": 15.0,
-      "sub_ja": "バランス型 / 200K ctx / 前々世代",
-      "sub_en": "Balanced / 200K ctx / two gens back",
+      "sub_ja": "提供終了 (2026-11-30) / Bedrock のみ継続",
+      "sub_en": "Retired 2026-11-30 / Bedrock only",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -293,13 +293,45 @@
     },
     {
       "provider": "OpenAI",
-      "name": "GPT-6 Astra",
+      "name": "GPT-6.3 Astra",
       "tag": "最新 Flagship",
+      "cls": "tag-flag",
+      "price_in": 8.0,
+      "price_out": 40.0,
+      "sub_ja": "最新フラッグシップ / 272K超は $16/$60",
+      "sub_en": "Latest flagship / $16/$60 above 272K",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 8.0,
+        "fallback_out": 40.0
+      }
+    },
+    {
+      "provider": "OpenAI",
+      "name": "GPT-6.2 Astra",
+      "tag": "Flagship",
+      "cls": "tag-flag",
+      "price_in": 8.0,
+      "price_out": 40.0,
+      "sub_ja": "前フラッグシップ / 272K超は $16/$60",
+      "sub_en": "Prev flagship / $16/$60 above 272K",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 8.0,
+        "fallback_out": 40.0
+      }
+    },
+    {
+      "provider": "OpenAI",
+      "name": "GPT-6 Astra",
+      "tag": "Flagship",
       "cls": "tag-flag",
       "price_in": 10.0,
       "price_out": 50.0,
-      "sub_ja": "最新フラッグシップ / GPT-6 世代",
-      "sub_en": "Latest flagship / GPT-6 generation",
+      "sub_ja": "GPT-6 世代の初代フラッグシップ / 272K超は $20/$75",
+      "sub_en": "First GPT-6 flagship / $20/$75 above 272K",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -309,13 +341,29 @@
     },
     {
       "provider": "OpenAI",
+      "name": "GPT-6.2 Sol",
+      "tag": "Balanced",
+      "cls": "tag-bal",
+      "price_in": 2.0,
+      "price_out": 10.0,
+      "sub_ja": "GPT-6 世代の中位モデル / 最新版 / 272K超は $4/$15",
+      "sub_en": "GPT-6 mid tier / latest revision / $4/$15 above 272K",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 2.0,
+        "fallback_out": 10.0
+      }
+    },
+    {
+      "provider": "OpenAI",
       "name": "GPT-6.1 Sol",
       "tag": "Balanced",
       "cls": "tag-bal",
       "price_in": 2.0,
       "price_out": 10.0,
-      "sub_ja": "GPT-6 世代の中位モデル / 最新版",
-      "sub_en": "GPT-6 mid tier / latest revision",
+      "sub_ja": "GPT-6 世代の中位モデル / 前版",
+      "sub_en": "GPT-6 mid tier / previous revision",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -341,6 +389,22 @@
     },
     {
       "provider": "OpenAI",
+      "name": "GPT-6.1 Terra",
+      "tag": "Balanced",
+      "cls": "tag-bal",
+      "price_in": 1.0,
+      "price_out": 5.0,
+      "sub_ja": "GPT-6 世代の Terra / 272K超は $2/$7.5",
+      "sub_en": "GPT-6 Terra tier / $2/$7.5 above 272K",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 1.0,
+        "fallback_out": 5.0
+      }
+    },
+    {
+      "provider": "OpenAI",
       "name": "GPT-6 Luna",
       "tag": "Value",
       "cls": "tag-bal",
@@ -360,15 +424,15 @@
       "name": "GPT-5.6 Sol",
       "tag": "Flagship",
       "cls": "tag-flag",
-      "price_in": 4.0,
-      "price_out": 20.0,
-      "sub_ja": "1M ctx / 2026-07 値下げ ($5/$30→$4/$20)",
-      "sub_en": "1M ctx / price cut Jul 2026 ($5/$30 to $4/$20)",
+      "price_in": 5.0,
+      "price_out": 30.0,
+      "sub_ja": "1M ctx / Standard $5/$30 (272K超は $10/$45)",
+      "sub_en": "1M ctx / Standard $5/$30 ($10/$45 above 272K)",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
-        "fallback_in": 4.0,
-        "fallback_out": 20.0
+        "fallback_in": 5.0,
+        "fallback_out": 30.0
       }
     },
     {
@@ -438,12 +502,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5.3 Codex",
-      "tag": "Codex 特化",
-      "cls": "tag-bal",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 1.75,
       "price_out": 14.0,
-      "sub_ja": "コーディングエージェント特化 (Codex)",
-      "sub_en": "Coding-agent specialized (Codex)",
+      "sub_ja": "非推奨 / 2027-04-01 提供終了予定 / 後継 GPT-6.2 Sol",
+      "sub_en": "Deprecated / shutdown 2027-04-01 / successor GPT-6.2 Sol",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -486,12 +550,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5.1",
-      "tag": "Stable",
-      "cls": "tag-flag",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 1.25,
       "price_out": 10.0,
-      "sub_ja": "GPT-5 系 安定版",
-      "sub_en": "GPT-5 line / stable",
+      "sub_ja": "非推奨 / 2027-04-01 提供終了予定 / 後継 GPT-6.2 Sol",
+      "sub_en": "Deprecated / shutdown 2027-04-01 / successor GPT-6.2 Sol",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -502,12 +566,12 @@
     {
       "provider": "OpenAI",
       "name": "o3-pro",
-      "tag": "Reasoning",
-      "cls": "tag-rsn",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 20.0,
       "price_out": 80.0,
-      "sub_ja": "最高品質推論 / Jun 2025",
-      "sub_en": "Highest quality reasoning / Jun 2025",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6.2 Sol (pro)",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6.2 Sol (pro)",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -518,12 +582,12 @@
     {
       "provider": "OpenAI",
       "name": "o1",
-      "tag": "Legacy",
+      "tag": "Retired",
       "cls": "tag-leg",
       "price_in": 15.0,
       "price_out": 60.0,
-      "sub_ja": "旧推論フラッグシップ",
-      "sub_en": "Legacy reasoning flagship",
+      "sub_ja": "提供終了 (2026-10-23) / 後継 GPT-5.6 Sol",
+      "sub_en": "Retired 2026-10-23 / successor GPT-5.6 Sol",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -534,12 +598,12 @@
     {
       "provider": "OpenAI",
       "name": "o3",
-      "tag": "Reasoning ↓80%OFF",
-      "cls": "tag-rsn",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 2.0,
       "price_out": 8.0,
-      "sub_ja": "Jun 2025: $10→$2 値下げ",
-      "sub_en": "Jun 2025: $10 to $2 price cut",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6.2 Sol",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6.2 Sol",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -550,12 +614,12 @@
     {
       "provider": "OpenAI",
       "name": "o4-mini",
-      "tag": "Reasoning",
-      "cls": "tag-rsn",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 1.1,
       "price_out": 4.4,
-      "sub_ja": "軽量推論 / 200K ctx",
-      "sub_en": "Lightweight reasoning / 200K ctx",
+      "sub_ja": "提供終了 (2026-10-23) / 後継 GPT-5.6 Terra",
+      "sub_en": "Retired 2026-10-23 / successor GPT-5.6 Terra",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -566,12 +630,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5 Pro",
-      "tag": "Pro",
-      "cls": "tag-rsn",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 15.0,
       "price_out": 120.0,
-      "sub_ja": "GPT-5 世代の Pro ティア",
-      "sub_en": "Pro tier of the GPT-5 generation",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6.2 Sol (pro)",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6.2 Sol (pro)",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -598,12 +662,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5",
-      "tag": "Flagship",
-      "cls": "tag-flag",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 1.25,
       "price_out": 10.0,
-      "sub_ja": "SWE-bench最高クラス / 400K",
-      "sub_en": "Top-class SWE-bench / 400K",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6.2 Sol",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6.2 Sol",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -614,12 +678,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4o-latest",
-      "tag": "Latest",
-      "cls": "tag-bal",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 5.0,
       "price_out": 15.0,
-      "sub_ja": "ChatGPT最新版追跡モデル",
-      "sub_en": "Tracks the latest ChatGPT model",
+      "sub_ja": "提供終了 (2026-02-17) / 後継 GPT-5.1 Chat",
+      "sub_en": "Retired 2026-02-17 / successor GPT-5.1 Chat",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -630,12 +694,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4o",
-      "tag": "Stable",
-      "cls": "tag-bal",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 2.5,
       "price_out": 10.0,
-      "sub_ja": "マルチモーダル安定版 / 128K",
-      "sub_en": "Stable multimodal / 128K",
+      "sub_ja": "非推奨 / 2027-01-14 提供終了予定 / 後継 GPT-6 Luna",
+      "sub_en": "Deprecated / shutdown 2027-01-14 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -646,12 +710,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4.1",
-      "tag": "New",
-      "cls": "tag-bal",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 2.0,
       "price_out": 8.0,
-      "sub_ja": "1Mコンテキスト / Apr 2025",
-      "sub_en": "1M context / Apr 2025",
+      "sub_ja": "非推奨 / 2027-01-14 提供終了予定 / 後継 GPT-6 Luna",
+      "sub_en": "Deprecated / shutdown 2027-01-14 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -678,12 +742,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5 Mini",
-      "tag": "Balanced",
-      "cls": "tag-bal",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 0.25,
       "price_out": 2.0,
-      "sub_ja": "汎用バランスモデル / 400K",
-      "sub_en": "General balanced model / 400K",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6.1 Terra",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6.1 Terra",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -694,12 +758,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4.1 Mini",
-      "tag": "Mini",
-      "cls": "tag-mini",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 0.4,
       "price_out": 1.6,
-      "sub_ja": "1Mコンテキスト軽量版",
-      "sub_en": "1M context lightweight",
+      "sub_ja": "非推奨 / 2027-01-14 提供終了予定 / 後継 GPT-6 Luna",
+      "sub_en": "Deprecated / shutdown 2027-01-14 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -710,12 +774,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4o Mini",
-      "tag": "Budget",
-      "cls": "tag-mini",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 0.15,
       "price_out": 0.6,
-      "sub_ja": "コスト重視マルチモーダル",
-      "sub_en": "Cost-focused multimodal",
+      "sub_ja": "非推奨 / 2027-01-14 提供終了予定 / 後継 GPT-6 Luna",
+      "sub_en": "Deprecated / shutdown 2027-01-14 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -726,12 +790,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5.4 Nano",
-      "tag": "Budget",
-      "cls": "tag-mini",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 0.2,
       "price_out": 1.25,
-      "sub_ja": "超低コスト / Apr 2026",
-      "sub_en": "Ultra low cost / Apr 2026",
+      "sub_ja": "非推奨 / 2027-04-01 提供終了予定 / 後継 GPT-6 Luna",
+      "sub_en": "Deprecated / shutdown 2027-04-01 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -742,12 +806,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-4.1 Nano",
-      "tag": "Budget",
-      "cls": "tag-mini",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 0.1,
       "price_out": 0.4,
-      "sub_ja": "4.1系の最安クラス / 1M ctx",
-      "sub_en": "Cheapest of the 4.1 line / 1M ctx",
+      "sub_ja": "提供終了 (2026-10-23) / 後継 GPT-5.6 Luna",
+      "sub_en": "Retired 2026-10-23 / successor GPT-5.6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -758,12 +822,12 @@
     {
       "provider": "OpenAI",
       "name": "GPT-5 Nano",
-      "tag": "Budget",
-      "cls": "tag-mini",
+      "tag": "Retired",
+      "cls": "tag-leg",
       "price_in": 0.05,
       "price_out": 0.4,
-      "sub_ja": "最安クラス / 大量分類向け",
-      "sub_en": "Cheapest class / bulk classification",
+      "sub_ja": "提供終了 (2026-12-11) / 後継 GPT-6 Luna",
+      "sub_en": "Retired 2026-12-11 / successor GPT-6 Luna",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -776,15 +840,47 @@
       "name": "Gemini 4 Carbon",
       "tag": "最新 Flagship",
       "cls": "tag-flag",
-      "price_in": 2.0,
-      "price_out": 10.0,
-      "sub_ja": "最上位推論 / 1M ctx / 2026-11-30までの特価 (以降 $4/$20)",
-      "sub_en": "Top reasoning / 1M ctx / promo through 2026-11-30 (then $4/$20)",
+      "price_in": 4.0,
+      "price_out": 20.0,
+      "sub_ja": "最上位推論 / 1M ctx / 標準価格 (導入価格は2026-11-30で終了)",
+      "sub_en": "Top reasoning / 1M ctx / standard price (intro pricing ended 2026-11-30)",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
-        "fallback_in": 2.0,
-        "fallback_out": 10.0
+        "fallback_in": 4.0,
+        "fallback_out": 20.0
+      }
+    },
+    {
+      "provider": "Google AI",
+      "name": "Gemini 4 Neon",
+      "tag": "最新 Pro",
+      "cls": "tag-flag",
+      "price_in": 3.0,
+      "price_out": 15.0,
+      "sub_ja": "Gemini 4 世代 / 2026-11-18 リリース",
+      "sub_en": "Gemini 4 generation / released 2026-11-18",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 3.0,
+        "fallback_out": 15.0
+      }
+    },
+    {
+      "provider": "Google AI",
+      "name": "Gemini Helium",
+      "tag": "最新 Balanced",
+      "cls": "tag-bal",
+      "price_in": 1.5,
+      "price_out": 7.5,
+      "sub_ja": "2026-12-18 リリース",
+      "sub_en": "Released 2026-12-18",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 1.5,
+        "fallback_out": 7.5
       }
     },
     {
@@ -806,17 +902,17 @@
     {
       "provider": "Google AI",
       "name": "Gemini 4 Argon",
-      "tag": "最新 Flagship",
-      "cls": "tag-flag",
-      "price_in": 2.0,
-      "price_out": 10.0,
-      "sub_ja": "最新旗艦 / 2026-11-30までの特価 (以降 $4/$20) / キャッシュ入力95%引き",
-      "sub_en": "Latest flagship / promo through 2026-11-30 (then $4/$20) / 95% off cached input",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
+      "price_in": 4.0,
+      "price_out": 20.0,
+      "sub_ja": "非推奨 / 2026-12-15 停止 / Gemini 4 Carbon へ自動ルーティング",
+      "sub_en": "Deprecated / shut down 2026-12-15 / auto-routes to Gemini 4 Carbon",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
-        "fallback_in": 2.0,
-        "fallback_out": 10.0
+        "fallback_in": 4.0,
+        "fallback_out": 20.0
       }
     },
     {
@@ -902,12 +998,12 @@
     {
       "provider": "Google AI",
       "name": "Gemini Omni 1.1 Flash",
-      "tag": "Multimodal",
-      "cls": "tag-bal",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 1.5,
       "price_out": 9.0,
-      "sub_ja": "GA / マルチモーダル生成 / テキスト出力 (動画出力は $17.5)",
-      "sub_en": "GA / Multimodal generation / text output (video output $17.5)",
+      "sub_ja": "非推奨 / 2026-12-10 停止 / Gemini Omni 1.2 Flash へ自動ルーティング",
+      "sub_en": "Deprecated / shut down 2026-12-10 / auto-routes to Gemini Omni 1.2 Flash",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -922,8 +1018,8 @@
       "cls": "tag-leg",
       "price_in": 1.5,
       "price_out": 9.0,
-      "sub_ja": "非推奨 Preview / 2026-10-22以降に提供終了 / 後継は Gemini Omni 1.1 Flash",
-      "sub_en": "Deprecated preview / shutdown on or after 2026-10-22 / replaced by Gemini Omni 1.1 Flash",
+      "sub_ja": "非推奨 Preview / 2026-10-22以降に提供終了 / 後継は Gemini Omni 1.2 Flash",
+      "sub_en": "Deprecated preview / shutdown on or after 2026-10-22 / replaced by Gemini Omni 1.2 Flash",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -970,8 +1066,8 @@
       "cls": "tag-mini",
       "price_in": 0.25,
       "price_out": 1.5,
-      "sub_ja": "バジェット枠 / 1M ctx / 音声入力は $0.50",
-      "sub_en": "Budget tier / 1M ctx / audio input $0.50",
+      "sub_ja": "バジェット枠 / 1M ctx / 音声入力は $0.50 / 2027-05-07 提供終了予定 (後継 3.5 Flash-Lite)",
+      "sub_en": "Budget tier / 1M ctx / audio input $0.50 / shutdown 2027-05-07 (successor 3.5 Flash-Lite)",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -982,17 +1078,17 @@
     {
       "provider": "Google AI",
       "name": "Gemini 2.5 Pro",
-      "tag": "Flagship",
-      "cls": "tag-flag",
-      "price_in": 1.25,
-      "price_out": 10.0,
-      "sub_ja": "コーディング最強 / 1M ctx",
-      "sub_en": "Top coding model / 1M ctx",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
+      "price_in": 0.75,
+      "price_out": 3.75,
+      "sub_ja": "非推奨 / 2026-12-01 停止 / Gemini 3.8 Flash へ自動ルーティング",
+      "sub_en": "Deprecated / shut down 2026-12-01 / auto-routes to Gemini 3.8 Flash",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
-        "fallback_in": 1.25,
-        "fallback_out": 10.0
+        "fallback_in": 0.75,
+        "fallback_out": 3.75
       }
     },
     {
@@ -1014,12 +1110,12 @@
     {
       "provider": "Google AI",
       "name": "Gemini 2.5 Flash",
-      "tag": "Fast",
-      "cls": "tag-bal",
+      "tag": "Deprecated",
+      "cls": "tag-leg",
       "price_in": 0.3,
       "price_out": 2.5,
-      "sub_ja": "バランス高速 / 1M ctx",
-      "sub_en": "Balanced & fast / 1M ctx",
+      "sub_ja": "非推奨 / 2026-12-01 停止 / Gemini 3.5 Flash-Lite へ自動ルーティング",
+      "sub_en": "Deprecated / shut down 2026-12-01 / auto-routes to Gemini 3.5 Flash-Lite",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1050,8 +1146,8 @@
       "cls": "tag-vtx",
       "price_in": 1.25,
       "price_out": 10.0,
-      "sub_ja": "Google AIと同額 / GCP SLA / ≤200K",
-      "sub_en": "Same as Google AI / GCP SLA / ≤200K",
+      "sub_ja": "Vertex 料金 / GCP SLA / ≤200K",
+      "sub_en": "Vertex pricing / GCP SLA / ≤200K",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1258,8 +1354,8 @@
       "cls": "tag-oss",
       "price_in": 1.9,
       "price_out": 8.0,
-      "sub_ja": "コーディング特化 / 高速版",
-      "sub_en": "Coding-specialized / high-speed variant",
+      "sub_ja": "コーディング特化 / 高速版 / 2026年12月末までに提供終了予定",
+      "sub_en": "Coding-specialized / high-speed / retiring by end of December 2026",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1274,8 +1370,8 @@
       "cls": "tag-oss",
       "price_in": 0.95,
       "price_out": 4.0,
-      "sub_ja": "コーディング特化 / 標準速度",
-      "sub_en": "Coding-specialized / standard speed",
+      "sub_ja": "コーディング特化 / 標準速度 / 2026年12月末までに提供終了予定",
+      "sub_en": "Coding-specialized / standard speed / retiring by end of December 2026",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1290,8 +1386,8 @@
       "cls": "tag-oss",
       "price_in": 0.95,
       "price_out": 4.0,
-      "sub_ja": "前世代フラッグシップ / OSS / 1M ctx",
-      "sub_en": "Prev flagship / OSS / 1M ctx",
+      "sub_ja": "前世代フラッグシップ / OSS / 1M ctx / 2026年12月末までに提供終了予定",
+      "sub_en": "Prev flagship / OSS / 1M ctx / retiring by end of December 2026",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1301,13 +1397,29 @@
     },
     {
       "provider": "Zhipu(GLM)",
-      "name": "GLM-5.3",
+      "name": "GLM-5.4",
       "tag": "最新 Flagship",
       "cls": "tag-oss",
       "price_in": 1.4,
       "price_out": 4.4,
-      "sub_ja": "最新旗艦 / OSS / 高コスパ",
-      "sub_en": "Latest flagship / OSS / cost-efficient",
+      "sub_ja": "最新旗艦 / GLM-5.3 と同額 / キャッシュ入力 $0.26",
+      "sub_en": "Latest flagship / same price as GLM-5.3 / cached input $0.26",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 1.4,
+        "fallback_out": 4.4
+      }
+    },
+    {
+      "provider": "Zhipu(GLM)",
+      "name": "GLM-5.3",
+      "tag": "Stable",
+      "cls": "tag-oss",
+      "price_in": 1.4,
+      "price_out": 4.4,
+      "sub_ja": "前世代旗艦 / OSS / 高コスパ",
+      "sub_en": "Prev flagship / OSS / cost-efficient",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1322,8 +1434,8 @@
       "cls": "tag-oss",
       "price_in": 1.4,
       "price_out": 4.4,
-      "sub_ja": "前世代旗艦 / OSS",
-      "sub_en": "Prev flagship / OSS",
+      "sub_ja": "前々世代旗艦 / OSS",
+      "sub_en": "Two gens back flagship / OSS",
       "scrape_status": "fallback",
       "provenance": {
         "origin": "hardcoded",
@@ -1553,6 +1665,38 @@
         "origin": "hardcoded",
         "fallback_in": 1.25,
         "fallback_out": 4.25
+      }
+    },
+    {
+      "provider": "Meta",
+      "name": "Muse Ember 1.1",
+      "tag": "Budget",
+      "cls": "tag-mini",
+      "price_in": 0.07,
+      "price_out": 0.35,
+      "sub_ja": "最安 Muse / 文脈長によらず同一単価 / キャッシュ入力 $0.002",
+      "sub_en": "Cheapest Muse / same rate at any context length / cached input $0.002",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 0.07,
+        "fallback_out": 0.35
+      }
+    },
+    {
+      "provider": "Meta",
+      "name": "Muse Ember 1.0",
+      "tag": "Budget",
+      "cls": "tag-mini",
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "sub_ja": "200K 以下の単価 / 200K 超はリクエスト全体が $0.30/$1.50",
+      "sub_en": "Up to 200K input / over 200K the whole request is $0.30/$1.50",
+      "scrape_status": "fallback",
+      "provenance": {
+        "origin": "hardcoded",
+        "fallback_in": 0.1,
+        "fallback_out": 0.5
       }
     },
     {
