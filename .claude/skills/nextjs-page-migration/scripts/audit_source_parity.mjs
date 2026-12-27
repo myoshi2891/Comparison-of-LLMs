@@ -2639,8 +2639,10 @@ function blankNonCodeText(src, preserveQuotedStrings = true, resolution = {}, st
       let maskedBody = "";
       while (cursor < src.length) {
         if (src[cursor] === "\\") {
-          maskedBody += blank(src.slice(cursor, cursor + 2));
-          cursor += 2;
+          // CRLF is one line terminator; stopping at its LF would end the literal early.
+          const escapeEnd = cursor + (src.startsWith("\r\n", cursor + 1) ? 3 : 2);
+          maskedBody += blank(src.slice(cursor, escapeEnd));
+          cursor = escapeEnd;
           continue;
         }
         if (src[cursor] === char) break;
@@ -3875,7 +3877,7 @@ function hasSyntheticDispatchInScope({
     if (lo >= hi) return { values: null, hitCycle: false };
     const execSlice = executable.slice(lo, hi);
     const litSlice = literalSource.slice(lo, hi);
-    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+    if (/^(?:'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*'|"(?:[^"\\\r\n]|\\(?:\r\n|[\s\S]))*")$/.test(litSlice)) {
       const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
       if (decoded === undefined) return { values: null, hitCycle: false };
       if (decoded.length > MAX_STRING_LEN) return BUDGET_EXHAUSTED;
@@ -3976,7 +3978,7 @@ function hasSyntheticDispatchInScope({
     if (lo >= hi) return undefined;
     const execSlice = executable.slice(lo, hi);
     const litSlice = literalSource.slice(lo, hi);
-    if (/^(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")$/.test(litSlice)) {
+    if (/^(?:'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*'|"(?:[^"\\\r\n]|\\(?:\r\n|[\s\S]))*")$/.test(litSlice)) {
       const decoded = decodeStaticStringKey(rawSource.slice(lo, hi));
       if (decoded === undefined) return undefined;
       return decoded.length > MAX_STRING_LEN ? BUDGET_EXHAUSTED : decoded;
@@ -10854,7 +10856,14 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           });
         }
       }
-      return candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
+      // `var cb;` beside `function cb() {}` keeps the function as the value, so it is not a second binding.
+      const isBareRedeclaration = c =>
+        c.kind === "var-decl" &&
+        c.decls.every(d => d.kind === "var" && !d.hasInit && !d.hasOpaqueValue) &&
+        candidates.some(other => other.kind === "function" && other.depth === c.depth);
+      return candidates
+        .filter(c => !isBareRedeclaration(c))
+        .sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
     };
     // `run()` followed by a block on the next line looks like a method body, so its scope is not proven.
     const isAmbiguousCallable = enc =>
