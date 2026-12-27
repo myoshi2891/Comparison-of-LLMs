@@ -4198,15 +4198,16 @@ function hasSyntheticDispatchInScope({
     const fn = resolvedVarScopes.filter(f => f.start <= pos && pos < f.end && functionHeaderBindsName(executable, f, name)).at(-1);
     return fn ? -2 - fn.start : -1;
   };
-  const isWindowAlias = (name, pos, seen = new Set()) => {
+  const isWindowAlias = (name, pos, seen = new Set(), depth = 0) => {
     const assignments = getAliasAssignments().get(name);
     if (!assignments) return false;
+    if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
     if (typeof isBindingVisibleAt !== "function") return true;
     const binding = resolveBindingId(name, pos);
     return assignments.some(a => {
       if (seen.has(a.pos) || resolveBindingId(name, a.pos) !== binding) return false;
       seen.add(a.pos);
-      return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen);
+      return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen, depth + 1);
     });
   };
   const isGlobalWindowReceiver = openIdx => {
@@ -4236,20 +4237,38 @@ function hasSyntheticDispatchInScope({
   const memo = new Map();
   const provenMemo = new Map();
   const budget = { remaining: DEFAULT_WORK_BUDGET };
-  const computedCallRe = /\s*(?:(?:\?\.\s*)?\(|\??\.\s*(?:call|apply|bind)\s*(?:\?\.\s*)?\()/y;
+  const callOpenRe = /\s*(?:\?\.\s*)?\(/y;
+  const adapterMemberRe = /\s*\??\.\s*(?:call|apply|bind)(?![\p{ID_Continue}$\u200C\u200D])/uy;
   const adapterOpenRe = /\s*(?:\?\.\s*)?\[/y;
-  const adapterCallRe = /\s*(?:\?\.\s*)?\(/y;
   const ADAPTER_KEYS = new Set(["call", "apply", "bind"]);
-  // `fn['call'](…)` invokes `fn` like `fn.call(…)`. Only a proven adapter key counts here: an unproven
+  // Steps over the parens that group a callee: `(obj[key])(…)` invokes `obj[key]`. Parens closing a
+  // call or a control header (`if (obj[key]) (fn)()`) do not group it.
+  const skipCalleeGrouping = idx => {
+    for (;;) {
+      let close = idx;
+      while (close < executable.length && /\s/.test(executable[close])) close++;
+      if (executable[close] !== ")") return idx;
+      const open = resolvedDelimiters.parenOpen.get(close);
+      if (open === undefined || isNonGroupingParenPrefix(open)) return idx;
+      idx = close + 1;
+    }
+  };
+  const isCalledAt = idx => {
+    callOpenRe.lastIndex = skipCalleeGrouping(idx);
+    return callOpenRe.test(executable);
+  };
+  // `fn.call(…)` and `fn['call'](…)` invoke `fn`. Only a proven adapter key counts here: an unproven
   // key makes the adapter access itself an unresolved computed call.
-  const isBracketAdapterCall = afterIdx => {
-    adapterOpenRe.lastIndex = afterIdx;
+  const isInvokedAt = idx => {
+    if (isCalledAt(idx)) return true;
+    const at = skipCalleeGrouping(idx);
+    adapterMemberRe.lastIndex = at;
+    if (adapterMemberRe.test(executable)) return isCalledAt(adapterMemberRe.lastIndex);
+    adapterOpenRe.lastIndex = at;
     if (!adapterOpenRe.test(executable)) return false;
     const adapterOpen = adapterOpenRe.lastIndex - 1;
     const adapterClose = resolvedDelimiters.bracketClose.get(adapterOpen);
-    if (adapterClose === undefined) return false;
-    adapterCallRe.lastIndex = adapterClose + 1;
-    return adapterCallRe.test(executable) &&
+    return adapterClose !== undefined && isCalledAt(adapterClose + 1) &&
       ADAPTER_KEYS.has(resolveProvenKey(adapterOpen + 1, adapterClose, provenMemo, budget));
   };
   const bracketPairs = collectBracketPairsWithPrevToken(executable);
@@ -4271,9 +4290,7 @@ function hasSyntheticDispatchInScope({
     const resolved = resolveStaticStringExpr(openIdx + 1, closeIdx, new Set(), memo, budget);
     if (resolved === BUDGET_EXHAUSTED) return true;
     if (resolved.values?.has("dispatchEvent")) return true;
-    computedCallRe.lastIndex = closeIdx + 1;
-    const isComputedCall = prevType !== "literal" &&
-      (computedCallRe.test(executable) || isBracketAdapterCall(closeIdx + 1));
+    const isComputedCall = prevType !== "literal" && isInvokedAt(closeIdx + 1);
     const isWindowAccess = prevType !== "literal" && isGlobalWindowReceiver(openIdx);
     if ((isComputedCall || isWindowAccess) && !isStaticNonDispatchKey(openIdx + 1, closeIdx, provenMemo, budget)) return true;
   }
@@ -10479,87 +10496,28 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
         );
       };
-      const removalCallbackMemo = new Map();
-      const MAX_REMOVAL_CB_STEPS = 128;
-      const MAX_REMOVAL_CB_DEPTH = 32;
-      const classifyRemovalCallback = (
-        exprText,
-        refIndex,
-        seen = new Set(),
-        budget = { steps: 0, exhausted: false, cycleHit: false },
-        depth = 0
-      ) => {
-        if (budget.exhausted || depth > MAX_REMOVAL_CB_DEPTH || ++budget.steps > MAX_REMOVAL_CB_STEPS) {
-          budget.exhausted = true;
-          return "unresolved";
+      const parameterBindingsOf = enc => {
+        const head = executable.slice(enc.start, enc.body);
+        const closeP = head.lastIndexOf(")");
+        if (closeP >= 0) {
+          const openP = findMatchingOpenParen(head, closeP);
+          if (openP < 0) return [];
+          return collectDeclaredBindings(head.slice(openP + 1, closeP), 0, false, false)
+            .map(b => ({ name: b.name, pos: enc.start + openP + 1 + b.pos }));
         }
-        const { text, offset } = unwrapParensWithOffset(exprText, refIndex);
-        if (!text) return "unresolved";
-        if (
-          /^(?:null|true|false)$/.test(text) ||
-          /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(text) ||
-          /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(text) ||
-          (text.startsWith("{") && text.endsWith("}") && findMatchingClose(text, 0, "{", "}") === text.length - 1) ||
-          (text.startsWith("[") && text.endsWith("]") && findMatchingClose(text, 0, "[", "]") === text.length - 1) ||
-          isFreshFunctionOrArrowExpr(text)
-        ) {
-          return "different";
-        }
-        const ternary = splitTopLevelTernary(text, offset);
-        if (ternary) {
-          const cons = classifyRemovalCallback(ternary.consText, ternary.consOffset, seen, budget, depth + 1);
-          if (cons === "unresolved" || budget.exhausted) return "unresolved";
-          const alt = classifyRemovalCallback(ternary.altText, ternary.altOffset, seen, budget, depth + 1);
-          if (cons === "different" && alt === "different") return "different";
-          if (cons === "same" && alt === "same") return "same";
-          return "unresolved";
-        }
-        if (text.endsWith(")")) {
-          const openP = findMatchingOpenParen(text, text.length - 1);
-          if (openP > 0) {
-            const beforeCall = text.slice(0, openP).trimEnd();
-            const bindMatch = /\.\s*bind$/.exec(beforeCall);
-            if (bindMatch && isUnwrittenBindMethod()) {
-              const calleeRaw = beforeCall.slice(0, bindMatch.index);
-              const { text: calleeText, offset: calleeOffset } = unwrapParensWithOffset(calleeRaw, offset);
-              if (/^[A-Za-z_$][\w$]*$/.test(calleeText)) {
-                const calleeClass = classifyRemovalCallback(calleeText, calleeOffset, seen, budget, depth + 1);
-                if (calleeClass === "same" || calleeClass === "different") {
-                  // Only proven function targets inherit Function.prototype.bind and return a fresh bound function.
-                  if (calleeClass === "same" ||
-                      functions.some(f => f.name === calleeText && isDeclarationPosition(executable, f.start) && isBindingVisibleAt(calleeText, f.nameIndex, blockPathAt(f.start), calleeOffset))) {
-                    return "different";
-                  }
-                }
-              } else if (isFreshFunctionOrArrowExpr(calleeText)) {
-                return "different";
-              }
-            }
-          }
-        }
-        if (!/^[A-Za-z_$][\w$]*$/.test(text)) return "unresolved";
-        const ident = text;
+        const singleParam = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(head);
+        return singleParam ? [{ name: singleParam[1], pos: enc.start + singleParam[0].indexOf(singleParam[1]) }] : [];
+      };
+      // Gather all statically enclosing bindings for `ident` at `offset`, innermost lexical binding first.
+      // Precedence at equal path depth: block/fn-body decls > params > named fn expr self-name.
+      const collectCallbackBindings = (ident, offset) => {
         const refPath = blockPathAt(offset);
-        // Gather all statically enclosing bindings for `ident` at `offset` to find the innermost lexical binding.
-        // Precedence at equal path depth: block/fn-body decls > params > named fn expr self-name.
         const candidates = [];
         for (const enc of callableInventory) {
           if (!(enc.start < offset && offset < enc.end)) continue;
           const fnBodyPath = [...blockPathAt(enc.start), enc.body];
           if (enc.body < offset) {
-            const head = executable.slice(enc.start, enc.body);
-            const closeP = head.lastIndexOf(")");
-            let bindsParam = false;
-            if (closeP >= 0) {
-              const openP = findMatchingOpenParen(head, closeP);
-              if (openP >= 0) {
-                bindsParam = collectDeclaredBindings(head.slice(openP + 1, closeP), 0, false, false).some(b => b.name === ident);
-              }
-            } else {
-              const singleParam = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(head);
-              bindsParam = singleParam !== null && singleParam[1] === ident;
-            }
-            if (bindsParam) {
+            if (parameterBindingsOf(enc).some(b => b.name === ident)) {
               candidates.push({ kind: "param", path: fnBodyPath, depth: fnBodyPath.length, rank: 2, enc });
             }
           }
@@ -10636,15 +10594,100 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
               kwIndex: kw.index,
               namePos: binding.pos,
               hasInit: eqMatch !== null && forHead === null,
+              inForHead: forHead !== null,
               rhsStart: eqMatch !== null ? binding.pos + ident.length + eqMatch[0].length : -1,
             });
           }
         }
+        return candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
+      };
+      // `run()` followed by a block on the next line looks like a method body, so its scope is not proven.
+      const isAmbiguousCallable = enc =>
+        executable[enc.start] === "(" && /\)\s*[\r\n\u2028\u2029]\s*$/.test(executable.slice(enc.start, enc.body));
+      // False only when every write outside `ignored` provably targets a binding nested inside `best`.
+      const mayWriteBinding = (ident, best, canAliasGlobal, ignored = new Set()) => {
+        const writes = writeIndexes(ident, canAliasGlobal);
+        if (writes.exhausted) return true;
+        // Writes through the global object (`window.cb = …`) ignore lexical shadowing.
+        const bareWrites = canAliasGlobal ? writeIndexes(ident, false) : writes;
+        return Array.from(writes).some(w => {
+          if (ignored.has(w) || !isPathPrefix(best.path, blockPathAt(w))) return false;
+          if (!bareWrites.has(w)) return true;
+          const inner = callableInventory.filter(enc => enc.start < w && w < enc.end && !best.path.includes(enc.body));
+          if (inner.some(isAmbiguousCallable)) return true;
+          // `(cb = draw) => {}` writes the parameter itself, ahead of the body that `best` lookups start from.
+          if (inner.some(enc => w < enc.body && parameterBindingsOf(enc).some(b => b.name === ident && b.pos === w))) return false;
+          const target = collectCallbackBindings(ident, w)[0];
+          if (!target || target.depth <= best.depth) return true;
+          // Sloppy mode copies a function declared in a block to the enclosing var binding.
+          return target.kind === "function" && !callableInventory.some(enc => enc.body === target.path.at(-1));
+        });
+      };
+      const removalCallbackMemo = new Map();
+      const MAX_REMOVAL_CB_STEPS = 128;
+      const MAX_REMOVAL_CB_DEPTH = 32;
+      const classifyRemovalCallback = (
+        exprText,
+        refIndex,
+        seen = new Set(),
+        budget = { steps: 0, exhausted: false, cycleHit: false },
+        depth = 0
+      ) => {
+        if (budget.exhausted || depth > MAX_REMOVAL_CB_DEPTH || ++budget.steps > MAX_REMOVAL_CB_STEPS) {
+          budget.exhausted = true;
+          return "unresolved";
+        }
+        const { text, offset } = unwrapParensWithOffset(exprText, refIndex);
+        if (!text) return "unresolved";
+        if (
+          /^(?:null|true|false)$/.test(text) ||
+          /^(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)$/.test(text) ||
+          /^(?:0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|\d[\d_]*n|\d[\d_]*(?:\.[\d_]*)?(?:[eE][+-]?\d[\d_]*)?|\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?)$/.test(text) ||
+          (text.startsWith("{") && text.endsWith("}") && findMatchingClose(text, 0, "{", "}") === text.length - 1) ||
+          (text.startsWith("[") && text.endsWith("]") && findMatchingClose(text, 0, "[", "]") === text.length - 1) ||
+          isFreshFunctionOrArrowExpr(text)
+        ) {
+          return "different";
+        }
+        const ternary = splitTopLevelTernary(text, offset);
+        if (ternary) {
+          const cons = classifyRemovalCallback(ternary.consText, ternary.consOffset, seen, budget, depth + 1);
+          if (cons === "unresolved" || budget.exhausted) return "unresolved";
+          const alt = classifyRemovalCallback(ternary.altText, ternary.altOffset, seen, budget, depth + 1);
+          if (cons === "different" && alt === "different") return "different";
+          if (cons === "same" && alt === "same") return "same";
+          return "unresolved";
+        }
+        if (text.endsWith(")")) {
+          const openP = findMatchingOpenParen(text, text.length - 1);
+          if (openP > 0) {
+            const beforeCall = text.slice(0, openP).trimEnd();
+            const bindMatch = /\.\s*bind$/.exec(beforeCall);
+            if (bindMatch && isUnwrittenBindMethod()) {
+              const calleeRaw = beforeCall.slice(0, bindMatch.index);
+              const { text: calleeText, offset: calleeOffset } = unwrapParensWithOffset(calleeRaw, offset);
+              if (/^[A-Za-z_$][\w$]*$/.test(calleeText)) {
+                const calleeClass = classifyRemovalCallback(calleeText, calleeOffset, seen, budget, depth + 1);
+                if (calleeClass === "same" || calleeClass === "different") {
+                  // Only proven function targets inherit Function.prototype.bind and return a fresh bound function.
+                  if (calleeClass === "same" ||
+                      functions.some(f => f.name === calleeText && isDeclarationPosition(executable, f.start) && isBindingVisibleAt(calleeText, f.nameIndex, blockPathAt(f.start), calleeOffset))) {
+                    return "different";
+                  }
+                }
+              } else if (isFreshFunctionOrArrowExpr(calleeText)) {
+                return "different";
+              }
+            }
+          }
+        }
+        if (!/^[A-Za-z_$][\w$]*$/.test(text)) return "unresolved";
+        const ident = text;
+        const candidates = collectCallbackBindings(ident, offset);
         if (candidates.length === 0) {
           if (hasEnclosingWith(offset, [])) return "unresolved";
           return ident === "undefined" && isUnshadowedGlobalBinding("undefined") ? "different" : "unresolved";
         }
-        candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
         const best = candidates[0];
         if (hasEnclosingWith(offset, best.path)) return "unresolved";
         // Check if this binding resolves directly to the registered callback `fn`.
@@ -10659,10 +10702,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           if (sameScopeDecls.length > 1) return "unresolved";
           if (best.kind === "function" && best.kwIndex === fn.start) return "same";
           const canAliasGlobal = best.kind === "function" && best.path.length === 0;
-          if (Array.from(writeIndexes(ident, canAliasGlobal)).some(w => isPathPrefix(best.path, blockPathAt(w)))) {
-            return "unresolved";
-          }
-          return "different";
+          return mayWriteBinding(ident, best, canAliasGlobal) ? "unresolved" : "different";
         }
         if (best.kind === "var-decl") {
           const sameScopeOther = candidates.filter(c => c.depth === best.depth && c !== best && (c.kind === "function" || c.kind === "class"));
@@ -10672,13 +10712,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             budget.cycleHit = true;
             return "unresolved";
           }
+          // A `var` in a for head may be assigned by its initializer or by each `of`/`in` step.
+          if (best.decls.some(d => d.inForHead && canSiteRunAfter(offset, d.kwIndex))) return "unresolved";
           const reachableInits = best.decls.filter(d => d.hasInit && canSiteRunAfter(offset, d.kwIndex));
           const memoKey = `var:${cacheKey}:${reachableInits.map(d => d.kwIndex).join(",")}`;
           if (removalCallbackMemo.has(memoKey)) return removalCallbackMemo.get(memoKey);
           const nextSeen = new Set(seen).add(cacheKey);
           const cbCanAliasGlobal = best.decls.some(d => d.kind === "var") && best.path.length === 0;
           const declNameSet = new Set(best.decls.map(d => d.namePos));
-          if (Array.from(writeIndexes(ident, cbCanAliasGlobal)).some(w => !declNameSet.has(w) && isPathPrefix(best.path, blockPathAt(w)))) {
+          if (mayWriteBinding(ident, best, cbCanAliasGlobal, declNameSet)) {
             removalCallbackMemo.set(memoKey, "unresolved");
             return "unresolved";
           }
@@ -10718,7 +10760,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             return "unresolved";
           }
           if (removalCallbackMemo.has(paramKey)) return removalCallbackMemo.get(paramKey);
-          if (Array.from(writeIndexes(ident, false)).some(w => enc.body < w && w < enc.end)) {
+          if (mayWriteBinding(ident, best, false)) {
             removalCallbackMemo.set(paramKey, "unresolved");
             return "unresolved";
           }

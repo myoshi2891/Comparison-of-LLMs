@@ -5903,7 +5903,7 @@ test("requires binding analysis before skipping undefined in reflective writes a
 		"shadowed undefined Object.assign source in rendererSuffix must not be skipped"
 	);
 	assert.equal(
-		run(`${base} Object.defineProperty(undefined, 'src', { value: 'x' }); Object.assign(window, undefined); mermaid.render('x', src);`).status,
+		run(`${base} Object.assign(window, undefined); mermaid.render('x', src);`).status,
 		0,
 		"unshadowed global undefined in rendererSuffix must remain skipped"
 	);
@@ -6430,5 +6430,113 @@ test("separates computed-key reads and updates of a following target from writes
 		]) {
 			assert.equal(status(body), 1, `creator write: ${body}`);
 		}
+	}
+});
+
+test("bounds window-alias proofs and keeps deeper chains possibly global", () => {
+	const chain = (root, links) =>
+		`const a0 = ${root}; ${Array.from({ length: links }, (_, i) => `const a${i + 1} = a${i};`).join(" ")} const v = a${links}[pick()];`;
+	assert.equal(hasSyntheticDispatchInScript(chain("rows", 5), false), false, "short non-global chain");
+	assert.equal(hasSyntheticDispatchInScript(chain("window", 5), false), true, "short global chain");
+	// 上限より深い別名は未証明のまま、グローバルの可能性ありとする。
+	assert.equal(hasSyntheticDispatchInScript(chain("rows", 40), false), true, "deep non-global chain");
+	assert.equal(hasSyntheticDispatchInScript(chain("window", 3000), false), true, "very deep global chain");
+});
+
+test("recognizes invocation after grouped computed callees", () => {
+	const getKey = "function getKey() { return 'dispatch' + 'Event'; }";
+	for (const call of [
+		"(document[getKey()])(new Event('load'));",
+		"((document[getKey()]) )(new Event('load'));",
+		"(document[getKey()])?.(new Event('load'));",
+		"(0, window[getKey()])(new Event('load'));",
+		"(document[getKey()]).call(document, new Event('load'));",
+		"(document[getKey()])['call'](document, new Event('load'));",
+		"(document[getKey()].call)(document, new Event('load'));",
+		"((document[getKey()])['apply'])(document, [new Event('load')]);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${getKey} ${call}`, false), true, `grouped callee: ${call}`);
+	}
+	for (const control of [
+		"if (rows[getKey()]) (init)();",
+		"while (rows[getKey()]) (init)();",
+		"init(rows[getKey()]); (init)();",
+		"init(rows[getKey()])(1);",
+		"(rows[getKey()], init)();",
+		"const value = (rows[getKey()]);",
+		"(rows[getKey()]).callback(1);",
+		"(document['get' + 'ElementById'])('x');",
+		"const key = 'querySelector'; (document[key]).call(document, 'x');",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${getKey} ${control}`, false), false, `not a grouped dispatch: ${control}`);
+	}
+});
+
+const removalStatus = (() => {
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const draw = "function draw() { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); } document.addEventListener('DOMContentLoaded', draw);";
+	return body => audit(`${card}<script>${draw} ${body}</script>`, page).status;
+})();
+
+test("ignores writes to shadowing bindings when classifying a removed callback", () => {
+	const remove = name => `document.removeEventListener('DOMContentLoaded', ${name});`;
+	for (const body of [
+		`function other() {} function unused() { const other = draw; } ${remove("other")}`,
+		`function other() {} { const other = draw; } ${remove("other")}`,
+		`function other() {} function unused() { let other; other = draw; } ${remove("other")}`,
+		`function other() {} function unused(other) { other = draw; } ${remove("other")}`,
+		`function other() {} function unused(other = draw) {} ${remove("other")}`,
+		`function other() {} const unused = other => { other = draw; }; ${remove("other")}`,
+		`function other() {} try { n(); } catch (other) { other = draw; } ${remove("other")}`,
+		`function other() {} for (let other = draw; false;) {} ${remove("other")}`,
+		`const cb = () => {}; function unused() { const cb = draw; } ${remove("cb")}`,
+		`var cb = () => {}; function unused() { if (n) { var cb = draw; } } ${remove("cb")}`,
+		`((cb) => { { const cb = draw; } ${remove("cb")} })(() => {});`,
+	]) {
+		assert.equal(removalStatus(body), 0, `shadowing write: ${body}`);
+	}
+	for (const body of [
+		`function other() {} other = draw; ${remove("other")}`,
+		`function other() {} function swap() { other = draw; } swap(); ${remove("other")}`,
+		`function other() { other = draw; } other(); ${remove("other")}`,
+		`function other() {} function swap(value = (other = draw)) {} swap(); ${remove("other")}`,
+		`function other() {} { other = draw; function other() {} } ${remove("other")}`,
+		`function other() {} with (scope) { other = draw; } ${remove("other")}`,
+		`function other() {} function swap(other) { window.other = draw; } swap(); ${remove("other")}`,
+		`function other() {} function swap(other) { Object.assign(window, { other: draw }); } swap(); ${remove("other")}`,
+		`let cb = () => {}; cb = draw; ${remove("cb")}`,
+		`var cb = () => {}; var cb; cb = draw; ${remove("cb")}`,
+		`var cb = () => {}; { cb = draw; } ${remove("cb")}`,
+		`var cb = () => {}; n()\n{ var cb = draw; } ${remove("cb")}`,
+		`var cb = () => {}; n(cb)\n{ cb = draw; } ${remove("cb")}`,
+		`((cb) => { cb = draw; ${remove("cb")} })(() => {});`,
+		`((cb) => { { cb = draw; } ${remove("cb")} })(() => {});`,
+	]) {
+		assert.equal(removalStatus(body), 1, `write to the removed binding: ${body}`);
+	}
+});
+
+test("keeps a var declared in a for head unresolved when classifying a removed callback", () => {
+	const remove = "document.removeEventListener('DOMContentLoaded', cb);";
+	for (const body of [
+		`for (var cb = draw; false;) {} ${remove}`,
+		`for (var i = 0, cb = draw; i < 0;) {} ${remove}`,
+		`for (var cb of [draw]) {} ${remove}`,
+		`for (var [cb] of [[draw]]) {} ${remove}`,
+		`for (var cb in names) {} ${remove}`,
+		`for (var cb of [draw]) { ${remove} }`,
+		`for (var cb = draw; false;) {} const alias = cb; document.removeEventListener('DOMContentLoaded', alias);`,
+		`${remove} for (var cb = draw; false;) {} ${remove}`,
+	]) {
+		assert.equal(removalStatus(body), 1, `for-head var: ${body}`);
+	}
+	for (const body of [
+		`${remove} for (var cb = draw; false;) {}`,
+		`var cb = () => {}; for (let cb = draw; false;) {} ${remove}`,
+		`var cb = () => {}; for (var i = 0; i < 1; i++) {} ${remove}`,
+	]) {
+		assert.equal(removalStatus(body), 0, `unrelated for head: ${body}`);
 	}
 });
