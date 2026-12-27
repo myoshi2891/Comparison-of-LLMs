@@ -13,13 +13,13 @@ export default function TocObserver() {
     const backdrop = document.getElementById("carbon-backdrop");
     const mobileBar = document.getElementById("carbon-mobile-bar");
     const links = Array.from(sidebar?.querySelectorAll<HTMLAnchorElement>("a") ?? []);
-    const main = root?.querySelector<HTMLElement>("[data-guide-content]") ?? null;
     const sections = links.map((link) =>
       document.getElementById((link.getAttribute("href") ?? "").slice(1))
     );
     let wasOpen = false;
     const background = new Map<HTMLElement, boolean>();
-    const keep = [drawer, backdrop].filter((el): el is HTMLElement => el !== null);
+    // モバイルバーは「目次を閉じる」ボタンを持つため、本文のうちここだけは操作できるままにする。
+    const keep = [drawer, backdrop, mobileBar].filter((el): el is HTMLElement => el !== null);
 
     // サイトヘッダーも対象に含む。ヘッダーを使うには、先に Escape・閉じるボタン・背景・目次リンクで閉じる。
     const inertBackground = () => {
@@ -81,7 +81,6 @@ export default function TocObserver() {
         sidebar.inert = hidden;
       }
       if (modal) inertBackground();
-      if (main) main.inert = modal;
       if (modal && !wasOpen) {
         (
           links.find((a) => a.getAttribute("aria-current") === "location") ??
@@ -201,7 +200,6 @@ export default function TocObserver() {
       if (closeButton) closeButton.hidden = true;
       if (sidebar) sidebar.inert = false;
       restoreBackground();
-      if (main) main.inert = false;
     };
   }, []);
   return null;
