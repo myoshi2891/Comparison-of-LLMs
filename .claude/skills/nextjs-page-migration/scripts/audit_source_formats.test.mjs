@@ -6767,8 +6767,8 @@ test("merges a bare var redeclaration with its function when classifying a remov
 });
 
 const LATER_TAIL = "const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);";
-const laterNoteStatus = prefix =>
-	chartScriptStatus(`${prefix} const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); ${LATER_TAIL}`);
+const LATER_NOTE = "const logger = { write() {} }, note = document.createElement('span'); logger.write('ready');";
+const laterNoteStatus = (prefix, after = "") => chartScriptStatus(`${prefix} ${LATER_NOTE} ${LATER_TAIL} ${after}`);
 const fragmentStatus = prefix =>
 	chartScriptStatus(`${prefix} const box = document.createDocumentFragment(); box.append(document.createDocumentFragment()); ${LATER_TAIL}`);
 
@@ -7131,4 +7131,142 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		0,
 		"sequential declaration",
 	);
+});
+
+test("checks reflective arguments only for calls that can run before the render completes", () => {
+	const unsafe = "Reflect.set({}, 'createElement', missing);";
+	for (const [prefix, after] of [
+		// 呼ばれない関数の中。
+		[`function never() { ${unsafe} }`],
+		[`const never = () => { ${unsafe} };`],
+		[`const never = function () { ${unsafe} };`],
+		[`const never = ({ a }) => { ${unsafe} };`],
+		[`function never() { ${unsafe} never(); }`],
+		[`window['scrollTo'](0, 0); function never() { ${unsafe} }`],
+		[`function a() { ${unsafe} b(); } function b() { a(); }`],
+		// 描画の後にだけ実行される。
+		["", unsafe],
+		["", `rows.forEach(() => { ${unsafe} });`],
+		["", `for (const row of rows) { ${unsafe} }`],
+		["", `go(); function go() { ${unsafe} }`],
+		[`function go() { ${unsafe} }`, "go();"],
+		[`const go = () => { ${unsafe} };`, "go();"],
+		[`function a() { b(); } function b() { ${unsafe} }`, "a();"],
+	]) {
+		assert.equal(laterNoteStatus(prefix, after), 0, `cannot stop the render: ${prefix} | ${after}`);
+	}
+	for (const [prefix, after] of [
+		[`function go() { ${unsafe} } go();`],
+		["go();", `function go() { ${unsafe} }`],
+		[`const go = () => { ${unsafe} }; go();`],
+		[`function a() { b(); } function b() { ${unsafe} } a();`],
+		[`(function () { ${unsafe} })();`],
+		[`rows.forEach(() => { ${unsafe} });`],
+		[`rows.forEach(function go() { ${unsafe} });`],
+		[`rows.forEach(go); function go() { ${unsafe} }`],
+		[`const run = go; run(); function go() { ${unsafe} }`],
+		[`window.go(); function go() { ${unsafe} }`],
+		[`window['go'](); function go() { ${unsafe} }`],
+		[`window[\`go\`](); function go() { ${unsafe} }`],
+		// 計算したキーは、どの関数の名前にもなり得る。
+		[`window['g' + 'o'](); function go() { ${unsafe} }`],
+		[`const k = 'g' + 'o'; globalThis?.[k](); function go() { ${unsafe} }`],
+		[`new Function("go()")(); function go() { ${unsafe} }`],
+		[`eval("g" + "o()"); function go() { ${unsafe} }`],
+		[`window[\`eval\`]("g" + "o()"); function go() { ${unsafe} }`],
+		[`const o = { go() { ${unsafe} } }; o.go();`],
+		// 即時に呼ばれる関数式は、変数名が使われなくても実行される。
+		[`const done = function () { ${unsafe} }();`],
+		// 括弧で終わる式の次の行にあるブロックは、関数の本体ではない。
+		[`const v = (1)\n{ ${unsafe} }`],
+	]) {
+		assert.equal(laterNoteStatus(prefix, after), 1, `may stop the render: ${prefix} | ${after}`);
+	}
+
+	// 宣言より後でも、描画が終わる前なら描画を止める。
+	assert.equal(chartScriptStatus(`${LATER_NOTE} ${unsafe} ${LATER_TAIL}`), 1, "between the declarator and the render");
+	const tail = argument => LATER_TAIL.replace("src);", `src${argument});`);
+	assert.equal(chartScriptStatus(`${LATER_NOTE} ${tail("")}`), 0, "render without extra arguments");
+	assert.equal(
+		chartScriptStatus(`${LATER_NOTE} ${tail(", Reflect.set({}, 'createElement', missing)")}`),
+		1,
+		"evaluated as an argument of the render",
+	);
+	// 描画関数が繰り返し呼ばれるなら、1回目の描画より後の例外でも2回目を止める。
+	const repeated = after => `function draw() { ${LATER_NOTE} ${LATER_TAIL} ${after} } draw(); draw();`;
+	assert.equal(chartScriptStatus(repeated("")), 0, "repeated render");
+	assert.equal(chartScriptStatus(repeated(`function never() { ${unsafe} }`)), 0, "never called beside a repeated render");
+	assert.equal(chartScriptStatus(repeated(unsafe)), 1, "stops the next render");
+});
+
+test("exempts a receiver only when its initializer runs before the write", () => {
+	// 実行順の判定は名前によらないため、名前の種類は基本の並びだけで確かめる。
+	for (const name of ["plain", "𠮷田"]) {
+		const init = `const ${name} = {};`;
+		const go = `function go() { ${name}.createElement = null; }`;
+		assert.equal(laterNoteStatus(`${go} go(); ${init}`), 1, `called before the initializer: ${name}`);
+		assert.equal(laterNoteStatus(`${go} ${init} go();`), 0, `called after the initializer: ${name}`);
+	}
+	const init = "const 対象 = {};";
+	const write = "対象.createElement = null;";
+	for (const body of [
+		`${write} ${init}`,
+		`++対象.createElement; ${init}`,
+		`${write} var 対象 = {};`,
+		`const h = 対象; ${init} h.createElement = null;`,
+		// 初期化より前に呼ばれる関数の中。
+		`function go() { ${write} } go(); ${init}`,
+		`go(); ${init} function go() { ${write} }`,
+		`go(); var 対象 = {}; function go() { ${write} }`,
+		`const go = () => { ${write} }; go(); ${init}`,
+		`function a() { b(); } function b() { ${write} } a(); ${init}`,
+		`window.go(); ${init} function go() { ${write} }`,
+		`window['go'](); ${init} function go() { ${write} }`,
+		`window['g' + 'o'](); ${init} function go() { ${write} }`,
+		`rows.forEach(() => { ${write} }); ${init}`,
+		`rows.forEach(go); ${init} function go() { ${write} }`,
+		`function run() { go(); ${init} function go() { ${write} } } run();`,
+		// 初期化が実行されない場合がある。
+		`if (ok) { var 対象 = {}; } ${write}`,
+		`if (ok) var 対象 = {}; ${write}`,
+		`if (ok) n(); else var 対象 = {}; ${write}`,
+		`for (const row of rows) var 対象 = {}; ${write}`,
+		`switch (k) { case 0: ${init} break; default: ${write} }`,
+		`switch (k) { case 0: n(); function go() { ${write} } ${init} break; default: go(); }`,
+	]) {
+		assert.equal(laterNoteStatus(body), 1, `may run before the initializer: ${body}`);
+	}
+	for (const body of [
+		`${init} ${write}`,
+		`n()\nvar 対象 = {}\n${write}`,
+		`${init} const h = 対象; h.createElement = null;`,
+		`${init} function go() { ${write} } go();`,
+		// 宣言は初期化より前でも、呼び出しは後。
+		`function go() { ${write} } ${init} go();`,
+		`const go = () => { ${write} }; ${init} go();`,
+		`function a() { b(); } function b() { ${write} } ${init} a();`,
+		`${init} rows.forEach(() => { ${write} });`,
+		`function never() { ${write} } ${init}`,
+		`function run() { ${init} ${write} } run();`,
+		`for (let i = 0; i < 1; i++) { ${init} ${write} }`,
+		`if (ok) { var 対象 = {}; ${write} }`,
+		`switch (k) { case 0: ${init} ${write} }`,
+		`switch (k) { case 0: n(); function go() { ${write} } ${init} go(); }`,
+	]) {
+		assert.equal(laterNoteStatus(body), 0, `initialized before the write: ${body}`);
+	}
+
+	// 名前が ASCII でない関数も、呼び出し元をたどる。カードから図を読む描画では別の制限で未解決になるため、
+	// 図のソースをリテラルで渡す。
+	const draw = `function draw() { mermaid.render('x', ${JSON.stringify("flowchart LR\nA --> B")}); } ${DRAW_ON_READY}`;
+	const bindStatus = body =>
+		chartScriptStatus(`${draw} function other() {} document.removeEventListener('DOMContentLoaded', other.bind(null)); ${body}`);
+	for (const declaration of [
+		"function 実行() { 対象.bind = null; }",
+		"async function 実行() { 対象.bind = null; }",
+		"function 実行({ a }) { 対象.bind = null; }",
+	]) {
+		assert.equal(bindStatus(`実行({}); const 対象 = {}; ${declaration}`), 1, `called before the initializer: ${declaration}`);
+		assert.equal(bindStatus(`${declaration} const 対象 = {}; 実行({});`), 0, `called after the initializer: ${declaration}`);
+	}
 });

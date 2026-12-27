@@ -6193,13 +6193,21 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         return false;
       };
+      // Calls that never run, or only after the render completes, cannot stop it. The render's own arguments are
+      // evaluated before it, and a render inside a function may repeat, so it also runs after the calls that follow it.
+      const mayRunBeforeRenderCompletes = index => {
+        const renderEnd = codeDelimiters.parenClose.get(executable.indexOf("(", before)) ?? executable.length;
+        const mayRepeat = getUnrelatedScopes().some(fn => fn.start < before && before < fn.end);
+        return activationSites(index, before).some(site => mayRepeat || site < renderEnd);
+      };
       // An argument may itself call `document.createElement`, which asks this question again. Assume yes while
       // answering: the outer pass still checks every argument.
       let reflectiveArgumentsProven;
       const areReflectiveArgumentsProven = () => {
         if (reflectiveArgumentsProven !== undefined) return reflectiveArgumentsProven;
         reflectiveArgumentsProven = true;
-        reflectiveArgumentsProven = (getReflectiveMutationCalls() ?? []).every(({ args }) => args.every(({ start, text }) => {
+        const calls = (getReflectiveMutationCalls() ?? []).filter(({ index }) => mayRunBeforeRenderCompletes(index));
+        reflectiveArgumentsProven = calls.every(({ args }) => args.every(({ start, text }) => {
           const name = unwrapTargetParens(text);
           if (/^(?:document|window|globalThis|self|Object|Reflect)$/.test(name)) return true;
           if (/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(name) && isDeclaredBefore(name, start)) return true;
@@ -8597,6 +8605,55 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     }
     return unrelatedVisibilityCache;
   };
+  // Where a callable can be activated: every mention of its name, or the place that creates it when it has none.
+  // Mentions include members, strings, `eval` and computed keys of the global object, since an extra position only
+  // leaves a proof unresolved.
+  const callableActivations = fn => {
+    // The scan for scopes starts a function with a non-ASCII name or patterned parameters at its `(`.
+    const isKeywordStart = /^function(?![\p{ID_Continue}$])/u.test(executable.slice(fn.start, fn.start + 10));
+    const head = executable.slice(0, isKeywordStart ? executable.indexOf("(", fn.start) : fn.start);
+    const declared = /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s+([\p{ID_Continue}$\u200C\u200D]+)\s*$/du.exec(head);
+    const bound = /(?<![\p{ID_Continue}$.])(?:const|let|var)\s+([\p{ID_Continue}$\u200C\u200D]+)\s*=\s*(?:async\s*)?(function(?:\s*\*)?\s*[\p{ID_Continue}$\u200C\u200D]*\s*)?$/du.exec(head);
+    // `const v = (1)` followed by a block on the next line looks the same without its `function` or `=>`.
+    const isBoundFunction = bound && (bound[2] || /=>\s*$/.test(executable.slice(fn.start, fn.body)));
+    let named = null;
+    if (declared && isDeclarationPosition(executable, declared.index)) named = declared;
+    // `const value = function () {}()` runs where it is created.
+    else if (isBoundFunction && !/^\s*(?:[(.[\x60]|\?\.)/.test(executable.slice(fn.end))) named = bound;
+    if (!named) return [fn.start];
+    const name = named[1].replace(/\$/g, "\\$");
+    const mentions = [
+      ...literalSource.matchAll(new RegExp(`(?<!${IDENT_CONT})${name}(?!${IDENT_CONT})`, "gu")),
+      ...executable.matchAll(EVAL_REFERENCE_RE),
+      ...executable.matchAll(/(?<![\p{ID_Continue}$.])(?:window|globalThis|self)\s*(?:\?\.\s*)?\[(?!\s*(['"\x60])\s*\1\s*\])/gu),
+      // Template bodies are masked in both views; inside another string or a comment the quote itself is masked.
+      ...Array.from(rawSource.matchAll(new RegExp(`(['"\x60])(?:${name}|eval)\\1`, "gu"))).filter(m => executable[m.index] === m[1]),
+    ];
+    return mentions.map(m => m.index).filter(at => at !== named.indices[1][0]);
+  };
+  // Positions at which the code at `pos` may start running, seen from the callable that contains `target`: a use
+  // inside a function runs where that function is activated. Empty when nothing activates it.
+  const activationSites = (pos, target) => {
+    const sites = [];
+    const seen = new Set();
+    const queue = [pos];
+    for (const at of queue) {
+      const fn = getUnrelatedScopes().filter(f => f.start < at && at < f.end && !(f.start < target && target < f.end)).at(-1);
+      if (!fn) sites.push(at);
+      else if (!seen.has(fn)) {
+        seen.add(fn);
+        queue.push(...callableActivations(fn));
+      }
+    }
+    return sites;
+  };
+  // The control keyword whose head (`if (…)`, `else`) ends right before `pos`.
+  const controlKeywordBefore = pos => {
+    const before = executable.slice(0, pos).trimEnd();
+    const open = codeDelimiters.parenOpen.get(before.length - 1);
+    return /(?<![\p{ID_Continue}$.])(?:if|for(?:\s+await)?|while|with|switch|else)$/u
+      .exec(open === undefined ? before : before.slice(0, open).trimEnd())?.[0];
+  };
   const isProvenUnrelatedTarget = (expr, refPos, seen = new Set(), opts = {}) => {
     const { allowObjectCreate = true, disallowSetters = false } = opts;
     const target = unwrapTargetParens(expr);
@@ -8664,6 +8721,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         break;
       }
     }
+    // The initializer must have run whenever the use does: a `var` may sit in a branch that is skipped, a `switch`
+    // may enter at a later clause, and a function may be called before the declaration is reached.
+    if (decl.kind === "var" &&
+        (controlKeywordBefore(decl.kwIndex) !== undefined || !isPathPrefixLocal(rawDeclPath, reflectPathAt(refPos)))) return false;
+    const inSwitch = rawDeclPath.length > 0 && controlKeywordBefore(rawDeclPath.at(-1)) === "switch";
+    if (activationSites(refPos, decl.kwIndex).some(site =>
+      site < rhsEnd ||
+      (inSwitch && /(?<![\p{ID_Continue}$.])(?:case|default)(?![\p{ID_Continue}$])/u.test(executable.slice(rhsEnd, site)))
+    )) return false;
     let rhsRefPos = rhsStart;
     while (rhsRefPos < rhsEnd && /\s/.test(executable[rhsRefPos])) rhsRefPos++;
     const nextSeen = new Set(seen);
@@ -9323,7 +9389,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       }
       // An empty list or a trailing comma leaves an empty last item that is not an argument.
       if (args.at(-1).text === "") args.pop();
-      calls.push({ args, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
+      calls.push({ index: m.index, args, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
     }
     return calls;
   };
