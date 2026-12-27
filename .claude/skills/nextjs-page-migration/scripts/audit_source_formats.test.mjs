@@ -7065,6 +7065,8 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		"Reflect.set({}, 'createElement', later); const later = 1;",
 		"{ const inner = 1; } Reflect.set({}, 'createElement', inner);",
 		"function outer() { function inner() {} } Reflect.set({}, 'createElement', inner);",
+		"Object.assign({}, { el: document.createElement('div'), x: missing });",
+		"Object.assign({}, { el: document.createElement('div') }); Reflect.set({}, 'createElement', missing);",
 	]) {
 		assert.equal(laterNoteStatus(prefix), 1, `argument may throw: ${prefix}`);
 	}
@@ -7074,6 +7076,9 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		"Reflect.set({}, 'createElement', fn); function fn() {}",
 		"const value = 1; Reflect.set({}, 'createElement', value);",
 		"Object.assign({}, { createElement: () => {} });",
+		// 引数の中の作成メソッドも同じ判定を使うため、判定が自分自身を呼び続けないことを確かめる。
+		"Object.assign({}, { el: document.createElement('div') });",
+		"Reflect.set({}, 'el', document.createElement('i'));",
 		"const obj = {}; Object.defineProperty(obj, 'createElement', { value: 1 });",
 	]) {
 		assert.equal(laterNoteStatus(prefix), 0, `proven arguments: ${prefix}`);
