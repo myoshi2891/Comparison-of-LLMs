@@ -6662,6 +6662,8 @@ test("merges a bare var redeclaration with its function when classifying a remov
 		`var other; function other() {} var a = 1, other; ${remove}`,
 		`function other() {} { var other; } ${remove}`,
 		`function off() { var other; function other() {} ${remove} } off();`,
+		// 内側の var は外側の関数とは別の束縛で、値は undefined のまま。
+		"function off() { var draw; document.removeEventListener('DOMContentLoaded', draw); } off();",
 	]) {
 		assert.equal(removalStatus(body), 0, `distinct function: ${body}`);
 	}
@@ -6674,6 +6676,8 @@ test("merges a bare var redeclaration with its function when classifying a remov
 		`function other() {} var { other } = { other: draw }; ${remove}`,
 		`function other() {} for (var other of [draw]) {} ${remove}`,
 		`function other() {} var other; function other() {} ${remove}`,
+		// ブロック内の関数宣言は、代入済みの値を外側の束縛へ写す。
+		`function other() {} var other; { other = draw; function other() {} } ${remove}`,
 		// 構文エラーになる重複宣言は、再宣言として扱わない。
 		`function other() {} let other; ${remove}`,
 		`class other {} var other; ${remove}`,
