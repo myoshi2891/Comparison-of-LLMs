@@ -328,6 +328,31 @@ describe("site header Providers mega menu", () => {
     });
   });
 
+  /**
+   * Builds the smallest rail that the display rules can match, one panel link per category.
+   *
+   * @param stateOf - The state classes for the category at an index and for the link in its panel
+   * @returns The detached rail element
+   */
+  function buildRail(stateOf: (index: number) => { item: string[]; link: string[] }): HTMLElement {
+    const el = (tag: string, classes: string[], ...children: HTMLElement[]) => {
+      const node = document.createElement(tag);
+      node.classList.add(...classes);
+      node.append(...children);
+      return node;
+    };
+    const items = [0, 1, 2].map((i) => {
+      const { item, link } = stateOf(i);
+      return el(
+        "li",
+        ["ch-subdropdown", ...item],
+        el("button", ["ch-subdropdown-toggle"]),
+        el("ul", ["ch-subsubmenu"], el("li", [], el("a", link)))
+      );
+    });
+    return el("ul", ["ch-megamenu-rail"], ...items);
+  }
+
   // globals.css のセレクターを実際の DOM で評価し、どの状態の組み合わせでも表示は 1 枚だけで、
   // 優先順位どおりであることを確かめる。:hover と :focus-visible は jsdom で再現できないためクラスに置き換える。
   it("shows exactly one panel for every combination of open, focus and hover", () => {
@@ -348,20 +373,20 @@ describe("site header Providers mega menu", () => {
     const showing = [...display].filter(([, value]) => value === "grid").map(([s]) => s);
     expect(showing).toHaveLength(4);
 
-    const categories = [0, 1, 2];
-    const states = [undefined, ...categories];
+    const states = [undefined, 0, 1, 2];
     for (const open of states) {
       for (const focused of states) {
         for (const hovered of states) {
-          document.body.innerHTML = `<ul class="ch-megamenu-rail">${categories
-            .map(
-              (i) =>
-                `<li class="ch-subdropdown${i === 1 ? " ch-subdropdown-default" : ""}${
-                  i === open ? " ch-subdropdown-open" : ""
-                }${i === hovered ? " is-hovered" : ""}"><button class="ch-subdropdown-toggle"></button>` +
-                `<ul class="ch-subsubmenu"><li><a class="${i === focused ? "is-focused" : ""}"></a></li></ul></li>`
-            )
-            .join("")}</ul>`;
+          document.body.replaceChildren(
+            buildRail((i) => ({
+              item: [
+                ...(i === 1 ? ["ch-subdropdown-default"] : []),
+                ...(i === open ? ["ch-subdropdown-open"] : []),
+                ...(i === hovered ? ["is-hovered"] : []),
+              ],
+              link: i === focused ? ["is-focused"] : [],
+            }))
+          );
           const shown = Array.from(document.querySelectorAll(".ch-subsubmenu")).flatMap(
             (panel, i) => (showing.some((selector) => panel.matches(selector)) ? [i] : [])
           );
@@ -371,7 +396,7 @@ describe("site header Providers mega menu", () => {
         }
       }
     }
-    document.body.innerHTML = "";
+    document.body.replaceChildren();
   });
 });
 
