@@ -540,7 +540,7 @@ function collectDeclaredBindings(src, startIndex, stopAtOfIn = false, stopAtNewl
         if (stopAtOfIn && depth === 0 && sawBinding && (ident === "in" || ident === "of")) break;
         const isPropKey = depth > 0 && /^\s*:/.test(src.slice(afterIdent));
         if (!isPropKey) {
-          bindings.push({ name: ident, pos: k });
+          bindings.push({ name: ident, pos: k, inPattern: depth > 0 });
           if (depth === 0) sawBinding = true;
         }
         k = afterIdent;
@@ -10151,15 +10151,13 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           const hName = hBoundDecl[2];
           const hNameIndex = hBoundDecl.index + hBoundDecl[1].length;
           const hCanAliasGlobal = /^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end);
-          if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
           const arrowFnLike = { start: enclosingExprArrow.start, body: enclosingExprArrow.bodyStart, end: enclosingExprArrow.end, name: undefined, nameIndex: -1 };
+          const hRefs = resolveHelperRefs(arrowFnLike, hName, hNameIndex, hBoundDecl, hCanAliasGlobal);
+          if (hRefs === null) return true;
           if (visitedFns.has(enclosingExprArrow.start)) return false;
           const nextVisited = new Set(visitedFns);
           nextVisited.add(enclosingExprArrow.start);
-          const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
           for (const ref of hRefs) {
-            if (ref.index === hNameIndex) continue;
-            if (!resolvesToCallableBinding(arrowFnLike, hName, hNameIndex, hBoundDecl, ref.index)) continue;
             const afterRef = executable.slice(ref.index + ref[0].length);
             if (!/^\s*\(/.test(afterRef)) {
               if (isPostDispatchLifecycleRegistration(ref.index, ref.index + ref[0].length)) continue;
@@ -10204,11 +10202,9 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const hCanAliasGlobal = enclosingFn.name
           ? blockPathAt(enclosingFn.start).length === 0
           : (/^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end));
-        if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
-        const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
+        const hRefs = resolveHelperRefs(enclosingFn, hName, hNameIndex, hBoundDecl, hCanAliasGlobal);
+        if (hRefs === null) return true;
         for (const ref of hRefs) {
-          if (ref.index === hNameIndex) continue;
-          if (!resolvesToCallableBinding(enclosingFn, hName, hNameIndex, hBoundDecl, ref.index)) continue;
           const afterRef = executable.slice(ref.index + ref[0].length);
           if (!/^\s*\(/.test(afterRef)) {
             if (isPostDispatchLifecycleRegistration(ref.index, ref.index + ref[0].length)) continue;
@@ -10313,33 +10309,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const hCanAliasGlobal = siteFn.name
           ? blockPathAt(siteFn.start).length === 0
           : (/^var\b/.test(hBoundDecl[1]) && !functions.some(f => f.body < hBoundDecl.index && hBoundDecl.index < f.end));
-        if (Array.from(writeIndexes(hName, hCanAliasGlobal)).some(w => w !== hNameIndex)) return true;
-        const hRefs = executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${hName.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
+        const hRefs = resolveHelperRefs(siteFn, hName, hNameIndex, hBoundDecl, hCanAliasGlobal);
+        if (hRefs === null) return true;
         for (const ref of hRefs) {
-          if (ref.index === hNameIndex) continue;
-          if (!resolvesToCallableBinding(siteFn, hName, hNameIndex, hBoundDecl, ref.index)) continue;
           const afterRef = executable.slice(ref.index + ref[0].length);
           if (!/^\s*\(/.test(afterRef)) {
             if (isPostDispatchLifecycleRegistration(ref.index, ref.index + ref[0].length)) continue;
             return true;
           }
           if (canSiteRunAfter(ref.index, targetIndex, nextVisited, suspended || suspendsBeforeSite)) return true;
-        }
-        return false;
-      };
-      let removalWithStatementsCache = null;
-      const getRemovalWithStatements = () => {
-        if (removalWithStatementsCache === null) {
-          const fnBodySet = new Set(callableInventory.map(f => f.body));
-          removalWithStatementsCache = collectWithStatements(executable, fnBodySet, blockPathAt, codeDelimiters);
-        }
-        return removalWithStatementsCache;
-      };
-      const hasEnclosingWith = (offset, bindingPath) => {
-        for (const ws of getRemovalWithStatements()) {
-          if (ws.bodyStart <= offset && offset < ws.end && bindingPath.length <= ws.outerPath.length && isPathPrefix(bindingPath, ws.outerPath)) {
-            return true;
-          }
         }
         return false;
       };
@@ -10496,135 +10474,6 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
         );
       };
-      const parameterBindingsOf = enc => {
-        const head = executable.slice(enc.start, enc.body);
-        const closeP = head.lastIndexOf(")");
-        if (closeP >= 0) {
-          const openP = findMatchingOpenParen(head, closeP);
-          if (openP < 0) return [];
-          return collectDeclaredBindings(head.slice(openP + 1, closeP), 0, false, false)
-            .map(b => ({ name: b.name, pos: enc.start + openP + 1 + b.pos }));
-        }
-        const singleParam = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(head);
-        return singleParam ? [{ name: singleParam[1], pos: enc.start + singleParam[0].indexOf(singleParam[1]) }] : [];
-      };
-      // Gather all statically enclosing bindings for `ident` at `offset`, innermost lexical binding first.
-      // Precedence at equal path depth: block/fn-body decls > params > named fn expr self-name.
-      const collectCallbackBindings = (ident, offset) => {
-        const refPath = blockPathAt(offset);
-        const candidates = [];
-        for (const enc of callableInventory) {
-          if (!(enc.start < offset && offset < enc.end)) continue;
-          const fnBodyPath = [...blockPathAt(enc.start), enc.body];
-          if (enc.body < offset) {
-            if (parameterBindingsOf(enc).some(b => b.name === ident)) {
-              candidates.push({ kind: "param", path: fnBodyPath, depth: fnBodyPath.length, rank: 2, enc });
-            }
-          }
-          if (enc.name === ident && offset !== enc.nameIndex && !isDeclarationPosition(executable, enc.start)) {
-            const fnExprPath = blockPathAt(enc.start);
-            candidates.push({ kind: "fn-expr-name", path: fnExprPath, depth: fnBodyPath.length, rank: 1, enc });
-          }
-        }
-        for (let idx = 0; idx < refPath.length; idx++) {
-          const block = refPath[idx];
-          const beforeBlock = executable.slice(0, block);
-          const subPath = refPath.slice(0, idx + 1);
-          if (catchHeaderBindsName(beforeBlock, ident)) {
-            candidates.push({ kind: "catch-param", path: subPath, depth: subPath.length, rank: 2 });
-          }
-          if (forHeaderDeclares(beforeBlock, ident, false)) {
-            candidates.push({ kind: "for-header", path: subPath, depth: subPath.length, rank: 2 });
-          }
-        }
-        const declGroupsByPathKey = new Map();
-        const esc = ident.replace(/\$/g, "\\$");
-        for (const kw of matchDeclarationKeywords(executable, true)) {
-          const kind = kw[1];
-          const afterKw = kw.index + kw[0].length;
-          if (kind.startsWith("function") || kind === "class") {
-            const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
-            if (!idMatch || idMatch[1] !== ident) continue;
-            if (!isDeclarationPosition(executable, kw.index)) continue;
-            const declPath = blockPathAt(kw.index);
-            if (!isPathPrefix(declPath, refPath)) continue;
-            const namePos = afterKw + idMatch[0].length - ident.length;
-            candidates.push({ kind: kind.startsWith("function") ? "function" : "class", path: declPath, depth: declPath.length, rank: 3, kwIndex: kw.index, namePos });
-            continue;
-          }
-          if (kind === "import") {
-            const semi = executable.indexOf(";", afterKw);
-            const nl = executable.indexOf("\n", afterKw);
-            const endPos = Math.min(semi < 0 ? executable.length : semi, nl < 0 ? executable.length : nl);
-            if (new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`).test(executable.slice(afterKw, endPos))) {
-              const declPath = blockPathAt(kw.index);
-              if (isPathPrefix(declPath, refPath)) {
-                candidates.push({ kind: "import", path: declPath, depth: declPath.length, rank: 3 });
-              }
-            }
-            continue;
-          }
-          const forHead = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index));
-          for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null)) {
-            if (binding.name !== ident) continue;
-            const rawDeclPath = blockPathAt(kw.index);
-            if (forHead !== null && (kind === "let" || kind === "const")) {
-              const ext = findForLoopExtent(executable, forHead.index);
-              if (ext && ext.openParen < offset && offset < ext.end && isPathPrefix(rawDeclPath, refPath)) {
-                candidates.push({ kind: "for-header", path: rawDeclPath, depth: rawDeclPath.length + 0.5, rank: 3 });
-              }
-              continue;
-            }
-            let declPath = rawDeclPath;
-            if (kind === "var") {
-              const encFn = callableInventory.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
-              declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
-            }
-            if (!isPathPrefix(declPath, refPath)) continue;
-            const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(binding.pos + ident.length));
-            const key = declPath.join(",");
-            let group = declGroupsByPathKey.get(key);
-            if (!group) {
-              group = { kind: "var-decl", path: declPath, depth: declPath.length, rank: 3, decls: [] };
-              declGroupsByPathKey.set(key, group);
-              candidates.push(group);
-            }
-            group.decls.push({
-              kind,
-              kwIndex: kw.index,
-              namePos: binding.pos,
-              hasInit: eqMatch !== null && forHead === null,
-              inForHead: forHead !== null,
-              rhsStart: eqMatch !== null ? binding.pos + ident.length + eqMatch[0].length : -1,
-            });
-          }
-        }
-        return candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
-      };
-      // `run()` followed by a block on the next line looks like a method body, so its scope is not proven.
-      const isAmbiguousCallable = enc =>
-        executable[enc.start] === "(" && /\)\s*[\r\n\u2028\u2029]\s*$/.test(executable.slice(enc.start, enc.body));
-      // False only when every write outside `ignored` provably targets a binding nested inside `best`.
-      const mayWriteBinding = (ident, best, canAliasGlobal, ignored = new Set()) => {
-        const writes = writeIndexes(ident, canAliasGlobal);
-        if (writes.exhausted) return true;
-        // Writes through the global object (`window.cb = …`) ignore lexical shadowing.
-        const bareWrites = canAliasGlobal ? writeIndexes(ident, false) : writes;
-        return Array.from(writes).some(w => {
-          if (ignored.has(w) || !isPathPrefix(best.path, blockPathAt(w))) return false;
-          if (!bareWrites.has(w)) return true;
-          const inner = callableInventory.filter(enc => enc.start < w && w < enc.end && !best.path.includes(enc.body));
-          if (inner.some(isAmbiguousCallable)) return true;
-          // `(cb = draw) => {}` writes the parameter itself, ahead of the body that `best` lookups start from.
-          if (inner.some(enc => w < enc.body && parameterBindingsOf(enc).some(b => b.name === ident && b.pos === w))) return false;
-          const target = collectCallbackBindings(ident, w)[0];
-          if (!target || target.depth <= best.depth) return true;
-          // `with (window) { cb = draw; }` can reach the global binding past an inner `cb`.
-          if (hasEnclosingWith(w, target.path)) return true;
-          // Sloppy mode copies a function declared in a block to the enclosing var binding.
-          return target.kind === "function" && !callableInventory.some(enc => enc.body === target.path.at(-1));
-        });
-      };
       const removalCallbackMemo = new Map();
       const MAX_REMOVAL_CB_STEPS = 128;
       const MAX_REMOVAL_CB_DEPTH = 32;
@@ -10714,8 +10563,9 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             budget.cycleHit = true;
             return "unresolved";
           }
-          // A `var` in a for head may be assigned by its initializer or by each `of`/`in` step.
-          if (best.decls.some(d => d.inForHead && canSiteRunAfter(offset, d.kwIndex))) return "unresolved";
+          // A for head assigns its `var` from the initializer or each `of`/`in` step, and a destructuring
+          // pattern from part of its source, so neither the initializer nor a default proves the value.
+          if (best.decls.some(d => d.hasOpaqueValue && canSiteRunAfter(offset, d.kwIndex))) return "unresolved";
           const reachableInits = best.decls.filter(d => d.hasInit && canSiteRunAfter(offset, d.kwIndex));
           const memoKey = `var:${cacheKey}:${reachableInits.map(d => d.kwIndex).join(",")}`;
           if (removalCallbackMemo.has(memoKey)) return removalCallbackMemo.get(memoKey);
@@ -10885,6 +10735,159 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     };
     const callableInventory = callableScopes(executable, functions, codeDelimiters);
     const isBindingVisibleAt = createIsBindingVisibleAt(executable, functions, blockPathAt, isPathPrefix, callableInventory, codeDelimiters);
+    let withStatementsCache = null;
+    const getWithStatements = () => {
+      if (withStatementsCache === null) {
+        const fnBodySet = new Set(callableInventory.map(f => f.body));
+        withStatementsCache = collectWithStatements(executable, fnBodySet, blockPathAt, codeDelimiters);
+      }
+      return withStatementsCache;
+    };
+    const hasEnclosingWith = (offset, bindingPath) => {
+      for (const ws of getWithStatements()) {
+        if (ws.bodyStart <= offset && offset < ws.end && bindingPath.length <= ws.outerPath.length && isPathPrefix(bindingPath, ws.outerPath)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const parameterBindingsOf = enc => {
+      const head = executable.slice(enc.start, enc.body);
+      const closeP = head.lastIndexOf(")");
+      if (closeP >= 0) {
+        const openP = findMatchingOpenParen(head, closeP);
+        if (openP < 0) return [];
+        return collectDeclaredBindings(head.slice(openP + 1, closeP), 0, false, false)
+          .map(b => ({ name: b.name, pos: enc.start + openP + 1 + b.pos }));
+      }
+      const singleParam = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(head);
+      return singleParam ? [{ name: singleParam[1], pos: enc.start + singleParam[0].indexOf(singleParam[1]) }] : [];
+    };
+    // Gather all statically enclosing bindings for `ident` at `offset`, innermost lexical binding first.
+    // Precedence at equal path depth: block/fn-body decls > params > named fn expr self-name.
+    const collectCallbackBindings = (ident, offset) => {
+      const refPath = blockPathAt(offset);
+      const candidates = [];
+      for (const enc of callableInventory) {
+        if (!(enc.start < offset && offset < enc.end)) continue;
+        const fnBodyPath = [...blockPathAt(enc.start), enc.body];
+        if (enc.body < offset) {
+          if (parameterBindingsOf(enc).some(b => b.name === ident)) {
+            candidates.push({ kind: "param", path: fnBodyPath, depth: fnBodyPath.length, rank: 2, enc });
+          }
+        }
+        if (enc.name === ident && offset !== enc.nameIndex && !isDeclarationPosition(executable, enc.start)) {
+          const fnExprPath = blockPathAt(enc.start);
+          candidates.push({ kind: "fn-expr-name", path: fnExprPath, depth: fnBodyPath.length, rank: 1, enc });
+        }
+      }
+      for (let idx = 0; idx < refPath.length; idx++) {
+        const block = refPath[idx];
+        const beforeBlock = executable.slice(0, block);
+        const subPath = refPath.slice(0, idx + 1);
+        if (catchHeaderBindsName(beforeBlock, ident)) {
+          candidates.push({ kind: "catch-param", path: subPath, depth: subPath.length, rank: 2 });
+        }
+        if (forHeaderDeclares(beforeBlock, ident, false)) {
+          candidates.push({ kind: "for-header", path: subPath, depth: subPath.length, rank: 2 });
+        }
+      }
+      const declGroupsByPathKey = new Map();
+      const esc = ident.replace(/\$/g, "\\$");
+      for (const kw of matchDeclarationKeywords(executable, true)) {
+        const kind = kw[1];
+        const afterKw = kw.index + kw[0].length;
+        if (kind.startsWith("function") || kind === "class") {
+          const idMatch = /^\s+([A-Za-z_$][\w$]*)/.exec(executable.slice(afterKw));
+          if (!idMatch || idMatch[1] !== ident) continue;
+          if (!isDeclarationPosition(executable, kw.index)) continue;
+          const declPath = blockPathAt(kw.index);
+          if (!isPathPrefix(declPath, refPath)) continue;
+          const namePos = afterKw + idMatch[0].length - ident.length;
+          candidates.push({ kind: kind.startsWith("function") ? "function" : "class", path: declPath, depth: declPath.length, rank: 3, kwIndex: kw.index, namePos });
+          continue;
+        }
+        if (kind === "import") {
+          const semi = executable.indexOf(";", afterKw);
+          const nl = executable.indexOf("\n", afterKw);
+          const endPos = Math.min(semi < 0 ? executable.length : semi, nl < 0 ? executable.length : nl);
+          if (new RegExp(`(?<![\\w$.])${esc}(?![\\w$])`).test(executable.slice(afterKw, endPos))) {
+            const declPath = blockPathAt(kw.index);
+            if (isPathPrefix(declPath, refPath)) {
+              candidates.push({ kind: "import", path: declPath, depth: declPath.length, rank: 3 });
+            }
+          }
+          continue;
+        }
+        const forHead = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.exec(executable.slice(0, kw.index));
+        for (const binding of collectDeclaredBindings(executable, afterKw, forHead !== null)) {
+          if (binding.name !== ident) continue;
+          const rawDeclPath = blockPathAt(kw.index);
+          if (forHead !== null && (kind === "let" || kind === "const")) {
+            const ext = findForLoopExtent(executable, forHead.index);
+            if (ext && ext.openParen < offset && offset < ext.end && isPathPrefix(rawDeclPath, refPath)) {
+              candidates.push({ kind: "for-header", path: rawDeclPath, depth: rawDeclPath.length + 0.5, rank: 3 });
+            }
+            continue;
+          }
+          let declPath = rawDeclPath;
+          if (kind === "var") {
+            const encFn = callableInventory.filter(f => f.body < kw.index && kw.index < f.end).at(-1);
+            declPath = encFn ? rawDeclPath.slice(0, rawDeclPath.indexOf(encFn.body) + 1) : [];
+          }
+          if (!isPathPrefix(declPath, refPath)) continue;
+          const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(binding.pos + ident.length));
+          const key = declPath.join(",");
+          let group = declGroupsByPathKey.get(key);
+          if (!group) {
+            group = { kind: "var-decl", path: declPath, depth: declPath.length, rank: 3, decls: [] };
+            declGroupsByPathKey.set(key, group);
+            candidates.push(group);
+          }
+          group.decls.push({
+            kind,
+            kwIndex: kw.index,
+            namePos: binding.pos,
+            hasInit: eqMatch !== null && forHead === null,
+            hasOpaqueValue: forHead !== null || binding.inPattern,
+            rhsStart: eqMatch !== null ? binding.pos + ident.length + eqMatch[0].length : -1,
+          });
+        }
+      }
+      return candidates.sort((a, b) => (b.depth - a.depth) || (b.rank - a.rank));
+    };
+    // `run()` followed by a block on the next line looks like a method body, so its scope is not proven.
+    const isAmbiguousCallable = enc =>
+      executable[enc.start] === "(" && /\)\s*[\r\n\u2028\u2029]\s*$/.test(executable.slice(enc.start, enc.body));
+    // False only when every write outside `ignored` provably targets a binding nested inside `best`.
+    const mayWriteBinding = (ident, best, canAliasGlobal, ignored = new Set()) => {
+      const writes = writeIndexes(ident, canAliasGlobal);
+      if (writes.exhausted) return true;
+      const candidates = Array.from(writes).filter(w => !ignored.has(w));
+      if (candidates.length === 0) return false;
+      // If the scope of `best` is not proven, a write outside it may reach the same binding.
+      if (callableInventory.some(enc => best.path.includes(enc.body) && isAmbiguousCallable(enc))) return true;
+      // Writes through the global object (`window.cb = …`) ignore lexical shadowing.
+      const bareWrites = canAliasGlobal ? writeIndexes(ident, false) : writes;
+      return candidates.some(w => {
+        if (!isPathPrefix(best.path, blockPathAt(w))) return false;
+        if (!bareWrites.has(w)) return true;
+        const inner = callableInventory.filter(enc => enc.start < w && w < enc.end && !best.path.includes(enc.body));
+        if (inner.some(isAmbiguousCallable)) return true;
+        // `(cb = draw) => {}` writes the parameter itself, ahead of the body that `best` lookups start from.
+        if (inner.some(enc => w < enc.body && parameterBindingsOf(enc).some(b => b.name === ident && b.pos === w))) return false;
+        const target = collectCallbackBindings(ident, w)[0];
+        if (!target || target.depth <= best.depth) return true;
+        // `with (window) { cb = draw; }` can reach the global binding past an inner `cb`.
+        if (hasEnclosingWith(w, target.path)) return true;
+        // Sloppy mode copies a function declared in a block to the enclosing var binding.
+        return target.kind === "function" && !callableInventory.some(enc => enc.body === target.path.at(-1));
+      });
+    };
+    const mayReassignCallable = (name, nameIndex, canAliasGlobal) => {
+      const binding = collectCallbackBindings(name, nameIndex)[0];
+      return !binding || mayWriteBinding(name, binding, canAliasGlobal, new Set([nameIndex]));
+    };
     const resolvesToCallableBinding = (fn, callableName, callableNameIndex, boundDecl, refIndex) => {
       const refPath = blockPathAt(refIndex);
       let declPath;
@@ -10895,7 +10898,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         declPath = blockPathAt(fn.start);
         if (!isPathPrefix(declPath, refPath)) return false;
         // Reassignment to the function declaration binding makes the resolved target unproven.
-        if (Array.from(writeIndexes(callableName, declPath.length === 0)).some(w => isPathPrefix(declPath, blockPathAt(w)))) return false;
+        if (mayReassignCallable(callableName, callableNameIndex, declPath.length === 0)) return false;
       } else {
         const declKind = boundDecl[1].trim();
         const rawDeclPath = blockPathAt(boundDecl.index);
@@ -10908,6 +10911,18 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (!isPathPrefix(declPath, refPath)) return false;
       }
       return isBindingVisibleAt(callableName, callableNameIndex, declPath, refIndex);
+    };
+    // References that resolve to a named helper, or null when a write or a `with` leaves them unproven.
+    const resolveHelperRefs = (helper, name, nameIndex, boundDecl, canAliasGlobal) => {
+      if (mayReassignCallable(name, nameIndex, canAliasGlobal)) return null;
+      const bindingPath = collectCallbackBindings(name, nameIndex)[0].path;
+      const refs = [];
+      for (const ref of executable.matchAll(new RegExp(`(?<![\\w$]|\\.\\s*)${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"))) {
+        if (ref.index === nameIndex) continue;
+        if (resolvesToCallableBinding(helper, name, nameIndex, boundDecl, ref.index)) refs.push(ref);
+        else if (hasEnclosingWith(ref.index, bindingPath)) return null;
+      }
+      return refs;
     };
     for (const fn of functions.filter(fn => fn.body < pos && pos < fn.end)) {
       if (hasPriorExit(fn.body + 1, pos)) return false;
@@ -10929,7 +10944,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const boundName = boundDecl?.[2];
       const boundNameIndex = boundDecl ? boundDecl.index + boundDecl[1].length : -1;
       const boundCanAliasGlobal = Boolean(boundDecl) && /^var\b/.test(boundDecl[1]) && !functions.some(f => f.body < boundDecl.index && boundDecl.index < f.end);
-      const callableName = fn.name ?? (boundName && Array.from(writeIndexes(boundName, boundCanAliasGlobal)).every(w => w === boundNameIndex) ? boundName : undefined);
+      const callableName = fn.name ?? (boundName && !mayReassignCallable(boundName, boundNameIndex, boundCanAliasGlobal) ? boundName : undefined);
       const callableNameIndex = fn.name ? fn.nameIndex : boundNameIndex;
       if (!invoked && !isGenerator && callableName) {
         const fnSegment = segmentOf(fn.start);

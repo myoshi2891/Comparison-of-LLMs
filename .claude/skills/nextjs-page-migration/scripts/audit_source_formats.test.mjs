@@ -6472,13 +6472,14 @@ test("recognizes invocation after grouped computed callees", () => {
 	}
 });
 
-const removalStatus = (() => {
+const RENDER_BODY = "const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src);";
+const DRAW_ON_READY = "document.addEventListener('DOMContentLoaded', draw);";
+const chartScriptStatus = body => {
 	const chart = "flowchart LR\nA --> B";
 	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
-	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
-	const draw = "function draw() { const c = document.querySelector('#c1'); const src = c.querySelector('script').textContent; mermaid.render('x', src); } document.addEventListener('DOMContentLoaded', draw);";
-	return body => audit(`${card}<script>${draw} ${body}</script>`, page).status;
-})();
+	return audit(`${card}<script>${body}</script>`, `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`).status;
+};
+const removalStatus = body => chartScriptStatus(`function draw() { ${RENDER_BODY} } ${DRAW_ON_READY} ${body}`);
 
 test("ignores writes to shadowing bindings when classifying a removed callback", () => {
 	const remove = name => `document.removeEventListener('DOMContentLoaded', ${name});`;
@@ -6543,4 +6544,86 @@ test("keeps a var declared in a for head unresolved when classifying a removed c
 	]) {
 		assert.equal(removalStatus(body), 0, `unrelated for head: ${body}`);
 	}
+});
+
+test("keeps a destructured callback unresolved when classifying a removal", () => {
+	const remove = "document.removeEventListener('DOMContentLoaded', cb);";
+	for (const body of [
+		`var { cb } = { cb: draw }; ${remove}`,
+		`const [cb] = [draw]; ${remove}`,
+		`const { a: cb } = { a: draw }; ${remove}`,
+		`let { a: [cb] } = { a: [draw] }; ${remove}`,
+		`let i = 0, { cb } = { cb: draw }; ${remove}`,
+		// 既定値は使われるとは限らず、値の証明にならない。
+		`const { cb = () => {} } = { cb: draw }; ${remove}`,
+		`let [cb = () => {}] = [draw]; ${remove}`,
+		`const { cb } = { cb: draw }; const alias = cb; document.removeEventListener('DOMContentLoaded', alias);`,
+		// 呼び出しの次の行のブロックは関数本体とは限らず、外側の var が同じ束縛になり得る。
+		`var cb = draw; n()\n{ var cb; ${remove} }`,
+	]) {
+		assert.equal(removalStatus(body), 1, `destructured callback: ${body}`);
+	}
+	for (const body of [
+		`${remove} var { cb } = { cb: draw };`,
+		`const cb = () => {}; function unused() { const { cb } = { cb: draw }; } ${remove}`,
+		`let cb; ${remove}`,
+		`let i = [0], cb = () => {}, j = { n }; ${remove}`,
+	]) {
+		assert.equal(removalStatus(body), 0, `proven callback: ${body}`);
+	}
+});
+
+test("keeps callables proven when an inner scope reuses their name", () => {
+	const declarations = [
+		`function draw() { ${RENDER_BODY} }`,
+		`const draw = () => { ${RENDER_BODY} };`,
+		`var draw = function () { ${RENDER_BODY} };`,
+	];
+	for (const declaration of declarations) {
+		for (const inner of [
+			"function unused() { const draw = 1; }",
+			"{ const draw = 1; }",
+			"function unused(draw) { draw = 1; }",
+			"function unused(draw = 1) {}",
+			"for (let draw = 0; draw < 1; draw++) {}",
+			"try { n(); } catch (draw) { draw = 1; }",
+		]) {
+			assert.equal(chartScriptStatus(`${declaration} ${DRAW_ON_READY} ${inner}`), 0, `inner name: ${declaration} ${inner}`);
+		}
+	}
+	for (const declaration of [declarations[0], declarations[2]]) {
+		for (const write of [
+			"draw = 1;",
+			"function swap() { draw = 1; } swap();",
+			"function swap(draw) { window.draw = 1; } swap();",
+			"function swap(draw) { with (window) { draw = 1; } } swap();",
+			"{ var draw = 1; }",
+			"for (var draw of [1]) {}",
+			"var { draw } = { draw: 1 };",
+			"n()\n{ var draw = 1; }",
+		]) {
+			assert.equal(chartScriptStatus(`${declaration} ${write} ${DRAW_ON_READY}`), 1, `reassigned: ${declaration} ${write}`);
+		}
+	}
+	assert.equal(chartScriptStatus(`n()\n{ var draw = () => { ${RENDER_BODY} }; } draw = 1; ${DRAW_ON_READY}`), 1, "unproven scope");
+	assert.equal(
+		chartScriptStatus(`for (let draw = () => { ${RENDER_BODY} }, i = 0; i < 2; i++, draw = 1) { if (i) ${DRAW_ON_READY} }`),
+		1,
+		"for-head binding reassigned by the loop",
+	);
+
+	// 削除処理を包む補助関数も同じ規則で判定する。
+	const remove = "window.removeEventListener('load', draw);";
+	const helperStatus = body => chartScriptStatus(`${declarations[0]} window.addEventListener('load', draw); ${body}`);
+	for (const helper of [
+		`function off() { ${remove} }`,
+		`const off = function () { ${remove} };`,
+		`const off = () => { ${remove} };`,
+	]) {
+		const inner = "function unused() { const off = 1; }";
+		assert.equal(helperStatus(`${helper} ${inner}`), 0, `helper never called: ${helper}`);
+		assert.equal(helperStatus(`${helper} ${inner} off();`), 1, `helper called: ${helper}`);
+		assert.equal(helperStatus(`${helper} ${inner} with (window) { off(); }`), 1, `helper called in with: ${helper}`);
+	}
+	assert.equal(helperStatus(`function off() { ${remove} } off = 1;`), 1, "reassigned helper");
 });
