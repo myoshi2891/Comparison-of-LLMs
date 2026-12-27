@@ -6627,3 +6627,58 @@ test("keeps callables proven when an inner scope reuses their name", () => {
 	}
 	assert.equal(helperStatus(`function off() { ${remove} } off = 1;`), 1, "reassigned helper");
 });
+
+test("consumes a CRLF line continuation as one terminator when classifying dispatch", () => {
+	for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"], ["CR", "\r"]]) {
+		for (const quote of ["'", '"', "`"]) {
+			const literal = text => quote + text.replace("|", `\\${eol}`) + quote;
+			for (const body of [
+				`window[${literal("dispatch|Event")}](new Event('load'));`,
+				// 継続の直後が閉じ引用符でも、引用符を読み飛ばさない。
+				`window[${literal("dispatchEvent|")}](new Event('load'));`,
+				`const { [${literal("dispatch|Event")}]: fire } = window; fire(new Event('load'));`,
+			]) {
+				assert.equal(hasSyntheticDispatchInScript(body), true, `${name} dispatch: ${JSON.stringify(body)}`);
+			}
+			for (const body of [
+				`window[${literal("scroll|To")}](0, 0);`,
+				`const key = \`a\${${literal("b|c")}}\`; window[key](0);`,
+			]) {
+				assert.equal(hasSyntheticDispatchInScript(body), false, `${name} unrelated: ${JSON.stringify(body)}`);
+			}
+			const source = `const s = ${literal("a|{")}; run();`;
+			const masked = blankNonCodeText(source, false);
+			assert.equal(masked.length, source.length, `${name} offsets: ${quote}`);
+			assert.ok(masked.endsWith(`${quote}; run();`), `${name} code after the literal stays visible: ${quote}`);
+		}
+	}
+});
+
+test("merges a bare var redeclaration with its function when classifying a removed callback", () => {
+	const remove = "document.removeEventListener('DOMContentLoaded', other);";
+	for (const body of [
+		`function other() {} var other; ${remove}`,
+		`var other; function other() {} ${remove}`,
+		`var other; function other() {} var a = 1, other; ${remove}`,
+		`function other() {} { var other; } ${remove}`,
+		`function off() { var other; function other() {} ${remove} } off();`,
+	]) {
+		assert.equal(removalStatus(body), 0, `distinct function: ${body}`);
+	}
+	for (const body of [
+		`function other() {} var other = draw; ${remove}`,
+		`var other = draw; function other() {} ${remove}`,
+		`function other() {} var other; var other = draw; ${remove}`,
+		`function other() {} var other; other = draw; ${remove}`,
+		`var other; function other() {} window.other = draw; ${remove}`,
+		`function other() {} var { other } = { other: draw }; ${remove}`,
+		`function other() {} for (var other of [draw]) {} ${remove}`,
+		`function other() {} var other; function other() {} ${remove}`,
+		// 構文エラーになる重複宣言は、再宣言として扱わない。
+		`function other() {} let other; ${remove}`,
+		`class other {} var other; ${remove}`,
+		"var draw; document.removeEventListener('DOMContentLoaded', draw);",
+	]) {
+		assert.equal(removalStatus(body), 1, `unproven callback: ${body}`);
+	}
+});
