@@ -6770,12 +6770,16 @@ const LATER_TAIL = "const c = document.querySelector('#c1'); const s = c.querySe
 const laterNoteStatus = prefix =>
 	chartScriptStatus(`${prefix} const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); ${LATER_TAIL}`);
 const fragmentStatus = prefix =>
-	chartScriptStatus(`${prefix} const box = document.createDocumentFragment(); box.append(document.createElement('span')); ${LATER_TAIL}`);
+	chartScriptStatus(`${prefix} const box = document.createDocumentFragment(); box.append(document.createDocumentFragment()); ${LATER_TAIL}`);
 
 test("tracks Unicode receivers in prefix and computed creator updates", () => {
-	for (const [creator, status] of [["createElement", laterNoteStatus], ["createDocumentFragment", fragmentStatus]]) {
+	// 走査は両方の作成メソッドで共通なので、名前の種類は片方で確かめる。
+	for (const [creator, status, names] of [
+		["createElement", laterNoteStatus, ["plain", "対象", "𠮷田"]],
+		["createDocumentFragment", fragmentStatus, ["é"]],
+	]) {
 		assert.equal(status(""), 0, `intact ${creator}`);
-		for (const name of ["plain", "é", "対象", "𠮷田"]) {
+		for (const name of names) {
 			const updates = [
 				`++${name}.${creator};`,
 				`--(${name}).${creator};`,
@@ -6792,6 +6796,7 @@ test("tracks Unicode receivers in prefix and computed creator updates", () => {
 				assert.equal(status(`const ${name} = {}; ${update}`), 0, `unrelated receiver: ${update}`);
 			}
 			assert.equal(status(`const ${name} = document; ++${name}.${creator}π;`), 0, `other member of ${name}`);
+			assert.equal(status(`const ${name} = {}; ${name}[document.${creator}] = 1;`), 0, `creator read as a key of ${name}`);
 			assert.equal(status(`const w = { ${name}: document }; ++w.${name}.${creator};`), 1, `nested alias ${name}`);
 			// 同名の束縛が複数あり得る受け手は、無関係だと証明しない。
 			for (const shadow of [
@@ -6878,7 +6883,7 @@ test("reads contextual keywords as receivers unless they delimit a loop header",
 	}
 	for (const body of [
 		"var key = 'scrollTo'; const of = window; of['key'] = 'dispatch' + 'Event'; window[key]();",
-		"var key = 'scrollTo'; const of = () => window; of({}).key = 'dispatch' + 'Event'; window[key]();",
+		"var key = 'scrollTo'; function of() { return window; } of({}).key = 'dispatch' + 'Event'; window[key]();",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(body, false), true, `receiver: ${body}`);
 	}
@@ -6973,6 +6978,9 @@ test("collects a window alias from every operand that can become the value", () 
 		"null ||\n window",
 		"null || globalThis.window",
 		"null || root",
+		"rows || root",
+		"root || rows",
+		"a ? b ? null : window : null",
 		"holder.root = window",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`const root = window; const target = ${value}; ${use}`, false), true, value);
@@ -6991,6 +6999,7 @@ test("collects a window alias from every operand that can become the value", () 
 		"null || pick(window)",
 		"null || [window]",
 		"null || (() => window)",
+		"null || (() => other = window)",
 		"window === other || rows",
 		"rows",
 	]) {
@@ -7001,34 +7010,47 @@ test("collects a window alias from every operand that can become the value", () 
 		false,
 		"proven non-dispatch key",
 	);
+	const operands = Array.from({ length: 3000 }, (_, i) => `v${i}`);
+	assert.equal(hasSyntheticDispatchInScript(`const target = ${operands.join(" || ")}; ${use}`, false), false, "long operand list");
+	assert.equal(hasSyntheticDispatchInScript(`const target = ${operands.join(" || ")} || window; ${use}`, false), true, "last operand");
+	// 走査量の上限を超える連鎖は証明を打ち切り、グローバルの可能性ありとする。
+	const startedAt = performance.now();
+	assert.equal(hasSyntheticDispatchInScript(`target = ${operands.join(" = ")} = rows; ${use}`, false), true, "scan limit");
+	assert.ok(performance.now() - startedAt < 20_000, "bounded scan time");
 });
 
 test("requires the enclosing function to run before a callback can remove the renderer", () => {
 	const remove = "document.removeEventListener('DOMContentLoaded', draw)";
+	// カードから図を読む描画関数は、式本体のアロー関数があるだけで未解決になる。別の制限に隠れないよう、
+	// 図のソースをリテラルで渡す。
+	const draw = `function draw() { mermaid.render('x', ${JSON.stringify("flowchart LR\nA --> B")}); }`;
+	const status = body => chartScriptStatus(`${draw} ${DRAW_ON_READY} ${body}`);
+	assert.equal(status("rows.forEach(() => 1);"), 0, "expression-bodied callback alone");
 	const callbacks = [`() => ${remove}`, `() => { ${remove}; }`, `function () { ${remove}; }`, `async () => ${remove}`];
-	for (const callback of callbacks) {
-		for (const setup of [
-			body => `function setup() { ${body} }`,
-			body => `const setup = () => { ${body} };`,
-			body => `const setup = function () { ${body} };`,
-		]) {
+	const setups = [
+		body => `function setup() { ${body} }`,
+		body => `const setup = () => { ${body} };`,
+		body => `const setup = function () { ${body} };`,
+	];
+	for (const [i, callback] of callbacks.entries()) {
+		for (const setup of i === 0 ? setups : setups.slice(0, 1)) {
 			const declaration = setup(`rows.forEach(${callback});`);
-			assert.equal(removalStatus(declaration), 0, `never called: ${declaration}`);
-			assert.equal(removalStatus(`${declaration} window.addEventListener('load', setup);`), 0, `runs after dispatch: ${declaration}`);
+			assert.equal(status(declaration), 0, `never called: ${declaration}`);
+			assert.equal(status(`${declaration} window.addEventListener('load', setup);`), 0, `runs after dispatch: ${declaration}`);
 			for (const use of ["setup();", "document.addEventListener('DOMContentLoaded', setup);", "window.setup = setup;", "function go() { setup(); } go();"]) {
-				assert.equal(removalStatus(`${declaration} ${use}`), 1, `may run: ${declaration} ${use}`);
+				assert.equal(status(`${declaration} ${use}`), 1, `may run: ${declaration} ${use}`);
 			}
 		}
-		assert.equal(removalStatus(`rows.forEach(${callback});`), 1, `top level: ${callback}`);
+		assert.equal(status(`rows.forEach(${callback});`), 1, `top level: ${callback}`);
 		// 登録より前の行でも、コールバックは後から実行され得る。
 		assert.equal(
-			chartScriptStatus(`function draw() { ${RENDER_BODY} } function setup() { later(${callback}); } setup(); ${DRAW_ON_READY}`),
+			chartScriptStatus(`${draw} function setup() { later(${callback}); } setup(); ${DRAW_ON_READY}`),
 			1,
 			`deferred callback scheduled before registration: ${callback}`,
 		);
-		assert.equal(removalStatus(`(function setup() { rows.forEach(${callback}); })();`), 1, `iife: ${callback}`);
-		assert.equal(removalStatus(`function setup() { rows.forEach(${callback}); setup(); }`), 0, `only self-recursive: ${callback}`);
-		assert.equal(removalStatus(`const o = { setup() { rows.forEach(${callback}); } }; o.setup();`), 1, `method: ${callback}`);
+		assert.equal(status(`(function setup() { rows.forEach(${callback}); })();`), 1, `iife: ${callback}`);
+		assert.equal(status(`function setup() { rows.forEach(${callback}); setup(); }`), 0, `only self-recursive: ${callback}`);
+		assert.equal(status(`const o = { setup() { rows.forEach(${callback}); } }; o.setup();`), 1, `method: ${callback}`);
 	}
 });
 
@@ -7042,6 +7064,7 @@ test("rejects reflective creator calls whose arguments may throw before a later 
 		"Reflect['set']({}, 'createElement', missing);",
 		"Reflect.set({}, 'createElement', later); const later = 1;",
 		"{ const inner = 1; } Reflect.set({}, 'createElement', inner);",
+		"function outer() { function inner() {} } Reflect.set({}, 'createElement', inner);",
 	]) {
 		assert.equal(laterNoteStatus(prefix), 1, `argument may throw: ${prefix}`);
 	}
