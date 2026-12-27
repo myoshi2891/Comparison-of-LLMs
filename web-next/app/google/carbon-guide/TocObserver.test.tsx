@@ -55,7 +55,14 @@ const sidebar = () => document.getElementById("carbon-sidebar") as HTMLElement;
 const menu = () => document.getElementById("carbon-menu") as HTMLElement;
 const closeBtn = () => document.getElementById("carbon-close") as HTMLElement;
 const backdrop = () => document.getElementById("carbon-backdrop") as HTMLElement;
-const guideContent = () => document.querySelector("[data-guide-content]") as HTMLElement;
+const sections = () =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-guide-content] > section"));
+/** 本文のうち、モバイルバー以外がすべて inert かどうか。混在していれば失敗させる。 */
+const contentInert = () => {
+  const values = new Set(sections().map((section) => section.inert === true));
+  expect(values.size).toBe(1);
+  return values.has(true);
+};
 const links = () => Array.from(sidebar().querySelectorAll("a"));
 const active = () =>
   links()
@@ -110,6 +117,24 @@ it("初期選択とモバイル閉状態・inert・モバイルバー高さ測�
   state(false);
 });
 
+it("ドロワーを開いている間も「目次を閉じる」ボタンを操作できる", () => {
+  render(<Harness />);
+  fireEvent.click(menu());
+  state(true);
+  // fireEvent は inert な要素にも届くため、祖先に inert が無いことを直接確かめる。
+  const inertAncestors: string[] = [];
+  for (let node: HTMLElement | null = menu(); node; node = node.parentElement) {
+    if (node.inert) inertAncestors.push(node.id || node.className || node.tagName);
+  }
+  expect(inertAncestors).toEqual([]);
+  expect(contentInert()).toBe(true);
+  menu().focus();
+  fireEvent.click(menu());
+  state(false);
+  expect(contentInert()).toBe(false);
+  expect(document.activeElement).toBe(menu());
+});
+
 it("トグル往復でaria・クラス・dialog属性・inertを同期する", () => {
   render(<Harness />);
   fireEvent.click(menu());
@@ -124,14 +149,14 @@ it("背景クリックと閉じるボタンで閉じフォーカスをメニュ�
   backdrop().focus();
   fireEvent.click(backdrop());
   state(false);
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
   expect(document.activeElement).toBe(menu());
 
   fireEvent.click(menu());
   closeBtn().focus();
   fireEvent.click(closeBtn());
   state(false);
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
   expect(document.activeElement).toBe(menu());
 });
 
@@ -146,7 +171,7 @@ it("Escapeのみで閉じフォーカスを戻し、閉状態では本文のフ�
   expect(document.activeElement).toBe(menu());
 
   const contentBtn = document.createElement("button");
-  guideContent().appendChild(contentBtn);
+  sections()[0].appendChild(contentBtn);
   contentBtn.focus();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(document.activeElement).toBe(contentBtn);
@@ -168,7 +193,7 @@ it("900pxを跨いでdesktopのinert解除・閉じるボタン非表示とフ�
   fireEvent.resize(window);
   state(false);
   expect(sidebar().inert).toBe(false);
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
   expect(document.activeElement).toBe(links()[0]);
 
   Object.defineProperty(window, "innerWidth", { value: 900, configurable: true });
@@ -292,13 +317,13 @@ it("モバイル開時に背景要素をinert化し、閉じた際に元のinert
   fireEvent.click(menu());
   expect(extActive.inert).toBe(true);
   expect(extInert.inert).toBe(true);
-  expect(guideContent().inert).toBe(true);
+  expect(contentInert()).toBe(true);
   expect(document.activeElement).toBe(links()[0]);
 
   fireEvent.keyDown(document, { key: "Escape" });
   expect(extActive.inert).toBe(false);
   expect(extInert.inert).toBe(true);
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
 });
 
 it("ドロワーを開くと現在の目次リンクへフォーカスし、現在地が無ければ先頭リンクへ移す", () => {
@@ -349,14 +374,14 @@ it("開いたままのresizeではフォーカス位置を奪わず、デスク�
   links()[2].focus();
   fireEvent.resize(window);
   expect(document.activeElement).toBe(links()[2]);
-  expect(guideContent().inert).toBe(true);
+  expect(contentInert()).toBe(true);
 
   Object.defineProperty(window, "innerWidth", { value: 901, configurable: true });
   fireEvent.resize(window);
   expect(document.activeElement).toBe(links()[2]);
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
   fireEvent.click(menu());
-  expect(guideContent().inert).toBe(false);
+  expect(contentInert()).toBe(false);
 });
 
 describe("モバイルドロワーのTabフォーカス閉じ込め", () => {
@@ -427,11 +452,11 @@ it("unmountで全リスナー・属性・inert・開状態を解除する", () =
   const d = drawer();
   const c = closeBtn();
   const m = menu();
-  const g = guideContent();
+  const content = sections();
   fireEvent.click(m);
   unmount();
   expect(s.inert).toBe(false);
-  expect(g.inert).toBe(false);
+  expect(content.map((section) => section.inert)).toEqual([false, false, false]);
   expect(r.classList.contains(styles.open)).toBe(false);
   expect(d.getAttribute("role")).toBeNull();
   expect(d.getAttribute("aria-modal")).toBeNull();

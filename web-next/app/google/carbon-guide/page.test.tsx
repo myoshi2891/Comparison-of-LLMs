@@ -255,6 +255,20 @@ it("metadataと全幅のlayout-rootを保持", () => {
   expect(metadata.title).toBe(expected.h1[0]);
   expect(typeof metadata.description).toBe("string");
   expect((metadata.description as string).length).toBeGreaterThan(20);
+  // Next.js は alternates と openGraph を丸ごと置き換えるため、サイト共通の値も含めて固定する。
+  expect(metadata.alternates).toEqual({
+    canonical: "/google/carbon-guide",
+    types: { "application/rss+xml": "/rss.xml" },
+  });
+  expect(metadata.openGraph).toEqual({
+    type: "website",
+    siteName: "AI Cost Simulator",
+    locale: "ja_JP",
+    alternateLocale: ["en_US"],
+    title: metadata.title,
+    description: metadata.description,
+    url: "/google/carbon-guide",
+  });
   const { getByTestId } = render(<Page />);
   const layoutRoot = getByTestId("layout-root");
   expect(layoutRoot.classList.contains(styles.layout)).toBe(true);
