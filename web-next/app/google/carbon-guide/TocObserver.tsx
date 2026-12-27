@@ -82,7 +82,13 @@ export default function TocObserver() {
       }
       if (modal) inertBackground();
       if (main) main.inert = modal;
-      if (modal && !wasOpen) (links[0] ?? closeButton)?.focus();
+      if (modal && !wasOpen) {
+        (
+          links.find((a) => a.getAttribute("aria-current") === "location") ??
+          links[0] ??
+          closeButton
+        )?.focus();
+      }
       wasOpen = open;
     };
 
