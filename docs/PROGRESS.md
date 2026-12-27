@@ -6,6 +6,17 @@
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
 
+## レビュー1件: 監査の `window.name = window` による別名（2026-12-27）
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - クラシックスクリプトの `window.w = window`・`globalThis.self.w = …`・`window['w'] = …`（`const p = 'w'; window[p] = …` も含む）を、グローバル変数 `w` への代入として別名の一覧に加える。以前は素の `w = window` だけを追跡し、`const target = w; target[getKey()]` を見逃していた。
+  - 対象は、未宣言の名前と、トップレベルの `var`・関数宣言だけ。`let`／`const`／`class`、関数・ブロック・引数・`catch` の束縛、module の束縛には影響しない。
+  - 指摘は export（`hasSyntheticDispatchInScript`）が対象だったが、CLI でも同じ見逃しを再現したため、CLI の判定にも適用した。
+- 検証: 追加した1テストは修正前に失敗した。追加した処理13か所は、1つずつ外すとすべて失敗する。監査 **256件**（7分割で並列実行）が成功。原本の HTML 67件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。`web-next/` と `scraper/` は変更していないため、Vitest と pytest は再実行していない。
+- 未対応（今回の変更前からある問題。いずれも見逃す側の誤り）:
+  - 別名を経由した代入（`const g = window; g.w = window`）、`Object.assign(window, { w: window })`・`Reflect.set`、分割代入、`this.w = window`。
+  - `const target = window['w']` のように角括弧で読み戻す場合、module から未宣言の `w` を読む場合、`with` の中で `w` を読む場合。
+
 ## レビュー2件: 監査の CRLF の行継続と `var` の再宣言（2026-12-27）
 
 - 原本監査（`audit_source_parity.mjs`、`96192a01`）:
