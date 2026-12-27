@@ -25,16 +25,38 @@ _URL = "https://openai.com/api/pricing/"
 # 別モデル名（本文中の "GPT models" 等は除く）とレコードの終端。ここを越えた価格は別レコードのもの。
 _MODEL_NAME = r"\bchatgpt-|\bgpt(?!\s+[a-z])|\bo\d"
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}"
-# 標準入力の価格は output・cached と、別単価の batch などのラベルを越えて探さない。
-_NOT_INPUT = r"\b(?:output|cached?|batch|flex|priority)\b"
+# 空白・文字参照の空白・タグの並び。
+_SP = r"(?:\s|&nbsp;|<[^<>]*>)*"
+# 標準とは別単価の区分。
+_TIER = r"\b(?:batch|flex|priority)\b"
+# 100 万トークン単位（"1M" / "million" / "MTok" / "1,000,000"）。文字数や画像の 100 万単位は含めない。
+_PER_MILLION = (
+    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?|1,?000,?000)\b"
+    rf"(?!{_SP}(?:char|image|pixel|request|call|quer|page|second|minute))"
+)
+# それ以外の単位（"/ 1K" / "per token" / "/ image" など）。"input / output" のような区切りの `/` は単位ではない。
+_OTHER_UNIT = (
+    rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
+    rf"|/{_SP}(?!{_PER_MILLION}|input\b|output\b|cached?\b)[a-z\d]"
+)
+# 標準入力の価格は、output・cached のラベルと、別の区分・単位の表記を越えて探さない。
+_NOT_INPUT = rf"\b(?:output|cached?)\b|{_TIER}|{_OTHER_UNIT}"
 _INPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_INPUT}")
-_GAP = bounded_gap(_RECORD_END)
+_GAP = bounded_gap(rf"{_RECORD_END}|{_TIER}|{_OTHER_UNIT}")
 # 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
 # ブロックの先頭からモデル名までを、別モデル名とブロックの区切りを挟まずに読む。
 _BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
-_REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}")
+_REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_OTHER_UNIT}")
+# 価格の後ろに、次の欄より先に別の区分・単位が付いていれば、100 万トークンあたりの標準価格ではない。
+# "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
+_NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
+_NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:output|cached?)\b")
+_IS_STANDARD = (
+    rf"(?!{_NEXT_FIELD_GAP}"
+    rf"(?:{_TIER}(?!{_SP}(?::{_SP}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$))|{_OTHER_UNIT}))"
+)
 # 価格の後ろに続く最初のモデル名までを、ブロックの区切り・改行・レコードを区切る `;` を挟まずに読む。
 # 文字参照（&nbsp; など）の `;` は区切りではないため、参照全体を 1 単位として読む。
 _NEXT_MODEL_GAP = (
@@ -286,15 +308,17 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
         # 同じブロックで価格の後ろに別モデル名が続くなら、その価格は後ろのモデルのもの（同じモデル名の繰り返しは除く）。
         not_next_model = rf"(?!{_NEXT_MODEL_GAP}(?!{key})(?:{_MODEL_NAME}))"
+        # (?![\d.]) は、末尾の桁を捨てて後続の先読みを通り抜けるのを防ぐ。
+        price = rf"\$([\d.]+)(?![\d.]){_IS_STANDARD}"
         in_price = extract_price(html, [
-            rf"{key}{_INPUT_GAP}\$([\d.]+)\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{not_next_model}",
-            # ラベルが価格より前にある並び。(?![\d.]) は、末尾の桁を捨てて not_next_model を通り抜けるのを防ぐ。
-            rf"{key}{_INPUT_GAP}\binput\b{_INPUT_GAP}\$([\d.]+)(?![\d.]){not_next_model}",
-            rf"{_BLOCK_START}{_REVERSE_INPUT_GAP}\binput\b{_REVERSE_INPUT_GAP}\$([\d.]+){_REVERSE_INPUT_GAP}{key}",
+            rf"{key}{_INPUT_GAP}{price}\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{not_next_model}",
+            # ラベルが価格より前にある並び。
+            rf"{key}{_INPUT_GAP}\binput\b{_INPUT_GAP}{price}{not_next_model}",
+            rf"{_BLOCK_START}{_REVERSE_INPUT_GAP}\binput\b{_REVERSE_INPUT_GAP}{price}{_REVERSE_INPUT_GAP}{key}{_IS_STANDARD}",
         ])
         out_price = extract_price(html, [
-            rf"{key}{_GAP}\boutput\b{_GAP}\$([\d.]+)(?![\d.]){not_next_model}",
-            rf"{_BLOCK_START}{_REVERSE_GAP}\boutput\b{_REVERSE_GAP}\$([\d.]+){_REVERSE_GAP}{key}",
+            rf"{key}{_GAP}\boutput\b{_GAP}{price}{not_next_model}",
+            rf"{_BLOCK_START}{_REVERSE_GAP}\boutput\b{_REVERSE_GAP}{price}{_REVERSE_GAP}{key}{_IS_STANDARD}",
         ])
         pi, si = sanity_check(in_price, f"OpenAI/{name}/in", fb_in)
         po, so = sanity_check(out_price, f"OpenAI/{name}/out", fb_out)
