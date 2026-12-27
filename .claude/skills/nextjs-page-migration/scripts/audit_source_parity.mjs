@@ -6179,14 +6179,21 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         return false;
       };
-      const areReflectiveArgumentsProven = () =>
-        (getReflectiveMutationCalls() ?? []).every(({ args }) => args.every(({ start, text }) => {
+      // An argument may itself call `document.createElement`, which asks this question again. Assume yes while
+      // answering: the outer pass still checks every argument.
+      let reflectiveArgumentsProven;
+      const areReflectiveArgumentsProven = () => {
+        if (reflectiveArgumentsProven !== undefined) return reflectiveArgumentsProven;
+        reflectiveArgumentsProven = true;
+        reflectiveArgumentsProven = (getReflectiveMutationCalls() ?? []).every(({ args }) => args.every(({ start, text }) => {
           const name = unwrapTargetParens(text);
           if (/^(?:document|window|globalThis|self|Object|Reflect)$/.test(name)) return true;
           if (/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(name) && isDeclaredBefore(name, start)) return true;
           const rawStart = start + executable.slice(start).search(/\S/);
           return isProvenNonThrowingInit(text, rawSource.slice(rawStart, rawStart + text.length));
         }));
+        return reflectiveArgumentsProven;
+      };
       const isNonThrowingLaterDeclarator = (declStart, declLimit, isConstDecl) => {
         const execDecl = executable.slice(declStart, declLimit);
         const rawDecl = rawSource.slice(declStart, declLimit);
