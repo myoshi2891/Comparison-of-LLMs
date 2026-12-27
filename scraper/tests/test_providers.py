@@ -191,8 +191,7 @@ class TestOpenAI:
                 "GPT-6.2 Sol",
                 "<div>GPT-6.3 Astra Input: $8.10 / 1M tokens Cached input: $0.81 / 1M tokens"
                 " Output: $40.10 / 1M tokens</div>"
-                "<div>GPT-6.2 Sol Input: $2.10 / 1M tokens Cached input: $0.21 / 1M tokens"
-                " Output: $10.10 / 1M tokens</div>",
+                "<div>GPT-6.2 Sol Cached input: $0.21 / 1M tokens Output: $10.10 / 1M tokens</div>",
             ),
             (
                 "GPT-6.3 Astra",
@@ -259,6 +258,35 @@ class TestOpenAI:
                 "GPT-6.2 Sol",
                 "<p>GPT-6.2 Sol $9.00 / 1M input, GPT-6.2 Sol Pro</p><p>GPT-6.2 Sol output $19.00</p>",
             ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol Cached input: $0.21 / 1M tokens</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol</p><p>GPT-6.2 Sol Pro input: $9.00 / 1M tokens</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol Batch input: $1.05 / 1M tokens</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol input: $9.05 GPT-6.1 Terra</p><p>GPT-6.2 Sol output $19.00</p>",
+            ),
+            # 区切り記号があっても、後ろのモデルの名前が価格の後に来る並びでは、価格の持ち主を決められない。
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol $9.00 / 1M input</p><p>GPT-6.2 Sol output $19.00 GPT-5.4 input $2.60</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol $9.00 / 1M input</p><p>GPT-6.2 Sol output $19.00&nbsp;GPT-5.4 input $2.60</p>",
+            ),
+            (
+                "GPT-6.2 Sol",
+                "<p>GPT-6.2 Sol $9.00 / 1M input</p><p>GPT-6.2 Sol output $19.00&#160;GPT-5.4 input $2.60</p>",
+            ),
         ],
         ids=[
             "card-previous-output", "both-neighbors", "previous-paragraph", "previous-div",
@@ -266,6 +294,9 @@ class TestOpenAI:
             "next-price-first-input", "output-as-input",
             "own-cached-only", "variant-space", "variant-hyphen", "distant-price",
             "next-inline-model", "next-inline-variant",
+            "label-first-cached-only", "label-first-next-variant", "label-first-batch",
+            "label-first-next-inline-model", "next-inline-no-separator", "next-inline-nbsp",
+            "next-inline-numeric-entity",
         ],
     )
     def test_incomplete_record_keeps_fallback(self, name, html):
@@ -289,10 +320,19 @@ class TestOpenAI:
             "<p>{name} $3.10 / 1M input, {name} output $15.10</p>",
             "<p>{name} output $15.10, {name} $3.10 / 1M input</p>",
             "<p>Input $3.10 {name}, Output $15.10 {name}</p>",
+            # ラベルが価格より前にある並び。cached の価格は標準入力として扱わない。
+            "<p>{name} Input: $3.10 / 1M tokens Cached input: $0.31 / 1M tokens</p>"
+            "<p>{name} output $15.10</p>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Cached input: $0.31</div>"
+            "<div>{name} output: $15.10</div>",
+            # `;` で区切られた別モデルのレコードは、手前の完全なレコードの価格を無効にしない。
+            "<p>{name} $3.10 / 1M input, {name} output $15.10; GPT-5.4 $2.60 / 1M input, GPT-5.4 output $15.60</p>",
+            "<p>{name} input: $3.10; GPT-5.4 input: $2.60</p><p>{name} output: $15.10; GPT-5.4 output: $15.60</p>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
             "repeated-name", "repeated-name-output-first", "repeated-name-reverse",
+            "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
