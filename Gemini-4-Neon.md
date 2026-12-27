@@ -352,6 +352,11 @@ for level in low medium high xhigh; do
     failed=1
     continue
   fi
+  if ! printf '%s\n' "$usage" | jq -e '(.thought | type) == "number" and (.out | type) == "number"' >/dev/null; then
+    echo "$level completed without numeric token usage: $usage" >&2
+    failed=1
+    continue
+  fi
   echo "$level $(( $(date +%s) - start ))s $usage"
 done
 
