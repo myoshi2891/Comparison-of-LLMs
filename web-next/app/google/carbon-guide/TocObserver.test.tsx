@@ -301,6 +301,48 @@ it("モバイル開時に背景要素をinert化し、閉じた際に元のinert
   expect(guideContent().inert).toBe(false);
 });
 
+it("ドロワーを開くと現在の目次リンクへフォーカスし、現在地が無ければ先頭リンクへ移す", () => {
+  render(<Harness />);
+  position = 1000;
+  fireEvent.scroll(window);
+  expect(active()).toEqual(["#s1"]);
+  fireEvent.click(menu());
+  state(true);
+  expect(document.activeElement).toBe(links()[1]);
+
+  fireEvent.keyDown(document, { key: "Escape" });
+  position = 2000;
+  fireEvent.scroll(window);
+  expect(active()).toEqual(["#s2"]);
+  fireEvent.click(menu());
+  expect(document.activeElement).toBe(links()[2]);
+
+  fireEvent.keyDown(document, { key: "Escape" });
+  links()[2].removeAttribute("aria-current");
+  fireEvent.click(menu());
+  expect(document.activeElement).toBe(links()[0]);
+});
+
+it("目次リンクが無い場合は閉じるボタンへフォーカスする", () => {
+  render(
+    <div id="carbon-guide">
+      <div id="carbon-drawer">
+        <aside id="carbon-sidebar">
+          <button id="carbon-close" type="button" hidden>
+            目次を閉じる
+          </button>
+        </aside>
+      </div>
+      <button id="carbon-menu" type="button">
+        目次
+      </button>
+      <TocObserver />
+    </div>
+  );
+  fireEvent.click(menu());
+  expect(document.activeElement).toBe(closeBtn());
+});
+
 it("開いたままのresizeではフォーカス位置を奪わず、デスクトップ幅ではinert化しない", () => {
   render(<Harness />);
   fireEvent.click(menu());
