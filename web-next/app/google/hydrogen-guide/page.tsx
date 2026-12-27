@@ -1,13 +1,22 @@
 import type { Metadata } from "next";
 import MermaidDiagram from "@/components/docs/MermaidDiagram";
+import { metadata as siteMetadata } from "@/lib/metadata";
 import { findBySlug } from "@/lib/page-registry";
 import styles from "./page.module.css";
 import TocObserver from "./TocObserver";
 
+const TITLE = "Gemini 4 Hydrogen 完全ガイド(中級〜上級者向け)";
+const DESCRIPTION =
+  "Gemini 4 Hydrogen の概要・モデル選定・4段階 thinking_level・3.8 Flash からの移行・Long Decode・Neon/Carbon との分業・コスト最適化・安全性を学ぶ中級〜上級ガイド。情報基準日2026-12-03。";
+const PATH = "/google/hydrogen-guide";
+
+// Next.js は alternates と openGraph を丸ごと置き換えるため、サイト共通の値を引き継ぐ。
+// ルートの言語別 URL はホームを指すため引き継がない。
 export const metadata: Metadata = {
-  title: "Gemini 4 Hydrogen 完全ガイド(中級〜上級者向け)",
-  description:
-    "Gemini 4 Hydrogen の概要・モデル選定・4段階 thinking_level・3.8 Flash からの移行・Long Decode・Neon/Carbon との分業・コスト最適化・安全性を学ぶ中級〜上級ガイド。情報基準日2026-12-03。",
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: PATH, types: siteMetadata.alternates?.types },
+  openGraph: { ...siteMetadata.openGraph, title: TITLE, description: DESCRIPTION, url: PATH },
 };
 
 const DIAGRAM_0 =
