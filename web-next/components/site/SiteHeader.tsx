@@ -164,6 +164,23 @@ export function SiteHeader({ pathname: pathnameProp }: { pathname?: string } = {
             // サブグループを持つドロップダウン（Providers）はメガメニューとして描画する。
             const isMega = link.children.some(isNavSubGroup);
             const defaultName = isMega ? defaultSubGroupName(link.children, pathname) : undefined;
+            const items = link.children.map((child) =>
+              isNavLeaf(child) ? (
+                <NavLeafItem
+                  key={child.href}
+                  href={child.href}
+                  name={child.name}
+                  pathname={pathname}
+                />
+              ) : (
+                <NavSubDropdown
+                  key={child.name}
+                  group={child}
+                  pathname={pathname}
+                  isDefault={child.name === defaultName}
+                />
+              )
+            );
             return (
               <li key={link.name} className={`ch-dropdown${isMega ? " ch-dropdown-mega" : ""}`}>
                 <button
@@ -174,25 +191,13 @@ export function SiteHeader({ pathname: pathnameProp }: { pathname?: string } = {
                 >
                   <span>{link.name}</span>
                 </button>
-                <ul className={`ch-submenu${isMega ? " ch-megamenu" : ""}`}>
-                  {link.children.map((child) =>
-                    isNavLeaf(child) ? (
-                      <NavLeafItem
-                        key={child.href}
-                        href={child.href}
-                        name={child.name}
-                        pathname={pathname}
-                      />
-                    ) : (
-                      <NavSubDropdown
-                        key={child.name}
-                        group={child}
-                        pathname={pathname}
-                        isDefault={child.name === defaultName}
-                      />
-                    )
-                  )}
-                </ul>
+                {isMega ? (
+                  <div className="ch-submenu ch-megamenu">
+                    <ul className="ch-megamenu-rail">{items}</ul>
+                  </div>
+                ) : (
+                  <ul className="ch-submenu">{items}</ul>
+                )}
               </li>
             );
           })}
