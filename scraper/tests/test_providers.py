@@ -338,6 +338,8 @@ class TestOpenAI:
             "{side}: $1.05 USD per 1K tokens",
             "{side}: $1.05 (per 1K tokens)",
             "{side} (per 1K tokens): $1.05",
+            "{side} / 1K tokens: $1.05",
+            "{side}: $1.05 {side} / 1K tokens",
             "{side}: $1.05 / image",
             "{side}: $1.05 per minute",
             "{side}: $1.05 per 1M characters",
@@ -364,6 +366,15 @@ class TestOpenAI:
             "<p>Input $9.00 {name}</p><p>Output (per 1K tokens) $1.05 {name}</p>",
             "<p>{name} $1.05 / 1M input (Batch)</p><p>{name} output $19.00</p>",
             "<p>{name} $1.05 / 1M characters input</p><p>{name} output $19.00</p>",
+            # 区分名が段落・セル・行の終わりにあれば、続く欄のラベルではなく、手前の価格の区分。
+            "<p>{name} input: $1.05 Batch</p><p>Output: $5.05 Batch</p><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05 Batch</div><div>Output: $5.05</div><p>{name} output $19.00</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch</td></tr>"
+            "<tr><td>Output</td><td>$5.05</td></tr></table><p>{name} output $19.00</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch</td><td>Output</td><td>$5.05</td></tr>"
+            "</table><p>{name} output $19.00</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch</td><td>: $5.05</td></tr></table>"
+            "<p>{name} output $19.00</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -407,6 +418,10 @@ class TestOpenAI:
             "<p>{name} input: $3.10 / 1M tokens, Cached input (Batch): $0.31</p><p>{name} output: $15.10</p>",
             # `/` は単位だけでなく、入力と出力の区切りにも使われる。
             "<p>{name} input $3.10 / output</p><p>{name} output $15.10 / input</p>",
+            # 価格の単位ではない `/` と per。
+            "<p>{name} (text/image) input: $3.10 / 1M tokens</p><p>{name} (text/image) output: $15.10 / 1M tokens</p>",
+            "<p>{name} input: $3.10 / 1M tokens (text/image)</p>"
+            "<p>{name} output: $15.10 / 1M tokens, 60 requests per minute</p>",
             # 単位や区分が、後ろの別レコードにだけ付いている並び。
             "<p>{name} input: $3.10</p><p>{name} output: $15.10</p><p>Batch and Flex are billed per 1K tokens</p>",
         ],
@@ -415,6 +430,7 @@ class TestOpenAI:
             "repeated-name", "repeated-name-output-first", "repeated-name-reverse",
             "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
             "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "cached-field-tier", "slash-separator",
+            "slash-before-label", "prose-after-unit",
             "next-record-tier-and-unit",
         ],
     )
