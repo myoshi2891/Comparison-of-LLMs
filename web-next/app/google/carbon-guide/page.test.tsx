@@ -241,6 +241,16 @@ it("原本の外部stylesheet全2件（URL・SRI・crossorigin）を完全一致
   ).toEqual(expected.stylesheets);
 });
 
+it("事前接続はstylesheetの配信元だけで、フォントファイルの配信元へは行わない", () => {
+  render(<Page />);
+  // React が link を head へ巻き上げるため document 全体から探す
+  expect(
+    Array.from(document.querySelectorAll('link[rel="preconnect"]')).map((e) =>
+      e.getAttribute("href")
+    )
+  ).toEqual(["https://fonts.googleapis.com"]);
+});
+
 it("metadataと全幅のlayout-rootを保持", () => {
   expect(metadata.title).toBe(expected.h1[0]);
   expect(typeof metadata.description).toBe("string");

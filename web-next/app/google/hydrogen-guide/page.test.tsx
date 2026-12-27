@@ -359,6 +359,10 @@ it("表全列左寄せ・アンカー余白・pre codeリセット・codeLine・
     /\.root :global\(th\),\s*\.root :global\(td\)\s*\{[^}]*text-align: left !important/
   );
   expect(css()).toContain("scroll-margin-top: calc(var(--header-height, 60px) + 80px)");
+  // 免責バナーの折り返しで高さが変わっても、見出しが固定ヘッダーに隠れない
+  expect(declarations(".root")["--header-height"]).toBe(
+    normalized("calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px))")
+  );
   const preCode = declarations(".root :global(pre code)");
   expect(preCode.background).toBe("none");
   expect(preCode.border).toBe("none");
