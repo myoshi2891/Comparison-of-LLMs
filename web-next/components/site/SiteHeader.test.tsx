@@ -87,10 +87,19 @@ describe("SiteHeader dropdown rendering", () => {
     });
   });
 
-  it("each dropdown has a .ch-submenu <ul> with at least one child", () => {
+  // メガメニュー（Providers）だけは、レールとカテゴリパネルを重ねる枠として <div> を使う。
+  it("each dropdown has a .ch-submenu with at least one child", () => {
     const { container } = render(<SiteHeader pathname="/" />);
-    const submenus = container.querySelectorAll("li.ch-dropdown > ul.ch-submenu");
-    expect(submenus.length).toBe(7);
+    const submenus = container.querySelectorAll("li.ch-dropdown > .ch-submenu");
+    expect(Array.from(submenus).map((menu) => menu.tagName)).toEqual([
+      "DIV",
+      "UL",
+      "UL",
+      "UL",
+      "UL",
+      "UL",
+      "UL",
+    ]);
     submenus.forEach((ul) => {
       expect(ul.querySelectorAll("li").length).toBeGreaterThan(0);
     });
@@ -146,10 +155,32 @@ describe("SiteHeader Providers mega menu markup", () => {
     );
     expect(Array.from(megaToggles).map((t) => t.textContent)).toEqual(["Providers"]);
 
-    const megaMenus = container.querySelectorAll("ul.ch-submenu.ch-megamenu");
+    const megaMenus = container.querySelectorAll(".ch-submenu.ch-megamenu");
     expect(megaMenus).toHaveLength(1);
     expect(megaMenus[0].parentElement?.classList.contains("ch-dropdown-mega")).toBe(true);
-    expect(megaMenus[0].querySelectorAll(":scope > li.ch-subdropdown")).toHaveLength(8);
+  });
+
+  // 高さの低い画面でもすべてのカテゴリへ届くよう、レールだけを独立したスクロール領域にする。
+  it("wraps the categories in a rail of their own", () => {
+    const { container } = render(<SiteHeader pathname="/" />);
+    const mega = container.querySelector(".ch-megamenu") as HTMLElement;
+    expect(Array.from(mega.children).map((el) => `${el.tagName}.${el.className}`)).toEqual([
+      "UL.ch-megamenu-rail",
+    ]);
+    expect(
+      Array.from(mega.children[0].children).map((li) =>
+        li.matches("li.ch-subdropdown") ? li.querySelector("button")?.textContent : li.tagName
+      )
+    ).toEqual([
+      "Claude",
+      "Google",
+      "Codex",
+      "Microsoft",
+      "Moonshot",
+      "DeepSeek",
+      "xAI",
+      "Zhipu(GLM)",
+    ]);
   });
 
   // パネルを開いた直後に右側が空にならないよう、既定カテゴリを 1 つだけ示す。

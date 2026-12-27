@@ -24,7 +24,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SiteHeader as RawSiteHeader } from "@/components/site/SiteHeader";
 import { SiteHeaderClient as RawClient } from "@/components/site/SiteHeaderClient";
 
 const SiteHeaderClient = RawClient as unknown as (props: { children: ReactNode }) => ReactElement;
@@ -254,6 +255,129 @@ describe("F-4' - SiteHeaderClient nested sub-dropdown", () => {
     fireEvent.click(document.body);
     expect(parent.getAttribute("aria-expanded")).toBe("false");
     expect(sub.getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+// メガメニューは、クリックしなくても既定・ホバー・フォーカスのカテゴリを 1 つ表示する。
+// aria-expanded は、クリックの有無ではなく実際に表示しているカテゴリと一致させる。
+describe("SiteHeaderClient mega menu aria-expanded", () => {
+  const SiteHeader = RawSiteHeader as unknown as (props: { pathname: string }) => ReactElement;
+  let desktop = true;
+  let changeListeners: Array<() => void> = [];
+
+  beforeEach(() => {
+    desktop = true;
+    changeListeners = [];
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          get matches() {
+            return query === "(width > 1200px)" && desktop;
+          },
+          media: query,
+          addEventListener: (_type: string, listener: () => void) => changeListeners.push(listener),
+          removeEventListener: (_type: string, listener: () => void) => {
+            changeListeners = changeListeners.filter((l) => l !== listener);
+          },
+        }) as unknown as MediaQueryList
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const setDesktop = (value: boolean) => {
+    desktop = value;
+    for (const listener of changeListeners) listener();
+  };
+  const category = (name: string) => {
+    const toggle = Array.from(
+      document.querySelectorAll<HTMLElement>(".ch-subdropdown-toggle")
+    ).find((t) => t.textContent === name) as HTMLElement;
+    return { toggle, li: toggle.closest("li.ch-subdropdown") as HTMLElement };
+  };
+  const expanded = () =>
+    Array.from(document.querySelectorAll(".ch-subdropdown-toggle"))
+      .filter((t) => t.getAttribute("aria-expanded") === "true")
+      .map((t) => t.textContent);
+
+  // jsdom は :hover を再現しないため、対象のカテゴリだけが :hover に一致するようにする。
+  let hovered: HTMLElement | null = null;
+  const hover = (name: string | null) => {
+    const matches = Element.prototype.matches;
+    const mega = document.querySelector(".ch-megamenu") as HTMLElement;
+    for (const li of document.querySelectorAll<HTMLElement>("li.ch-subdropdown")) {
+      li.matches = (selector: string) =>
+        selector === ":hover" ? li === hovered : matches.call(li, selector);
+    }
+    hovered = name === null ? null : category(name).li;
+    if (hovered) fireEvent.mouseOver(hovered);
+    else fireEvent.mouseLeave(mega);
+  };
+
+  it("reports the default category as expanded on desktop", () => {
+    render(<SiteHeader pathname="/google/carbon-guide" />);
+    expect(expanded()).toEqual(["Google"]);
+  });
+
+  it("follows hover, and returns to the default when the pointer leaves", () => {
+    render(<SiteHeader pathname="/" />);
+    expect(expanded()).toEqual(["Claude"]);
+    hover("Codex");
+    expect(expanded()).toEqual(["Codex"]);
+    hover(null);
+    expect(expanded()).toEqual(["Claude"]);
+  });
+
+  it("keeps an opened category expanded while another one is hovered", () => {
+    render(<SiteHeader pathname="/" />);
+    fireEvent.click(category("Google").toggle);
+    hover("Codex");
+    expect(expanded()).toEqual(["Google"]);
+    fireEvent.click(category("Google").toggle);
+    expect(expanded()).toEqual(["Codex"]);
+  });
+
+  it("keeps the category that contains keyboard focus expanded while another one is hovered", () => {
+    render(<SiteHeader pathname="/" />);
+    const link = category("Claude").li.querySelector(".ch-subsubmenu a") as HTMLElement;
+    link.focus();
+    hover("Google");
+    expect(expanded()).toEqual(["Claude"]);
+    link.blur();
+    expect(expanded()).toEqual(["Google"]);
+  });
+
+  it("collapses every category on mobile until one is opened", () => {
+    desktop = false;
+    render(<SiteHeader pathname="/google/carbon-guide" />);
+    expect(expanded()).toEqual([]);
+    hover("Codex");
+    expect(expanded()).toEqual([]);
+    fireEvent.click(category("Codex").toggle);
+    expect(expanded()).toEqual(["Codex"]);
+    fireEvent.click(category("Codex").toggle);
+    expect(expanded()).toEqual([]);
+  });
+
+  it("resyncs when the breakpoint is crossed, the route changes, or the menu is dismissed", () => {
+    const { rerender, unmount } = render(<SiteHeader pathname="/" />);
+    setDesktop(false);
+    expect(expanded()).toEqual([]);
+    setDesktop(true);
+    expect(expanded()).toEqual(["Claude"]);
+
+    rerender(<SiteHeader pathname="/xai/grok-bot-guide" />);
+    expect(expanded()).toEqual(["xAI"]);
+
+    fireEvent.click(category("Google").toggle);
+    expect(expanded()).toEqual(["Google"]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(expanded()).toEqual(["xAI"]);
+
+    unmount();
+    expect(changeListeners).toEqual([]);
   });
 });
 
