@@ -384,6 +384,33 @@ class TestOpenAI:
         assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
         assert model.scrape_status == "fallback"
 
+    # 桁区切りのある価格は、全体を読むか fallback にし、先頭の桁だけを採用しないこと。
+    @pytest.mark.parametrize(
+        ("own", "expected"),
+        [
+            ("<p>{name} input: $1,250.00 / 1M tokens</p><p>{name} output: $1,500</p>", (1250.0, 1500.0)),
+            ("<p>{name} $1,250 / 1M input</p><p>{name} output: $19.00</p>", (1250.0, 19.0)),
+            ("<p>Input $1,250.50 {name}</p><p>Output $1,500.00 {name}</p>", (1250.5, 1500.0)),
+            ("<p>{name} input: $1050.00 / 1M tokens</p><p>{name} output: $19.00</p>", (1050.0, 19.0)),
+            # 句読点のカンマは価格に含めない。
+            ("<p>{name} input: $3.10, billed monthly</p><p>{name} output: $15.10,</p>", (3.10, 15.10)),
+            ("<p>{name} input: $3,billed monthly</p><p>{name} output: $15.10</p>", (3.0, 15.10)),
+            # 桁区切りとして読めない並び、上限を超える価格、別の区分や単位の価格。
+            ("<p>{name} input: $1,25 / 1M tokens</p><p>{name} output: $19.00</p>", None),
+            ("<p>{name} input: $1,2500 / 1M tokens</p><p>{name} output: $19.00</p>", None),
+            ("<p>{name} input: $1,250,000 / 1M tokens</p><p>{name} output: $19.00</p>", None),
+            ("<p>{name} input: $9.00</p><p>{name} output: $1,250,00</p>", None),
+            ("<p>{name} input: $1,250.00 Batch</p><p>{name} output: $19.00</p>", None),
+            ("<p>{name} input: $1,250.00 / 1K tokens</p><p>{name} output: $19.00</p>", None),
+        ],
+    )
+    def test_grouped_price_is_read_whole_or_rejected(self, own, expected):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=own.format(name=name)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (expected or openai._FALLBACKS[name])
+        assert model.scrape_status == ("success" if expected else "fallback")
+
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
     @pytest.mark.parametrize(
@@ -424,6 +451,11 @@ class TestOpenAI:
             "<p>{name} output: $15.10 / 1M tokens, 60 requests per minute</p>",
             # 単位や区分が、後ろの別レコードにだけ付いている並び。
             "<p>{name} input: $3.10</p><p>{name} output: $15.10</p><p>Batch and Flex are billed per 1K tokens</p>",
+            # 区分名が、価格とは別の後ろのブロックにある並び。
+            "<div>{name} input: $3.10 / 1M tokens</div><div>Batch processing is available</div>"
+            "<div>{name} output: $15.10 / 1M tokens</div><h3>Priority</h3>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Flex processing is available</div>"
+            "<div>{name}</div><div>Output: $15.10</div><ul><li>Batch API</li></ul>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -431,7 +463,7 @@ class TestOpenAI:
             "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
             "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "cached-field-tier", "slash-separator",
             "slash-before-label", "prose-after-unit",
-            "next-record-tier-and-unit",
+            "next-record-tier-and-unit", "later-block-tier", "later-block-tier-split-divs",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):

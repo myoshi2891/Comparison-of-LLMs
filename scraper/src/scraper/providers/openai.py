@@ -51,12 +51,12 @@ _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
 _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_LABEL_UNIT}")
 # 100 万トークンあたりの標準価格ではない価格を除く。
 # - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
-# - 区分は、次の欄より先に現れるものを見る。同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように
-#   自分の価格を持つ区分名は、次の欄のラベルなので除く。
+# - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
+#   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
 _UNIT_LEAD = rf"(?:(?!{_RECORD_END})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 _NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
-_NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:output|cached?)\b")
+_NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|{_BLOCK_TAG}|\b(?:output|cached?)\b")
 _IS_STANDARD = (
     rf"(?!{_UNIT_LEAD}(?:{_OTHER_UNIT}))"
     rf"(?!{_NEXT_FIELD_GAP}{_TIER}(?!{_INLINE_SP}(?::{_SP}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$)))"
@@ -312,8 +312,8 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         key = model_key_pattern(name, _FALLBACKS) + VARIANT_GUARD
         # 同じブロックで価格の後ろに別モデル名が続くなら、その価格は後ろのモデルのもの（同じモデル名の繰り返しは除く）。
         not_next_model = rf"(?!{_NEXT_MODEL_GAP}(?!{key})(?:{_MODEL_NAME}))"
-        # (?![\d.]) は、末尾の桁を捨てて後続の先読みを通り抜けるのを防ぐ。
-        price = rf"\$([\d.]+)(?![\d.]){_IS_STANDARD}"
+        # 桁区切りを含む全体を読む。(?![\d.]|,\d) は、末尾の桁や桁区切りの後ろを捨てて後続の先読みを通り抜けるのを防ぐ。
+        price = rf"\$(\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?|[\d.]+)(?![\d.]|,\d){_IS_STANDARD}"
         in_price = extract_price(html, [
             rf"{key}{_INPUT_GAP}{price}\s*(?:/\s*1M|per\s*(?:1M|million)){_INPUT_GAP}\binput\b{not_next_model}",
             # ラベルが価格より前にある並び。
