@@ -335,7 +335,7 @@ Vitest 185 files／1779 tests、typecheck・lint・pytest 104件が成功。復�
 (cd web-next && bun run typecheck)   # OK（2026-12-28 実測）
 (cd web-next && bun run build)       # コミット前に必須（Antigravityサンドボックスを除く）。最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の初回・再試行はTurbopackのローカルポート権限制限で失敗
 (cd web-next && bun run lint)        # OK（674 files / 0 diagnostics。2026-12-28 実測）
-(cd scraper && uv run pytest)        # 323件＋39 subtests成功（2026-12-28 実測）
+(cd scraper && uv run pytest)        # 401件＋39 subtests成功（2026-12-28 実測）
 ```
 
 ## 次セッション再開プロンプト
