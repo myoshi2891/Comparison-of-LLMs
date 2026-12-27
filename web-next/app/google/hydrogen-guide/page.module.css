@@ -227,6 +227,7 @@
 .root {
   width: 100%;
   color-scheme: dark;
+  --header-height: calc(var(--ch-height, 60px) + var(--ch-disclaimer-height, 0px));
 }
 .root :global(main) {
   min-width: 0;
