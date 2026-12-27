@@ -271,6 +271,9 @@ function isTextContentKey(write, rawSource) {
 
 const JS_IDENT_STICKY_RE = /(?:[\p{ID_Start}$_]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})(?:[\p{ID_Continue}$\u200C\u200D]|\\u[\da-fA-F]{4}|\\u\{[\da-fA-F]+\})*/uy;
 const JS_IDENT_CONT_END_RE = /[\p{ID_Continue}$\u200C\u200D]$/u;
+// Regex source for the same characters, for boundaries around a scanned name (needs the `u` flag).
+const IDENT_CONT = String.raw`[\p{ID_Continue}$\u200C\u200D]`;
+const EVAL_REFERENCE_RE = /(?:(?<![\p{ID_Continue}$.])|(?<![\p{ID_Continue}$.])(?:window|globalThis|self)\s*(?:\?\.|\.)\s*)eval(?![\p{ID_Continue}$]|\s*:)/gu;
 
 // Alias links followed when proving a receiver or tracing a method alias. Deeper chains stay unproven,
 // which bounds both the recursion and the `seen` copies made per link.
@@ -303,6 +306,19 @@ function isSpacedMemberName(executable, index) {
   if (dot < 0 || executable[dot] !== ".") return false;
   if (dot >= 2 && executable.startsWith("...", dot - 2)) return false;
   return !/^\d[\d_]*$/.test(executable.slice(identifierRunStart(executable, dot - 1), dot));
+}
+
+/**
+ * True when `eval` can give the binding declared at `declIndex` another value at `refIndex`. Evaluated
+ * code can assign any `let`/`var`; a `const` can only be shadowed, by a `var` that a direct eval adds to a
+ * function enclosing the reference but not the declaration.
+ */
+function evalCanRebind(executable, kind, declIndex, refIndex, scopes) {
+  return Array.from(executable.matchAll(EVAL_REFERENCE_RE)).some(m =>
+    kind !== "const" ||
+    scopes.some(f => f.start <= m.index && m.index < f.end && f.start <= refIndex && refIndex < f.end &&
+      !(f.start <= declIndex && declIndex < f.end))
+  );
 }
 
 function findMatchingOpenParen(src, closeParen) {
@@ -3804,7 +3820,7 @@ function hasSyntheticDispatchInScope({
   const getAssignmentIndex = budget => {
     if (assignmentIndexCache) return assignmentIndexCache;
     const map = new Map();
-    const assignRe = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/g;
+    const assignRe = /(?<![\p{ID_Continue}$\u200C\u200D.])([A-Za-z_$][\w$]*)\s*=(?!=|>)\s*/gu;
     for (const m of executable.matchAll(assignRe)) {
       if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
       let prev = m.index - 1;
@@ -4037,6 +4053,7 @@ function hasSyntheticDispatchInScope({
       const cacheKey = `${execSlice}@${best.namePos}`;
       if (active.has(cacheKey)) return undefined;
       if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
+      if (evalCanRebind(executable, best.dm[1], best.dm.index, lo, resolvedVarScopes)) return undefined;
       const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
       active.add(cacheKey);
       let val;
@@ -4144,7 +4161,74 @@ function hasSyntheticDispatchInScope({
     return false;
   };
   const GLOBAL_OBJECT_RE = /^(?:window|globalThis|self)$/;
-  // Assignments whose whole value is a global object or a bare identifier: name -> [{ pos, value, valuePos }].
+  // `this` is the global object at the top level of a classic script and in functions called with it
+  // (a listener, `.call(window)`); only the top level of a module rules that out.
+  const mayThisBeGlobal = pos => isClassic || resolvedVarScopes.some(f => f.start <= pos && pos < f.end);
+  const isGlobalObjectName = (name, pos) => GLOBAL_OBJECT_RE.test(name) || (name === "this" && mayThisBeGlobal(pos));
+  // Bounds the rescans of long operand chains; past it, any identifier may be a window alias.
+  const aliasBudget = { remaining: 100_000 + 200 * executable.length };
+  const nextTopLevel = (lo, hi, test) => {
+    for (let k = lo; k < hi; k++) {
+      if (--aliasBudget.remaining < 0) return -1;
+      const close = resolvedDelimiters.parenClose.get(k) ?? resolvedDelimiters.bracketClose.get(k) ?? resolvedDelimiters.braceClose.get(k);
+      if (close !== undefined) k = close;
+      else if (test(k)) return k;
+    }
+    return -1;
+  };
+  const isConditionalMark = k =>
+    executable[k] === "?" && executable[k + 1] !== "?" && executable[k - 1] !== "?" && !/^\?\.(?!\d)/.test(executable.slice(k, k + 3));
+  const isAssignmentMark = k =>
+    executable[k] === "=" && !/[=>]/.test(executable[k + 1] ?? "") &&
+    (!/[=!<>]/.test(executable[k - 1]) || /(?:<<|>>)$/.test(executable.slice(Math.max(0, k - 2), k)));
+  // Global objects and bare identifiers that the expression can evaluate to: `null || a` yields `a`.
+  // Other operands (calls, members, literals, functions) are no evidence of an alias.
+  const collectValueOperands = (from, to) => {
+    const operands = [];
+    const pending = [[from, to]];
+    while (pending.length > 0 && aliasBudget.remaining >= 0) {
+      const { lo, hi } = stripParensSpan(...pending.pop());
+      const comma = nextTopLevel(lo, hi, k => executable[k] === ",");
+      if (comma >= 0) {
+        pending.push([comma + 1, hi]);
+        continue;
+      }
+      const mark = nextTopLevel(lo, hi, k => isConditionalMark(k) || isAssignmentMark(k) || executable.startsWith("=>", k));
+      if (mark >= 0 && executable[mark] === "?") {
+        let nested = 0;
+        const colon = nextTopLevel(mark + 1, hi, k => {
+          if (isConditionalMark(k)) nested++;
+          return executable[k] === ":" && nested-- === 0;
+        });
+        if (colon >= 0) pending.push([mark + 1, colon], [colon + 1, hi]);
+        continue;
+      }
+      if (mark >= 0) {
+        if (executable[mark + 1] === ">") continue;
+        // `a = b` evaluates to the assigned value; `a ||= b` may also keep the value of `a`.
+        if (/(?:\|\||&&|\?\?)$/.test(executable.slice(lo, mark))) pending.push([lo, mark - 2]);
+        pending.push([mark + 1, hi]);
+        continue;
+      }
+      const isEither = k => executable.startsWith("||", k) || executable.startsWith("??", k);
+      let part = lo;
+      for (let either; (either = nextTopLevel(part, hi, isEither)) >= 0; part = either + 2) pending.push([part, either]);
+      if (part > lo) {
+        pending.push([part, hi]);
+        continue;
+      }
+      // `a && b` evaluates to `a` only when it is falsy, so it is never a global object then.
+      const and = nextTopLevel(lo, hi, k => executable.startsWith("&&", k));
+      if (and >= 0) {
+        pending.push([and + 2, hi]);
+        continue;
+      }
+      const operand = /^((?:(?:window|globalThis|self)\s*\.\s*)*)([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)$/u.exec(executable.slice(lo, hi));
+      if (operand) operands.push({ value: operand[2], valuePos: lo + operand[1].length });
+    }
+    return operands;
+  };
+  // Assignments whose value may be a global object or a bare identifier: name -> [{ pos, value, valuePos }].
   // Only this positive evidence makes a receiver an alias; unknown receivers stay ordinary (`rows[i]`).
   // In a classic script `window.name = …` also assigns the global binding `name` (viaGlobal), whatever
   // binding of that name is in scope at the write.
@@ -4153,31 +4237,31 @@ function hasSyntheticDispatchInScope({
     if (aliasAssignments) return aliasAssignments;
     aliasAssignments = new Map();
     const ident = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*`;
-    const continuesExpr = String.raw`\.(?!\d)|[[(\x60&*/%^<>]|\?(?!\?)|\|(?!\|)|==|=>|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$])`;
-    // The value is matched in a lookahead so each link of `a = b = window` is collected.
-    const assignValue =
-      String.raw`\s*=(?![=>])` +
-      String.raw`(?=(\s*(?:\(\s*)*(?:(?:window|globalThis|self)\s*\.\s*)*)(${ident})(?![\p{ID_Continue}$\u200C\u200D])(?!\s*(?:${continuesExpr})|(?:\s*\))+\s*(?:\.(?!\d)|\?\.|\[)))`;
-    const add = (name, pos, m, prefix, value, viaGlobal) => {
-      const list = aliasAssignments.get(name) ?? [];
-      list.push({ pos, value, valuePos: m.index + m[0].length + prefix.length, viaGlobal });
-      aliasAssignments.set(name, list);
+    const assignOp = String.raw`\s*(?:\|\||&&|\?\?)?=(?![=>])`;
+    const add = (name, pos, valueStart, viaGlobal) => {
+      const valueEnd = scanExprEnd(valueStart, aliasBudget);
+      if (valueEnd === BUDGET_EXHAUSTED) return;
+      for (const operand of collectValueOperands(valueStart, valueEnd)) {
+        const list = aliasAssignments.get(name) ?? [];
+        list.push({ pos, ...operand, viaGlobal });
+        aliasAssignments.set(name, list);
+      }
     };
-    const assignRe = new RegExp(String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})${assignValue}`, "gu");
-    for (const m of executable.matchAll(assignRe)) add(m[1], m.index, m, m[2], m[3], false);
+    const assignRe = new RegExp(String.raw`(?=[\p{ID_Start}$_])(?<![\p{ID_Continue}$\u200C\u200D]|\.\s*)(${ident})${assignOp}`, "gu");
+    for (const m of executable.matchAll(assignRe)) add(m[1], m.index, m.index + m[0].length, false);
     if (!isClassic) return aliasAssignments;
     const memberRe = new RegExp(String.raw`(?:\.\s*(?:window|globalThis|self)\s*)*(?:\.\s*(${ident})(?![\p{ID_Continue}$\u200C\u200D])|\[)`, "gu");
-    const assignValueRe = new RegExp(assignValue, "uy");
+    const assignOpRe = new RegExp(assignOp, "uy");
     for (const member of executable.matchAll(memberRe)) {
       const memberEnd = member.index + member[0].length;
       const close = member[1] === undefined ? resolvedDelimiters.bracketClose.get(memberEnd - 1) : memberEnd - 1;
       if (close === undefined) continue;
-      assignValueRe.lastIndex = close + 1;
-      const m = assignValueRe.exec(executable);
+      assignOpRe.lastIndex = close + 1;
+      const m = assignOpRe.exec(executable);
       if (!m || !GLOBAL_OBJECT_RE.test(receiverIdentifierBefore(member.index)?.name ?? "")) continue;
       // An unproven key on a global object is already unresolved where the access itself is checked.
       const name = member[1] ?? resolveProvenKey(memberEnd, close, provenMemo, budget);
-      if (typeof name === "string") add(name, member.index, m, m[1], m[2], true);
+      if (typeof name === "string") add(name, member.index, assignOpRe.lastIndex, true);
     }
     return aliasAssignments;
   };
@@ -4234,16 +4318,17 @@ function hasSyntheticDispatchInScope({
   };
   const isWindowAlias = (name, pos, seen = new Set(), depth = 0) => {
     const assignments = getAliasAssignments().get(name);
+    if (aliasBudget.remaining < 0) return true;
     if (!assignments) return false;
     if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
     if (typeof isBindingVisibleAt !== "function") return true;
     const binding = resolveBindingId(name, pos);
     let isGlobal;
     return assignments.some(a => {
-      if (seen.has(a.pos)) return false;
+      if (seen.has(a.valuePos)) return false;
       if (a.viaGlobal ? !(isGlobal ??= refersToClassicGlobal(name, pos)) : resolveBindingId(name, a.pos) !== binding) return false;
-      seen.add(a.pos);
-      return GLOBAL_OBJECT_RE.test(a.value) || isWindowAlias(a.value, a.valuePos, seen, depth + 1);
+      seen.add(a.valuePos);
+      return isGlobalObjectName(a.value, a.valuePos) || isWindowAlias(a.value, a.valuePos, seen, depth + 1);
     });
   };
   // The plain identifier, optionally grouped in parens, that a member access at `openIdx` reads from.
@@ -4272,7 +4357,7 @@ function hasSyntheticDispatchInScope({
   };
   const isGlobalWindowReceiver = openIdx => {
     const receiver = receiverIdentifierBefore(openIdx);
-    return receiver !== null && (GLOBAL_OBJECT_RE.test(receiver.name) || isWindowAlias(receiver.name, receiver.pos));
+    return receiver !== null && (isGlobalObjectName(receiver.name, receiver.pos) || isWindowAlias(receiver.name, receiver.pos));
   };
   const memo = new Map();
   const provenMemo = new Map();
@@ -4569,7 +4654,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
           list = [];
           varDeclIndex.set(b.name, list);
         }
-        list.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor });
+        list.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor, inPattern: b.inPattern });
       }
     }
     return varDeclIndex;
@@ -4599,7 +4684,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     const memoKey = seen.size === 0 ? `${ident}@${refPos}` : null;
     if (memoKey !== null && nonGlobalIdentMemo.has(memoKey)) return nonGlobalIdentMemo.get(memoKey);
     const decls = getVarDeclIndex().get(ident) ?? [];
-    if (decls.length !== 1 || decls[0].inFor || decls[0].kind !== "const") {
+    // In `{ g = {} } = source` the `= {}` is only a default, not the value of `g`.
+    if (decls.length !== 1 || decls[0].inFor || decls[0].inPattern || decls[0].kind !== "const") {
       if (memoKey !== null) nonGlobalIdentMemo.set(memoKey, false);
       return false;
     }
@@ -4695,6 +4781,12 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     "return", "throw", "case", "default", "else", "do", "typeof", "void", "delete",
     "in", "of", "instanceof", "new", "await", "yield",
   ]);
+  // `of` is an identifier outside a `for…of` header; before a dot, `let`, `await` and `yield` are too.
+  const isKeywordBefore = (keywords, word, wordStart, beforeDot) => {
+    if (!keywords.has(word)) return false;
+    if (word === "of") return isForOfHeaderDelimiter(executable, wordStart);
+    return !(beforeDot && /^(?:let|await|yield)$/.test(word));
+  };
   const exprStartEndingAtCache = new Map();
   const isControlHeaderParenAt = closePos => {
     const resolvedDelimiters = getDelimiters();
@@ -4756,7 +4848,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
     if (wStart <= pos) {
       const beforeWord = wStart < prevNonWs.length ? prevNonWs[wStart] : -1;
       if (beforeWord >= 0 && executable[beforeWord] === ".") return true;
-      return !NON_RECEIVER_KEYWORDS.has(executable.slice(wStart, pos + 1));
+      return !isKeywordBefore(NON_RECEIVER_KEYWORDS, executable.slice(wStart, pos + 1), wStart, !isBracket);
     }
     return false;
   };
@@ -4824,7 +4916,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
             cur = prev;
             continue;
           }
-          if (GROUPING_PREFIX_KEYWORDS.has(word)) {
+          if (isKeywordBefore(GROUPING_PREFIX_KEYWORDS, word, wStart, false)) {
             result = word === "new" ? wStart : open;
             break;
           }
@@ -5365,6 +5457,8 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
   };
   return (name, canAliasGlobal, resolveComputedKey = null, budget = null) => {
     const id = name.replace(/\$/g, "\\$");
+    const idStart = `(?<!${IDENT_CONT}|\\.)`;
+    const idEnd = `(?!${IDENT_CONT})`;
     const found = new Set();
     const includeGlobalProps = isClassic && (canAliasGlobal ?? !getTopLevelLexicalNames().has(name));
     const couldDynamicKeyName = target => {
@@ -5383,10 +5477,10 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       return closeCount === 0 ||
         !/(?<![\p{ID_Continue}$.])(?:if|while|for(?:\s+await)?|with|switch|catch)$/u.test(executable.slice(0, outerOpen).trimEnd());
     };
-    for (const m of executable.matchAll(new RegExp(`(?<![\\w$.])${id}((?:\\s*\\))*)(\\s*)(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|(\\+\\+|--))`, "g"))) {
+    for (const m of executable.matchAll(new RegExp(`${idStart}${id}((?:\\s*\\))*)(\\s*)(?:=(?!=|>)|(?:\\*\\*|&&|\\|\\||\\?\\?|<<|>>>?|[+\\-*/%&|^])=|(\\+\\+|--))`, "gu"))) {
       if (!isSpacedMemberName(executable, m.index) && isWriteTarget(m.index, m[1], m[2], m[3])) found.add(m.index);
     }
-    for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${id}(?![\\w$])`, "g"))) {
+    for (const m of executable.matchAll(new RegExp(`(?:\\+\\+|--)\\s*((?:\\(\\s*)*)${id}${idEnd}`, "gu"))) {
       if (isPostfixUpdateOp(executable, m.index)) continue;
       const at = m.index + m[0].length - name.length;
       if (matchPrefixUpdateTarget(at, name.length, countOpeningParens(m[1]))) found.add(at);
@@ -5427,7 +5521,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
       };
       globalDottedTargets = [];
       if (includeAliasedGlobalProps) {
-        const anyDottedRe = new RegExp(`\\.\\s*${id}(?![\\w$])`, "g");
+        const anyDottedRe = new RegExp(`\\.\\s*${id}${idEnd}`, "gu");
         for (const m of executable.matchAll(anyDottedRe)) {
           const recv = findMemberReceiverSpan(m.index, false);
           if (!recv) continue;
@@ -5435,7 +5529,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
           globalDottedTargets.push({ start: recv.start, end: m.index + m[0].length });
         }
       } else {
-        const globalDottedRe = new RegExp(`(?<![\\w$.])(?:window|globalThis|self)((?:\\s*\\))*)\\s*\\.\\s*${id}(?![\\w$])`, "g");
+        const globalDottedRe = new RegExp(`(?<![\\w$.])(?:window|globalThis|self)((?:\\s*\\))*)\\s*\\.\\s*${id}${idEnd}`, "gu");
         for (const m of executable.matchAll(globalDottedRe)) {
           const start = resolveGroupedGlobalStart(m.index, m[1]);
           if (start < 0) continue;
@@ -5477,7 +5571,7 @@ function createWriteIndexes(executable, literalSource, isClassic, rawSource = li
         }
       }
     }
-    const destructuringPattern = new RegExp(`(?<![\\w$.])${id}(?![\\w$])`, "g");
+    const destructuringPattern = new RegExp(`${idStart}${id}${idEnd}`, "gu");
     const destructuringCandidates = Array.from(executable.matchAll(destructuringPattern))
       .filter(m => !isSpacedMemberName(executable, m.index));
     if (includeGlobalProps) {
@@ -5968,7 +6062,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           }
           const createElMatch = /^document\s*\.\s*createElement\s*\(\s*('(?:[ \t\r\n]*)'|"(?:[ \t\r\n]*)"|\x60(?:[ \t\r\n]*)\x60)\s*\)$/.exec(e);
           if (createElMatch) {
-            if (!isUnwrittenDocumentCreator("createElement")) return false;
+            if (!isUnwrittenDocumentCreator("createElement") || !areReflectiveArgumentsProven()) return false;
             const argStart = e.indexOf(createElMatch[1], e.indexOf("(") + 1);
             const tag = decodeStaticStringKey(r.slice(argStart, argStart + createElMatch[1].length));
             if (!(typeof tag === "string" && /^[A-Za-z][A-Za-z0-9-]*$/.test(tag))) return false;
@@ -6065,6 +6159,34 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         }
         return true;
       };
+      // A reflective call such as `Reflect.set({}, 'createElement', missing)` leaves the creator intact but
+      // throws while its arguments are evaluated, so the later declarator never runs.
+      const isDeclaredBefore = (name, pos) => {
+        const refPath = pathAt(pos);
+        const isVisible = path => path.every((block, i) => refPath[i] === block);
+        if (functions.some(fn => fn.body < pos && pos < fn.end && functionHeaderBindsName(executable, fn, name))) return true;
+        for (const kw of matchDeclarationKeywords(executable)) {
+          const afterKw = kw.index + kw[0].length;
+          if (kw[1].startsWith("function") || kw[1] === "class") {
+            const id = /^\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)/u.exec(executable.slice(afterKw));
+            if (id?.[1] !== name || !isDeclarationPosition(executable, kw.index) || !isVisible(pathAt(kw.index))) continue;
+            if (kw[1] !== "class" || kw.index < pos) return true;
+            continue;
+          }
+          const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
+          if (inFor || !isVisible(pathAt(kw.index))) continue;
+          if (collectDeclaredBindings(executable, afterKw).some(b => b.name === name && b.pos < pos)) return true;
+        }
+        return false;
+      };
+      const areReflectiveArgumentsProven = () =>
+        (getReflectiveMutationCalls() ?? []).every(({ args }) => args.every(({ start, text }) => {
+          const name = unwrapTargetParens(text);
+          if (/^(?:document|window|globalThis|self|Object|Reflect)$/.test(name)) return true;
+          if (/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(name) && isDeclaredBefore(name, start)) return true;
+          const rawStart = start + executable.slice(start).search(/\S/);
+          return isProvenNonThrowingInit(text, rawSource.slice(rawStart, rawStart + text.length));
+        }));
       const isNonThrowingLaterDeclarator = (declStart, declLimit, isConstDecl) => {
         const execDecl = executable.slice(declStart, declLimit);
         const rawDecl = rawSource.slice(declStart, declLimit);
@@ -8468,11 +8590,12 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     if (/^Object\s*\.\s*create\s*\(\s*null\s*\)$/.test(target)) {
       return allowObjectCreate && isUnwrittenObjectCreate();
     }
-    if (!/^[A-Za-z_$][\w$]*$/.test(target) || seen.has(target) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
+    if (!/^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u.test(target) || seen.has(target) || seen.size >= MAX_ALIAS_PROOF_DEPTH) return false;
     if (/^(?:document|(?:HTML)?Document|Node|EventTarget|Object|Function|window|globalThis|self)$/.test(target)) return false;
-    const targetEsc = target.replace(/\$/g, "\\$");
+    const targetId = `(?<!${IDENT_CONT})${target.replace(/\$/g, "\\$")}(?!${IDENT_CONT})`;
     const shadowRe = new RegExp(
-      String.raw`\b(?:function|class)\s+${targetEsc}(?![\w$])|\b(?:function\b[^()]*|catch)\s*\([^()]*\b${targetEsc}(?![\w$])|\([^()]*\b${targetEsc}(?![\w$])[^()]*\)\s*=>|\b${targetEsc}\s*=>|\bimport\b[^;\n]*\b${targetEsc}(?![\w$])`
+      String.raw`\b(?:function|class)\s+${targetId}|\b(?:function\b[^()]*|catch)\s*\([^()]*${targetId}|\([^()]*${targetId}[^()]*\)\s*=>|${targetId}\s*=>|\bimport\b[^;\n]*${targetId}`,
+      "u"
     );
     if (shadowRe.test(executable)) return false;
     const decls = [];
@@ -8481,10 +8604,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (kind !== "var" && kind !== "let" && kind !== "const") continue;
       const inFor = /(?<![\w$.])for(?:\s+await)?\s*\(\s*$/.test(executable.slice(0, kw.index));
       for (const b of collectDeclaredBindings(executable, kw.index + kw[0].length, inFor)) {
-        if (b.name === target) decls.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor });
+        if (b.name === target) decls.push({ kind, kwIndex: kw.index, namePos: b.pos, inFor, inPattern: b.inPattern });
       }
     }
-    if (decls.length !== 1 || decls[0].inFor) return false;
+    if (decls.length !== 1 || decls[0].inFor || decls[0].inPattern) return false;
     const decl = decls[0];
     const reflectScopes = getUnrelatedScopes();
     const canAliasGlobal = decl.kind === "var" && !reflectScopes.some(f => f.body < decl.kwIndex && decl.kwIndex < f.end);
@@ -8598,9 +8721,9 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if (isNonGroupingPrefix(open)) return null;
       return { expr: executable.slice(open, end + 1), pos: open };
     }
-    if (/[\w$]/.test(lastCh)) {
-      let start = end;
-      while (start > boundStart && /[\w$]/.test(executable[start - 1])) start--;
+    const identStart = identifierRunStart(executable, end);
+    if (identStart <= end) {
+      const start = Math.max(identStart, boundStart);
       const beforeIdent = executable.slice(boundStart, start).trimEnd();
       if (beforeIdent !== "") {
         if (boundStart > 0) return null;
@@ -8608,7 +8731,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (/(?<![\p{ID_Continue}$.])new$/u.test(beforeIdent)) return null;
       }
       const expr = executable.slice(start, end + 1);
-      if (!/^[A-Za-z_$][\w$]*$/.test(expr)) return null;
+      if (!/^[\p{ID_Start}$_]/u.test(expr)) return null;
       return { expr, pos: start };
     }
     return null;
@@ -8712,9 +8835,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           }
           continue;
         }
-        if (before >= 0 && /[\w$]/.test(executable[before])) {
-          let ws = before;
-          while (ws > 0 && /[\w$]/.test(executable[ws - 1])) ws--;
+        const ws = before >= 0 ? identifierRunStart(executable, before) : before + 1;
+        if (ws <= before) {
           const w = executable.slice(ws, before + 1);
           let bw = ws - 1;
           while (bw >= 0 && /\s/.test(executable[bw])) bw--;
@@ -8732,7 +8854,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         pos = open;
         let before = open - 1;
         while (before >= 0 && /\s/.test(executable[before])) before--;
-        if (before >= 0 && /[\w$)\]]/.test(executable[before])) continue;
+        if (before >= 0 && (/[)\]]/.test(executable[before]) || identifierRunStart(executable, before) <= before)) continue;
         break;
       }
       if (ch === "}") {
@@ -8745,9 +8867,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (open >= 0) pos = open;
         break;
       }
-      if (/[\w$]/.test(ch)) {
-        let s = p;
-        while (s > 0 && /[\w$]/.test(executable[s - 1])) s--;
+      const s = identifierRunStart(executable, p);
+      if (s <= p) {
         pos = s;
         let before = s - 1;
         while (before >= 0 && /\s/.test(executable[before])) before--;
@@ -8768,8 +8889,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const updatesNextTarget = m =>
       /(?:\+\+|--)$/.test(m[0]) && !isPostfixUpdateOp(executable, m.index + m[0].length - 2);
     const propWriteRe = new RegExp(
-      String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?!=|>)|\+\+|--)`,
-      "g"
+      String.raw`(?:\.\s*${esc}(?!${IDENT_CONT})|\[\s*(['"])${esc}\1\s*\])(?:\s*\))*\s*(?:(?:\*\*|&&|\|\||\?\?|<<|>>>?|[\-+*/%&|^])?=(?!=|>)|\+\+|--)`,
+      "gu"
     );
     for (const m of literalSource.matchAll(propWriteRe)) {
       if (updatesNextTarget(m)) continue;
@@ -8782,15 +8903,19 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const decoded = decodeStaticStringKey(rawSource.slice(keyStart, keyStart + m[1].length));
       if ((decoded === undefined || decoded === propName) && !receiverCheck?.(m.index)) return true;
     }
+    const updateOp = `(?:\\+\\+|--|(?<!${IDENT_CONT})delete(?!${IDENT_CONT}))`;
     const propPrefixOrDeleteRe = new RegExp(
-      String.raw`(?:\+\+|--|\bdelete(?![\w$]))\s*(?:\(\s*)*[\w$]+(?:\s*\))*(?:\s*(?:\??\.\s*[\w$]+|\[\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")\s*\])(?:\s*\))*)*\s*(?:\?\s*)?(\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\2\s*\])`,
-      "g"
+      String.raw`${updateOp}\s*(?:\(\s*)*${IDENT_CONT}+(?:\s*\))*(?:\s*(?:\??\.\s*${IDENT_CONT}+|\[\s*(?:'(?:[^'\\\r\n]|\\[\s\S])*'|"(?:[^"\\\r\n]|\\[\s\S])*")\s*\])(?:\s*\))*)*\s*(?:\?\s*)?(\.\s*${esc}(?!${IDENT_CONT})|\[\s*(['"])${esc}\2\s*\])`,
+      "gu"
     );
     for (const m of literalSource.matchAll(propPrefixOrDeleteRe)) {
       const memberStart = m.index + m[0].length - m[1].length;
       if (executable[m.index] === literalSource[m.index] && !receiverCheck?.(memberStart)) return true;
     }
-    const templatePrefixOrDeleteRe = /(?:\+\+|--|\bdelete(?![\w$]))\s*(?:\(\s*)*[\w$]+(?:\s*\))*(?:\s*(?:\??\.\s*[\w$]+|\[\s*(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)\s*\])(?:\s*\))*)*\s*(?:\?\s*)?\[\s*(\x60[ \t\r\n]*\x60)\s*\]/g;
+    const templatePrefixOrDeleteRe = new RegExp(
+      String.raw`${updateOp}\s*(?:\(\s*)*${IDENT_CONT}+(?:\s*\))*(?:\s*(?:\??\.\s*${IDENT_CONT}+|\[\s*(?:'[ \t\r\n]*'|"[ \t\r\n]*"|\x60[ \t\r\n]*\x60)\s*\])(?:\s*\))*)*\s*(?:\?\s*)?\[\s*(\x60[ \t\r\n]*\x60)\s*\]`,
+      "gu"
+    );
     for (const m of executable.matchAll(templatePrefixOrDeleteRe)) {
       const keyStart = m.index + m[0].lastIndexOf(m[1]);
       const memberStart = m.index + m[0].lastIndexOf("[");
@@ -8798,13 +8923,15 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       if ((decoded === undefined || decoded === propName) && !receiverCheck?.(memberStart)) return true;
     }
     const propMemberRe = new RegExp(
-      String.raw`(?:\.\s*${esc}(?![\w$])|\[\s*(['"])${esc}\1\s*\])`,
-      "g"
+      String.raw`(?:\.\s*${esc}(?!${IDENT_CONT})|\[\s*(['"])${esc}\1\s*\])`,
+      "gu"
     );
     const targetScanBudget = { remaining: 4096, exhausted: false };
     const afterMemberOpRe = /(?:\(|\[|\.(?!\d)|\?\.(?!\d))/y;
     const afterCloseWriteRe = /\s*(?:=(?!=|>)|(?:of|in)\b)/y;
     const afterComputedKeyRe = /\s*:/y;
+    const endsMemberOrCallee = idx =>
+      idx >= 0 && (/[)\]]/.test(executable[idx]) || identifierRunStart(executable, idx) <= idx);
     const isDestructuringOrForTarget = (memberStart, memberEnd) => {
       let after = memberEnd;
       while (after < executable.length && /[\s)]/.test(executable[after])) {
@@ -8877,12 +9004,12 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
             }
             return kwIdx >= 0 && memberEnd <= open + 1 + kwIdx;
           }
-          if (prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
+          if (endsMemberOrCallee(prevIdx)) return false;
           cur = open;
           open = parentOpen.get(open) ?? -1;
           continue;
         }
-        if (ch === "[" && prevIdx >= 0 && /[\w$)\]]/.test(executable[prevIdx])) return false;
+        if (ch === "[" && endsMemberOrCallee(prevIdx)) return false;
         if (close < 0) return true;
         // A computed key (`{ [doc.createElement]: target }`) is read, not assigned.
         afterComputedKeyRe.lastIndex = close + 1;
@@ -8931,6 +9058,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const cacheKey = `${execSlice}@${best.namePos}`;
         if (active.has(cacheKey)) return undefined;
         if (!getUnrelatedVisibility()(execSlice, best.namePos, best.declPath, lo)) return undefined;
+        if (evalCanRebind(executable, best.dm[1], best.dm.index, lo, scopes)) return undefined;
         const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
         active.add(cacheKey);
         try {
@@ -9110,18 +9238,34 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     if (hasDirectPropertyMutation(creatorName, memberStart =>
       isProvenUnrelatedReceiver(memberStart, { allowObjectCreate: true, disallowSetters: true })
     )) return false;
+    const reflectiveCalls = getReflectiveMutationCalls();
+    return reflectiveCalls !== null && reflectiveCalls.every(({ args, isReflectSet }) => {
+      if (args.length === 0 || args.some(a => a.text.startsWith("..."))) return false;
+      if (!isProvenUnrelatedTarget(args[0].text, args[0].start, new Set(), { allowObjectCreate: true, disallowSetters: isReflectSet })) return false;
+      return !(isReflectSet && args.length >= 4 && args[3].text !== "" &&
+        !isProvenUnrelatedTarget(args[3].text, args[3].start, new Set(), { allowObjectCreate: true, disallowSetters: true }));
+    });
+  };
+  // Direct calls to `Object`/`Reflect` methods that can replace a property, with their arguments;
+  // null when a call cannot be parsed.
+  let reflectiveMutationCallsCache;
+  const getReflectiveMutationCalls = () => {
+    if (reflectiveMutationCallsCache === undefined) reflectiveMutationCallsCache = collectReflectiveMutationCalls();
+    return reflectiveMutationCallsCache;
+  };
+  const collectReflectiveMutationCalls = () => {
     const reflectMethods = {
       Object: /^(?:definePropert(?:y|ies)|assign|setPrototypeOf)$/,
       Reflect: /^(?:defineProperty|set|deleteProperty|setPrototypeOf)$/,
     };
+    const calls = [];
     const reflectRe = /(?<![\w$.])(?:(?:window|globalThis|self)\s*\??\.\s*)?(Object|Reflect)\s*(?:\??\.\s*([A-Za-z]+)\s*(?:\?\.\s*)?\(|(?:\?\.\s*)?\[)/g;
-    const reflectMatches = [];
     for (const m of executable.matchAll(reflectRe)) {
       let method = m[2];
       let openParen = m.index + m[0].length - 1;
       if (method === undefined) {
         const closeBracket = findMatchingClose(executable, openParen, "[", "]");
-        if (closeBracket < 0) return false;
+        if (closeBracket < 0) return null;
         const callHead = /^\s*(?:\?\.\s*)?\(/.exec(executable.slice(closeBracket + 1));
         if (!callHead) continue;
         // Only a lone literal names the method; any other key may resolve to a mutating one.
@@ -9133,34 +9277,25 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         openParen = closeBracket + callHead[0].length;
       }
       if (method !== undefined && !reflectMethods[m[1]].test(method)) continue;
-      reflectMatches.push({ openParen, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
-    }
-    if (reflectMatches.length > 0) {
-      for (const { openParen, isReflectSet } of reflectMatches) {
-        const closeParen = findMatchingClose(executable, openParen, "(", ")");
-        if (closeParen < 0) return false;
-        const args = [];
-        let argStart = openParen + 1;
-        let depth = 0;
-        for (let k = openParen + 1; k <= closeParen; k++) {
-          const ch = executable[k];
-          if (k === closeParen || (ch === "," && depth === 0)) {
-            args.push({ start: argStart, text: executable.slice(argStart, k).trim() });
-            argStart = k + 1;
-          } else if (ch === "(" || ch === "[" || ch === "{") {
-            depth++;
-          } else if (ch === ")" || ch === "]" || ch === "}") {
-            depth--;
-          }
-        }
-        if (args.length === 0 || args.some(a => a.text.startsWith("..."))) return false;
-        if (!isProvenUnrelatedTarget(args[0].text, args[0].start, new Set(), { allowObjectCreate: true, disallowSetters: isReflectSet })) return false;
-        if (isReflectSet && args.length >= 4 && args[3].text !== "" && !isProvenUnrelatedTarget(args[3].text, args[3].start, new Set(), { allowObjectCreate: true, disallowSetters: true })) {
-          return false;
+      const closeParen = findMatchingClose(executable, openParen, "(", ")");
+      if (closeParen < 0) return null;
+      const args = [];
+      let argStart = openParen + 1;
+      let depth = 0;
+      for (let k = openParen + 1; k <= closeParen; k++) {
+        const ch = executable[k];
+        if (k === closeParen || (ch === "," && depth === 0)) {
+          args.push({ start: argStart, text: executable.slice(argStart, k).trim() });
+          argStart = k + 1;
+        } else if (ch === "(" || ch === "[" || ch === "{") {
+          depth++;
+        } else if (ch === ")" || ch === "]" || ch === "}") {
+          depth--;
         }
       }
+      calls.push({ args, isReflectSet: m[1] === "Reflect" && (method === undefined || method === "set") });
     }
-    return true;
+    return calls;
   };
   // Strings/comments are already masked. Balance parentheses so later ASI
   // statements cannot supply a suffix that this render call never receives.
@@ -10178,6 +10313,10 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
       const canRunBeforeDispatch = (siteIndex, visitedFns = new Set(), allowBeforeLifecycle = false) => {
         // Self-removal inside the callback body executes only after dispatch.
         if (fn.body < siteIndex && siteIndex < fn.end) return false;
+        // An anonymous callback runs only if the function that creates it does. It may run at any later
+        // time, so where that function is called relative to the registration does not matter.
+        const canCallbackBeCreated = (start, visited) =>
+          !visitedFns.has(visited) && canRunBeforeDispatch(start, new Set(visitedFns).add(visited), true);
         const enclosingFn = functions.filter(f => f.body < siteIndex && siteIndex < f.end).at(-1);
         const scopeStart = enclosingFn ? enclosingFn.body + 1 : 0;
         if (!canReachPositionInScope(scopeStart, siteIndex)) return false;
@@ -10189,7 +10328,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
           const hBoundDecl = /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBefore);
           const isBoundStmt = hBoundDecl !== null && (executable.slice(0, hBoundDecl.index).trimEnd() === "" || /[;{}]$/.test(executable.slice(0, hBoundDecl.index).trimEnd()));
           if (!isBoundStmt) {
-            return !isPostDispatchLifecycleRegistration(enclosingExprArrow.start, enclosingExprArrow.end, true);
+            return !isPostDispatchLifecycleRegistration(enclosingExprArrow.start, enclosingExprArrow.end, true) &&
+              canCallbackBeCreated(enclosingExprArrow.start, enclosingExprArrow.start);
           }
           const hName = hBoundDecl[2];
           const hNameIndex = hBoundDecl.index + hBoundDecl[1].length;
@@ -10238,7 +10378,8 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         const hBoundDecl = !enclosingFn.name ? /\b((?:const|let|var)\s+)([A-Za-z_$][\w$]*)\s*=\s*$/.exec(rawBefore) : null;
         const isBoundStmt = hBoundDecl !== null && (executable.slice(0, hBoundDecl.index).trimEnd() === "" || /[;{}]$/.test(executable.slice(0, hBoundDecl.index).trimEnd()));
         if (!isFnDecl && !isBoundStmt) {
-          return !isPostDispatchLifecycleRegistration(enclosingFn.start, enclosingFn.end, true);
+          return !isPostDispatchLifecycleRegistration(enclosingFn.start, enclosingFn.end, true) &&
+            canCallbackBeCreated(enclosingFn.start, enclosingFn);
         }
         const hName = enclosingFn.name ?? hBoundDecl[2];
         const hNameIndex = enclosingFn.name ? enclosingFn.nameIndex : hBoundDecl.index + hBoundDecl[1].length;
