@@ -6411,7 +6411,8 @@ test("separates computed-key reads and updates of a following target from writes
 		// 制御ヘッダーの閉じ括弧の後ろと、改行の後ろの `++`／`--` は、次の対象を更新する。
 		for (const body of [
 			`if (${read}) ++n;`,
-			`while ((${read})) --n;`,
+			// 作成メソッドは常に truthy なので、`n` の条件で止めないと後ろの描画に届かない。
+			`while (n > 0 && (${read})) --n;`,
 			`const f = ${read}\n++n;`,
 			`const f = (${read}) /* a\nb */ --n;`,
 			`({ [${read}]: v } = {});`,
@@ -6763,4 +6764,300 @@ test("merges a bare var redeclaration with its function when classifying a remov
 	]) {
 		assert.equal(removalStatus(body), 1, `unproven callback: ${body}`);
 	}
+});
+
+const LATER_TAIL = "const c = document.querySelector('#c1'); const s = c.querySelector('script'); const src = s.textContent; mermaid.render('x', src);";
+const laterNoteStatus = prefix =>
+	chartScriptStatus(`${prefix} const logger = { write() {} }, note = document.createElement('span'); logger.write('ready'); ${LATER_TAIL}`);
+const fragmentStatus = prefix =>
+	chartScriptStatus(`${prefix} const box = document.createDocumentFragment(); box.append(document.createElement('span')); ${LATER_TAIL}`);
+
+test("tracks Unicode receivers in prefix and computed creator updates", () => {
+	for (const [creator, status] of [["createElement", laterNoteStatus], ["createDocumentFragment", fragmentStatus]]) {
+		assert.equal(status(""), 0, `intact ${creator}`);
+		for (const name of ["plain", "é", "対象", "𠮷田"]) {
+			const updates = [
+				`++${name}.${creator};`,
+				`--(${name}).${creator};`,
+				`delete ${name}.${creator};`,
+				`++${name}['${creator}'];`,
+				`++${name}[\`${creator}\`];`,
+				`++${name}['create' + '${creator.slice(6)}'];`,
+				`(${name}['create' + '${creator.slice(6)}'])++;`,
+				`delete ${name}['create' + '${creator.slice(6)}'];`,
+				`[${name}['create' + '${creator.slice(6)}']] = [1];`,
+			];
+			for (const update of updates) {
+				assert.equal(status(`const ${name} = document; ${update}`), 1, `document alias: ${update}`);
+				assert.equal(status(`const ${name} = {}; ${update}`), 0, `unrelated receiver: ${update}`);
+			}
+			assert.equal(status(`const ${name} = document; ++${name}.${creator}π;`), 0, `other member of ${name}`);
+			assert.equal(status(`const w = { ${name}: document }; ++w.${name}.${creator};`), 1, `nested alias ${name}`);
+			// 同名の束縛が複数あり得る受け手は、無関係だと証明しない。
+			for (const shadow of [
+				`const ${name} = {}; function swap(${name}) { ++${name}.${creator}; } swap(document);`,
+				`const ${name} = {}; const swap = ${name} => { ++${name}.${creator}; }; swap(document);`,
+				`const ${name} = {}; const swap = (${name}) => { ++${name}.${creator}; }; swap(document);`,
+				`const ${name} = {}; try { n(); } catch (${name}) { ++${name}.${creator}; }`,
+				`let ${name} = {}; ${name} = document; ++${name}.${creator};`,
+			]) {
+				assert.equal(status(shadow), 1, `unproven receiver: ${shadow}`);
+			}
+		}
+	}
+});
+
+test("bounds binding writes by the full identifier, not its ASCII part", () => {
+	const use = "window[key](0, 0);";
+	for (const body of [
+		"const key = 'scrollTo'; let keyπ = 0; ++keyπ;",
+		"let key = 'scrollTo'; let πkey = 0; ++πkey;",
+		"let key = 'scrollTo'; let πkey = 0; πkey++;",
+		"let key = 'scrollTo'; let πkey; πkey = 'dispatch' + 'Event';",
+		"let key = 'scrollTo'; let πkey = 0; πkey += 1;",
+		"let key = 'scrollTo'; let keyπ; [keyπ] = [x];",
+		"let key = 'scrollTo'; let πkey; [πkey] = [x];",
+		"let key = 'scrollTo'; let keyπ; ({ a: keyπ } = x);",
+		"let key = 'scrollTo'; let key𠮷; ({ a: key𠮷 } = x);",
+		"let key = 'scrollTo'; let 𠮷key; [𠮷key] = [x];",
+		"var key = 'scrollTo'; window.keyπ = 1;",
+		"var key = 'scrollTo'; ++window.keyπ;",
+		"var key = 'scrollTo'; [window.keyπ] = [x];",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${body} ${use}`, false), false, `other binding: ${body}`);
+	}
+	for (const body of [
+		"let key = 'scrollTo'; ++key;",
+		"let key = 'scrollTo'; key++;",
+		"let key = 'scrollTo'; [key] = [x];",
+		"let key = 'scrollTo'; ({ a: key } = x);",
+		"let key = 'scrollTo'; key = 'dispatch' + 'Event';",
+		"var key = 'scrollTo'; window.key = 'dispatch' + 'Event';",
+		"var key = 'scrollTo'; const 窓 = window; 窓.key = 'dispatch' + 'Event';",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`${body} ${use}`, false), true, `write to key: ${body}`);
+	}
+});
+
+test("keeps identifier keys unresolved when direct eval can rebind them", () => {
+	const use = "window[key](new Event('load'));";
+	const swap = `eval("key = 'dispatch' + 'Event'");`;
+	for (const body of [
+		`let key = 'scrollTo'; ${swap} ${use}`,
+		`var key = 'scrollTo'; ${swap} ${use}`,
+		`let key = 'scrollTo'; function run() { ${swap} } run(); ${use}`,
+		`let key = 'scrollTo'; (0, eval)("key = 'dispatch' + 'Event'"); ${use}`,
+		`let key = 'scrollTo'; window.eval("key = 'dispatch' + 'Event'"); ${use}`,
+		`let key = 'scrollTo'; const run = eval; run("key = 'dispatch' + 'Event'"); ${use}`,
+		// sloppy の関数内の eval は、外側の const を隠す var を作れる。
+		`const key = 'scrollTo'; function run() { eval("var key = 'dispatch' + 'Event'"); ${use} } run();`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(body, false), true, `eval may rebind: ${body}`);
+	}
+	for (const body of [
+		`let key = 'scrollTo'; ${use}`,
+		`const key = 'scrollTo'; eval("1 + 1"); ${use}`,
+		`const key = 'scrollTo'; function run() { eval("var key = 1"); } run(); ${use}`,
+		`let key = 'scrollTo'; parser.eval("key = 1"); ${use}`,
+		`let key = 'scrollTo'; const evaluate = 1; const o = { eval: 1 }; ${use}`,
+		`eval("1 + 1"); window['scroll' + 'To'](0, 0);`,
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(body, false), false, `key stays proven: ${body}`);
+	}
+
+	const evalKey = "eval(\"key = 'create' + 'Element'\"); document[key] = null;";
+	assert.equal(laterNoteStatus(`let key = 'title'; ${evalKey}`), 1, "creator key rebound by eval");
+	assert.equal(laterNoteStatus("let key = 'title'; document[key] = null;"), 0, "unchanged creator key");
+});
+
+test("reads contextual keywords as receivers unless they delimit a loop header", () => {
+	const swap = name => `${name}.key = 'dispatch' + 'Event'; window[key]();`;
+	for (const name of ["of", "let", "yield", "await", "async", "root"]) {
+		const body = `var key = 'scrollTo'; var ${name} = window; ${swap(name)}`;
+		assert.equal(hasSyntheticDispatchInScript(body, false), true, `receiver: ${body}`);
+	}
+	for (const body of [
+		"var key = 'scrollTo'; const of = window; of['key'] = 'dispatch' + 'Event'; window[key]();",
+		"var key = 'scrollTo'; const of = () => window; of({}).key = 'dispatch' + 'Event'; window[key]();",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(body, false), true, `receiver: ${body}`);
+	}
+	for (const body of [
+		"var key = 'scrollTo'; for (const row of [key]) {} window[key]();",
+		"var key = 'scrollTo'; for (row.key of ['x']) {} window['scroll' + 'To']();",
+		"var key = 'scrollTo'; const of = {}; of.key = 'x'; window[key]();",
+		"let key = 'scrollTo'; const of = window; of.key = 'x'; window[key]();",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(body, false), false, `not a write to key: ${body}`);
+	}
+	assert.equal(
+		hasSyntheticDispatchInScript("var key = 'scrollTo'; const of = window; of.key = 'x'; window[key]();", true),
+		false,
+		"module bindings are not window properties",
+	);
+});
+
+test("treats this as a possible global receiver except at module top level", () => {
+	const fire = "const fire = this[getKey()]; fire.call(this, new Event('load'));";
+	for (const isModule of [false, true]) {
+		for (const body of [
+			`function run() { ${fire} } run.call(window);`,
+			`window.addEventListener('ready', function () { ${fire} });`,
+			`function run() { const root = this; const fire = root[getKey()]; fire.call(root, ev); } run.call(window);`,
+		]) {
+			assert.equal(hasSyntheticDispatchInScript(body, isModule), true, `function-local this: ${body}`);
+		}
+	}
+	assert.equal(hasSyntheticDispatchInScript(fire, false), true, "classic top-level this");
+	assert.equal(hasSyntheticDispatchInScript(fire, true), false, "module top-level this is undefined");
+	for (const body of [
+		"const fire = this['scroll' + 'To']; fire.call(this, 0, 0);",
+		"const key = 'scrollTo'; const fire = this[key]; fire.call(this, 0, 0);",
+		"function run() { return this[0]; }",
+		"const row = o.this[getKey()];",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(body, false), false, `proven key or other receiver: ${body}`);
+	}
+
+	const chart = "flowchart LR\nA --> B";
+	const card = `<div id="c1" class="diagram-card"><script type="text/plain">${chart}</script></div>`;
+	const page = `const D = ${JSON.stringify(chart)}; <MermaidDiagram chart={D} />`;
+	const status = body =>
+		audit(
+			`${card}<script>function draw() { const src = ${JSON.stringify(chart)}; mermaid.render('x', src); } document.addEventListener('DOMContentLoaded', draw); window.addEventListener('load', () => { document.removeEventListener('DOMContentLoaded', draw); }); ${body}</script>`,
+			page,
+		).status;
+	assert.equal(status(fire), 1, "load may be dispatched early through this");
+	assert.equal(status("const fire = this['scrollTo'];"), 0, "proven non-dispatch key");
+});
+
+test("does not read a destructuring default as the value of the binding", () => {
+	const swap = "g.key = 'dispatch' + 'Event'; window[key]();";
+	for (const pattern of ["{ g = {} } = { g: window }", "[g = {}] = [window]", "{ a: g = {} } = { a: window }", "{ a: { g = [] } } = scope"]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; const ${pattern}; ${swap}`, false), true, pattern);
+	}
+	for (const declaration of ["const g = {};", "const { a } = scope, g = {};"]) {
+		assert.equal(hasSyntheticDispatchInScript(`var key = 'scrollTo'; ${declaration} ${swap}`, false), false, declaration);
+	}
+	for (const [pattern, write] of [
+		["{ g = {} } = { g: document }", "Reflect.set(g, 'createElement', null);"],
+		["[g = {}] = [document]", "g.createElement = null;"],
+		["{ a: g = {} } = { a: document }", "Object.assign(g, { createElement: null });"],
+	]) {
+		assert.equal(laterNoteStatus(`const ${pattern}; ${write}`), 1, `creator write: ${pattern}`);
+		assert.equal(laterNoteStatus(`const g = {}; ${write}`), 0, `unrelated write: ${write}`);
+	}
+	// 変更メソッドを取り出す分割代入の追跡は変えない。
+	assert.equal(
+		hasSyntheticDispatchInScript("var key = 'scrollTo'; const { set } = Reflect; set({}, 'key', 'x'); window[key]();", false),
+		false,
+		"destructured mutator on an unrelated target",
+	);
+});
+
+test("collects a window alias from every operand that can become the value", () => {
+	const use = "const fire = target[getKey()]; fire.call(target, new Event('load'));";
+	for (const value of [
+		"window",
+		"null || window",
+		"null ?? window",
+		"window || null",
+		"cached ?? window",
+		"ready && window",
+		"ready ? window : null",
+		"ready ? null : window",
+		"a ? b : c ? null : (self)",
+		"(null || window)",
+		"(0, window)",
+		"null || (other = window)",
+		"null ||\n window",
+		"null || globalThis.window",
+		"null || root",
+		"holder.root = window",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`const root = window; const target = ${value}; ${use}`, false), true, value);
+	}
+	for (const operator of ["||=", "??=", "&&="]) {
+		assert.equal(hasSyntheticDispatchInScript(`let target = null; target ${operator} window; ${use}`, false), true, operator);
+	}
+	for (const value of [
+		"rows[i]",
+		"rows || []",
+		"rows ?? null",
+		"window && rows",
+		"window ? rows : null",
+		"(window, rows)",
+		"null || window.rows",
+		"null || pick(window)",
+		"null || [window]",
+		"null || (() => window)",
+		"window === other || rows",
+		"rows",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`const target = ${value}; ${use}`, false), false, value);
+	}
+	assert.equal(
+		hasSyntheticDispatchInScript("const target = null || window; const key = 'scrollTo'; target[key](0, 0);", false),
+		false,
+		"proven non-dispatch key",
+	);
+});
+
+test("requires the enclosing function to run before a callback can remove the renderer", () => {
+	const remove = "document.removeEventListener('DOMContentLoaded', draw)";
+	const callbacks = [`() => ${remove}`, `() => { ${remove}; }`, `function () { ${remove}; }`, `async () => ${remove}`];
+	for (const callback of callbacks) {
+		for (const setup of [
+			body => `function setup() { ${body} }`,
+			body => `const setup = () => { ${body} };`,
+			body => `const setup = function () { ${body} };`,
+		]) {
+			const declaration = setup(`rows.forEach(${callback});`);
+			assert.equal(removalStatus(declaration), 0, `never called: ${declaration}`);
+			assert.equal(removalStatus(`${declaration} window.addEventListener('load', setup);`), 0, `runs after dispatch: ${declaration}`);
+			for (const use of ["setup();", "document.addEventListener('DOMContentLoaded', setup);", "window.setup = setup;", "function go() { setup(); } go();"]) {
+				assert.equal(removalStatus(`${declaration} ${use}`), 1, `may run: ${declaration} ${use}`);
+			}
+		}
+		assert.equal(removalStatus(`rows.forEach(${callback});`), 1, `top level: ${callback}`);
+		// 登録より前の行でも、コールバックは後から実行され得る。
+		assert.equal(
+			chartScriptStatus(`function draw() { ${RENDER_BODY} } function setup() { later(${callback}); } setup(); ${DRAW_ON_READY}`),
+			1,
+			`deferred callback scheduled before registration: ${callback}`,
+		);
+		assert.equal(removalStatus(`(function setup() { rows.forEach(${callback}); })();`), 1, `iife: ${callback}`);
+		assert.equal(removalStatus(`function setup() { rows.forEach(${callback}); setup(); }`), 0, `only self-recursive: ${callback}`);
+		assert.equal(removalStatus(`const o = { setup() { rows.forEach(${callback}); } }; o.setup();`), 1, `method: ${callback}`);
+	}
+});
+
+test("rejects reflective creator calls whose arguments may throw before a later declarator", () => {
+	for (const prefix of [
+		"Reflect.set({}, 'createElement', missing);",
+		"Reflect.set({}, 'createElement', fail());",
+		"Reflect.set({}, 'createElement', missing.value);",
+		"Object.defineProperty({}, missing, { value: 1 });",
+		"Object.assign({}, { createElement: missing });",
+		"Reflect['set']({}, 'createElement', missing);",
+		"Reflect.set({}, 'createElement', later); const later = 1;",
+		"{ const inner = 1; } Reflect.set({}, 'createElement', inner);",
+	]) {
+		assert.equal(laterNoteStatus(prefix), 1, `argument may throw: ${prefix}`);
+	}
+	for (const prefix of [
+		"Reflect.set({}, 'createElement', null);",
+		"function fn() {} Reflect.set({}, 'createElement', fn);",
+		"Reflect.set({}, 'createElement', fn); function fn() {}",
+		"const value = 1; Reflect.set({}, 'createElement', value);",
+		"Object.assign({}, { createElement: () => {} });",
+		"const obj = {}; Object.defineProperty(obj, 'createElement', { value: 1 });",
+	]) {
+		assert.equal(laterNoteStatus(prefix), 0, `proven arguments: ${prefix}`);
+	}
+	assert.equal(
+		chartScriptStatus(`Reflect.set({}, 'createElement', null); const note = document.createElement('span'); ${LATER_TAIL}`),
+		0,
+		"sequential declaration",
+	);
 });
