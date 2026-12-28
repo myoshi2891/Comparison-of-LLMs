@@ -299,9 +299,11 @@
         overflow-wrap: normal;
         white-space: pre;
       }
+      /* highlight.js は code に overflow-x: auto を付ける。フォーカスできる pre だけをスクロールさせる */
       .code-block pre code.hljs {
         background: transparent;
         padding: 0;
+        overflow: visible;
       }
       .diagram-card {
         margin: 22px 0;
