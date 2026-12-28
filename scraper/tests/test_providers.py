@@ -380,6 +380,16 @@ class TestOpenAI:
             "<div>{name}</div><div>Input</div><div>$1.05</div><div><span>per 1K input tokens</span></div>"
             "<p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output</div><div>$1.05</div><div>per image</div>",
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div>/ hour</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output</div><div>$1.05</div><div>per 2 <b>hours</b></div>",
+            "<div>Input $1.05 {name}</div><div>per hour</div><p>Output $19.00 {name}</p>",
+            # 単位だけの見出しも同じ。
+            "<h3>{name}</h3><div>Input: $1.05</div><h4>per image</h4><p>{name} output $19.00</p>",
+            "<h3>{name}</h3><h4>Input: $1.05</h4><h5>/ <span>1K tokens</span></h5><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>per image</h4>",
+            "<div>Output $1.05 {name}</div><h4>per hour</h4><p>Input $9.00 {name}</p>",
+            # 単位だけの見出しの後ろにも金額があると、どちらの価格の単位か決められない。
+            "<h3>{name}</h3><div>Input: $1.05</div><h4>Per image</h4><div>$0.04</div><p>{name} output $19.00</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -443,6 +453,7 @@ class TestOpenAI:
             "<div>{name}</div><h2>Fees</h2><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
             "<h3>{name}</h3><h4 class=\"input\">Fine-tuning</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<h3>{name}</h3><h4>Input fees</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4>Input cost calculator</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<p>{name} input: $2.10</p><div>{name}</div><h2>Fees</h2><div>Output: $10.10</div>",
         ],
     )
@@ -491,6 +502,14 @@ class TestOpenAI:
             ("<div><h2>Batch</h2><p>Input and output from $1</p></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><p>$1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
             ("<section><h2>Batch</h2></section>" + _TIER_ROWS, None),
+            # スクリプト・スタイル・テンプレート・コメントの中の価格は、節の価格ではない。
+            ("<div><h2>Batch</h2><script type='x'>'Input $1 <b>Output</b> $2'</script></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><style>/* Input $1 Output $2 */</style></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><template><p>Input $1</p><p>Output $2</p></template></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
         ],
     )
     def test_tier_section_is_not_standard(self, page, expected):
@@ -568,6 +587,18 @@ class TestOpenAI:
             "<h2>{name}</h2><h3>Input: $3.10</h3><h2>{name}</h2><h3>Output</h3><h4>$15.10</h4>",
             # 次の欄のラベルと金額が、ブロックで分かれている並び。
             "<p>{name} input: $3.10</p><div>{name} output: $15.10 / 1M tokens Input:</div><div>$3.10</div>",
+            # 欄の見出しに cost が付いている並び。
+            "<h3>{name}</h3><h4>Input cost</h4><div>$3.10</div><h3>{name}</h3><h4>Output <b>costs</b></h4><div>$15.10</div>",
+            "<h3>{name}</h3><h4>Cost per 1M tokens</h4><div>Input: $3.10</div><h3>{name}</h3><h4>Cost</h4><div>Output: $15.10</div>",
+            # 単位で始まる見出しでも、ほかの語が続けば、価格の単位ではない。
+            "<h3>{name}</h3><div>Input: $3.10</div><h4>Per image pricing</h4>"
+            "<h3>{name}</h3><div>Output: $15.10</div><h4>Per hour pricing is separate</h4>",
+            "<h3>{name}</h3><div>Input: $3.10</div><h4>per 1M tokens</h4>"
+            "<h3>{name}</h3><div>Output: $15.10</div><h4>/ 1M tokens</h4>",
+            # 次の欄の金額で、$ と数字の間にタグや空白がある並び。
+            "<p>{name} input: $3.10 / 1M tokens Output: $<b>15.10</b></p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input: <b>$</b> 0.31</p><p>{name} output: $15.10</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input (text) $&nbsp;<span>3.10</span></p><p>{name} input: $3.10</p>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -580,6 +611,8 @@ class TestOpenAI:
             "later-block-tier", "later-block-tier-split-divs",
             "later-block-unit", "later-block-unit-reverse", "model-heading", "field-heading", "price-heading",
             "price-in-heading", "next-field-split-divs",
+            "cost-heading", "cost-only-heading", "later-heading-unit", "standard-unit-heading",
+            "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):

@@ -27,8 +27,8 @@ _URL = "https://openai.com/api/pricing/"
 _MODEL_NAME = r"\bchatgpt-|\bgpt(?!\s+[a-z])|\bo\d"
 # 空白・文字参照の空白・タグの並び。
 _SP = r"(?:\s|&nbsp;|<[^<>]*>)*"
-# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Price per 1M tokens"・"$3.10"）は同じレコードの欄。
-_FIELD_HEADING = rf"(?:\b(?:cached|input|output|prices?|pricing|tokens?)\b{_SP})*(?:</h[1-6]|\bper\b|[:$(/])"
+# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Input cost"・"Price per 1M tokens"・"$3.10"）は同じレコードの欄。
+_FIELD_HEADING = rf"(?:\b(?:cached|input|output|costs?|prices?|pricing|tokens?)\b{_SP})*(?:</h[1-6]|\bper\b|[:$(/])"
 # レコードの終端。ここを越えた価格は別レコードのもの。
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
 # 標準とは別単価の区分。
@@ -59,15 +59,15 @@ _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_LABEL_UNIT}")
 _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 # 100 万トークンあたりの標準価格ではない価格を除く。
 # - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
-#   次のブロックは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
+#   次のブロックや見出しは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
 _UNIT_LEAD = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 _UNIT_NOUN = (
-    r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?)\b"
+    r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?)\b"
 )
 _UNIT_BLOCK = (
-    rf"(?:(?!{RECORD_END_TAG}|<h[1-6]\b)(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
+    rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
     rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|[^<>$:])){{0,40}}?{_UNIT_NOUN}(?:(?!{_BLOCK_TAG})(?:\s|\)|<[^<>]*>))*{_BLOCK_TAG}"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
@@ -83,10 +83,11 @@ def _not_priced_as(label: str) -> str:
     """単位の後ろのラベルが別の欄を指す価格（"$… / 1M input" など）を除く先読みを返す。
 
     "$… / 1M tokens Input: $…" のように、後ろに自分の金額が続くラベルは、次の欄のものなので除かない。
+    金額は、"$<b>15.10</b>" のように $ と数字の間にタグや空白があってもよい。
     """
     return (
         rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
-        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?(?::{_SP})?\$\.?\d))"
+        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?(?::{_SP})?\${_INLINE_SP}\.?\d))"
     )
 
 
@@ -100,16 +101,19 @@ _NEXT_MODEL_GAP = (
 )
 
 _HEADING = re.compile(r"<h([1-6])\b[^<>]*>(.*?)</h\1\s*>", re.IGNORECASE | re.DOTALL)
-# 節を囲み得る要素の開始・終了タグ。コメントとスクリプトの中のタグは数えない。
+# 画面に表示されない、コメントとスクリプトなどの要素の全体。
+_HIDDEN = r"<!--.*?-->|<(script|style|template)\b.*?</\1\s*>"
+# 節を囲み得る要素の開始・終了タグ。表示されない部分の中のタグは数えない。
 _CONTAINER_TAG = re.compile(
-    r"<!--.*?-->|<(script|style|template)\b.*?</\1\s*>|<(/?)(?:div|section|article|aside|details|li)\b[^<>]*>",
+    rf"{_HIDDEN}|<(/?)(?:div|section|article|aside|details|li)\b[^<>]*>",
     re.IGNORECASE | re.DOTALL,
 )
 
 
 def _has_rates(html: str) -> bool:
-    """入力と出力のラベルと、2 つ以上の金額を含むかを返す。"""
-    text = re.sub(r"<[^<>]*>", " ", html)
+    """入力と出力のラベルと、2 つ以上の金額を、表示される文字として含むかを返す。"""
+    text = re.sub(_HIDDEN, " ", html, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<[^<>]*>", " ", text)
     has_labels = all(re.search(rf"\b{label}\b", text, re.IGNORECASE) for label in ("input", "output"))
     return has_labels and len(re.findall(r"\$\.?\d", text)) >= 2
 
