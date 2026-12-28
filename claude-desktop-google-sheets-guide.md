@@ -457,7 +457,9 @@ flowchart TD
 
 API レベルの操作が必要な場合の方法です。Claude 側は Pro、Max、Team、Enterprise のいずれかが必要です。
 
-1. Google Cloud でプロジェクトと OAuth クライアント(Web アプリ)を作ります。個人利用なら公式ページの簡易セットアップが使えます。
+**個人利用の場合**は、公式ページの簡易セットアップ(Quick setup for personal use)が使えます。API の有効化と OAuth クライアントの作成が1ページで済むため、手順1は不要です。手順2と3は、同じページの中で設定します。
+
+1. **手動で設定する場合**は、Google Cloud でプロジェクトを作り、**Google Sheets API** と **Sheets MCP API** の両方を有効にします。続けて OAuth 同意画面を設定し、OAuth クライアント(Web アプリ)を作ります。詳しくは、公式ページの「Enable the APIs」以降を参照してください。
 2. リダイレクト URI に `https://claude.ai/api/mcp/auth_callback` を登録します。
 3. **Use this client for an AI-powered agent** にチェックを入れます。
 4. Claude の **Settings → Connectors → Add custom connector** で次を入力します。

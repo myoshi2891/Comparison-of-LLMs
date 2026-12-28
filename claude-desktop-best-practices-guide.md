@@ -52,7 +52,7 @@ flowchart TD
 ### 1-1. プランと使える機能 [S1]
 
 | 機能 | Free | Pro / Max / Ultra | Team / Enterprise |
-|---|:---:|:---:|:---:|
+|---|---|---|---|
 | チャット | ✅ | ✅ | ✅ |
 | Claude Cowork(作業の委任) | ❌ | ✅ | ✅ |
 | Claude Code(開発) | ❌ | ✅ | ✅ |
@@ -73,7 +73,7 @@ flowchart TD
 
 非公式の配布サイトは使わないでください。
 
-### 1-4. インストール手順(Linux)[S1]
+### 1-4. インストール手順(Linux) [S1]
 
 ```bash
 sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
@@ -132,7 +132,7 @@ flowchart TD
 
 | 設定 | 場所の目安 | おすすめ |
 |---|---|---|
-| 自分向けの指示 | Settings → Your Claude(旧配置ではAccount)[S2] | 役割、言語、出力の好みを短く書く |
+| 自分向けの指示 | Settings → Your Claude(旧配置ではAccount) [S2] | 役割、言語、出力の好みを短く書く |
 | 権限モード | メッセージ欄の権限設定 [S2] | 慣れるまで **Manual**(毎回確認) |
 | メモリ | Settings内のメモリ関連項目 | 内容を定期的に確認し、不要なら削除 |
 | コンピュータ操作 | Settings → Capabilities [S4] | 必要になるまでオフ |
@@ -295,7 +295,7 @@ ClaudeWork/input の領収書を日付順に整理してください。
 
 Settings → Desktop app → Extensionsの「Manage」から追加します。
 
-### 7-2. 手動でMCPサーバーを追加する(中級)[S7]
+### 7-2. 手動でMCPサーバーを追加する(中級) [S7]
 
 同じ画面の「Local MCP servers」にある「Edit config」で、`claude_desktop_config.json` を開きます。次の例は、作業フォルダだけを扱うサーバーです。パスは自分の環境に合わせてください。
 
@@ -314,7 +314,8 @@ Settings → Desktop app → Extensionsの「Manage」から追加します。
 }
 ```
 
-- 既存の設定がある場合は、外側の `{}` の中に追記します。
+- すでに `mcpServers` がある場合は、その `{}` の中に `"filesystem": { ... }` だけを追記し、項目の間をカンマで区切ります。`mcpServers` をもう1つ書くと、既存のサーバーの設定が失われることがあります。
+- `mcpServers` がまだない場合は、外側の `{}` の中に `mcpServers` ごと追記します。
 - `npx` を使うには Node.js が必要です。
 - Windowsのパスでは `\` を `\\` と二重にします。
 - 保存後、アプリを**完全に終了**して再起動します。
@@ -406,7 +407,7 @@ Codeタブは、ターミナルを使わずに Claude Code を使える画面で
 
 最初は、よく知っている小さなプロジェクトで試してください。
 
-### 10-2. 権限モード [S11][S12]
+### 10-2. 権限モード [S11] [S12]
 
 | モード | 動作 | 使いどころ |
 |---|---|---|
@@ -482,7 +483,7 @@ Claudeが代わりに行った送信、購入、変更の責任は利用者に�
 
 ## STEP 12 使用量の節約とトラブル対応
 
-### 12-1. 使用量 [S9][S10]
+### 12-1. 使用量 [S9] [S10]
 
 使用量は、Web版、デスクトップ版、Claude Codeで共通です。[S10] Settings → Usage で確認できます。
 
