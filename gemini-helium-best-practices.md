@@ -1,8 +1,10 @@
 # Gemini Helium ベストプラクティス完全ガイド(中級〜上級者向け)
 
+(最終更新日: 2026-12-29)
+
 > **情報の基準日**: 2026年12月26日
 > **対象読者**: Gemini API / Google AI Studio / Google Antigravity を使う中級〜上級の開発者
-> **名称の注意**: 「Gemini 4 Helium」は発表前の噂で使われた呼び名です。正式名称は **Gemini Helium**、モデル ID は **`gemini-helium`** です([S1][S15])。
+> **名称の注意**: 「Gemini 4 Helium」は発表前の噂で使われた呼び名です。正式名称は **Gemini Helium**、モデル ID は **`gemini-helium`** です([S1] [S15])。
 
 ### このガイドの読み方
 
@@ -18,7 +20,7 @@
 
 ## 0. 3分でつかむ Gemini Helium
 
-2026年12月18日に一般提供が始まったモデルで、Gemini 4 Hydrogen の後継です。大量処理、並列サブエージェント、日常的なコーディングや業務タスク向けに位置づけられています([S1][S3])。
+2026年12月18日に一般提供が始まったモデルで、Gemini 4 Hydrogen の後継です。大量処理、並列サブエージェント、日常的なコーディングや業務タスク向けに位置づけられています([S1] [S3])。
 
 ### 主な仕様(公式)
 
@@ -34,7 +36,7 @@
 | リージョン(Cloud API) | `global`、`us`(`eu` は非対応) |
 | 非対応 | 明示的キャッシュ、Live API、チューニング、画像・音声の生成 |
 
-出典: [S2][S4]
+出典: [S2] [S4]
 
 ### Hydrogen からの主な変化
 
@@ -45,7 +47,7 @@
 | 思考レベル | `minimal` が追加(API のみ) | 公式 [S2] |
 | 動画 | 処理モードの既定が `AUTO` | 公式 [S2] |
 | PDF | 既定ではページ画像のみを送る | 公式 [S3] |
-| 事実性 | ハルシネーション率が悪化(詳細は Step 6) | 第三者 [S7][S8] |
+| 事実性 | ハルシネーション率が悪化(詳細は Step 6) | 第三者 [S7] [S8] |
 
 ---
 
@@ -112,7 +114,7 @@ flowchart TD
 
 ## Step 2. 最初の呼び出し
 
-公式は新しい Interactions API のクイックスタートを示しています。`GenerateContent` も使えます([S2][S3])。
+公式は新しい Interactions API のクイックスタートを示しています。`GenerateContent` も使えます([S2] [S3])。
 
 | API | 向いている場面 |
 |---|---|
@@ -192,11 +194,11 @@ curl "https://generativelanguage.googleapis.com/v1beta/interactions" \
 | `high`(既定) | 複雑なコーディング、エージェント実行、文書分析 | まずここから始める |
 | `xhigh` | `high` で解けない難問 | 遅く、トークンも多い |
 
-出典: [S2][S3]
+出典: [S2] [S3]
 
 ### コストとスコアの実測(第三者)
 
-Artificial Analysis の測定値を紹介する記事によるものです([S7][S8][S9])。
+Artificial Analysis の測定値を紹介する記事によるものです([S7] [S8] [S9])。
 
 | 設定 | 指数スコア | 1タスクあたりコスト |
 |---|---|---|
@@ -253,7 +255,7 @@ for level in ["MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH"]:
         elapsed += time.perf_counter() - start
         usage = res.usage_metadata
         output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
-        passed += case["expected"] in (res.text or "")
+        passed += (res.text or "").strip() == case["expected"]
 
     print(f"{level:8} pass={passed}/{len(CASES)} out_tokens={output_tokens} sec={elapsed:.1f}")
 ```
@@ -342,7 +344,7 @@ print(res.parsed)
 | 会話の末尾は user か function の応答にする | モデル応答の事前入力(prefill)は非対応 |
 | ツールは必ず宣言する | 独自の生テキスト形式で呼ばせない |
 
-出典: [S2][S3]
+出典: [S2] [S3]
 
 ```mermaid
 flowchart TD
@@ -430,12 +432,12 @@ AA-Omniscience は、検索を使わず記憶だけで難問に答えさせる�
 | Helium `low` | 約30% |
 | Helium `minimal` | 約59% |
 
-出典: [S7][S8][S9]。モデルカードも、ハルシネーションを既知の限界に挙げています([S4])。
+出典: [S7] [S8] [S9]。モデルカードも、ハルシネーションを既知の限界に挙げています([S4])。
 
 ### 対策(推奨)
 
 1. 事実質問には `minimal` を使わない。
-2. 2026年3月以降の情報が必要なら、Search グラウンディングを使う([S2][S4])。
+2. 2026年3月以降の情報が必要なら、Search グラウンディングを使う([S2] [S4])。
 3. 社内情報は資料として渡し、「資料にない場合は不明と答える」と指示する。
 4. 引用元を画面に表示し、重要な数値は元資料と照合する。
 5. コードはテスト・型検査・静的解析で検証する。
@@ -553,7 +555,7 @@ for chunk in stream:
 
 ## Step 9. マルチモデル構成
 
-公式は、Neon や Carbon が計画と検証を担い、Helium が編集・調査・テストを並列実行する構成を案内しています([S1][S3])。
+公式は、Neon や Carbon が計画と検証を担い、Helium が編集・調査・テストを並列実行する構成を案内しています([S1] [S3])。
 
 ```mermaid
 flowchart TD
@@ -569,6 +571,8 @@ flowchart TD
     Q -->|"はい"| O["人間がレビュー"]
 ```
 
+次のコードは、この構成のうち「計画 → 並列の提案 → 統合」だけを示す簡略版です。各ワーカーは作業の**提案を文章で返すだけ**で、図にある調査・実装・テストは実行しません。リポジトリの内容もツールも渡していないためです。実行させるには、関連ファイルの内容と、ファイル編集やテスト実行のツールをワーカーに渡し、Step 5 のエージェントループで動かします。
+
 ```python
 from concurrent.futures import ThreadPoolExecutor
 from google import genai
@@ -581,20 +585,21 @@ plan = client.interactions.create(
     input="REST の注文サービスを gRPC へ移行する計画を、独立した3タスクに分けてください。",
 )
 
-def work(task_no: int) -> str:
+def propose(task_no: int) -> str:
+    """計画のタスク1つについて、作業の提案を文章で返す(ファイルの編集やテストは行わない)。"""
     result = client.interactions.create(
         model="gemini-helium",
-        input=f"計画のタスク{task_no}だけを実行し、仮定と未検証点も報告してください。",
+        input=f"計画のタスク{task_no}だけについて、変更案とテスト案を提案してください。仮定と未検証点も書いてください。",
         previous_interaction_id=plan.id,
     )
     return result.output_text
 
 with ThreadPoolExecutor(max_workers=3) as pool:
-    outputs = list(pool.map(work, [1, 2, 3]))
+    proposals = list(pool.map(propose, [1, 2, 3]))
 
 review = client.interactions.create(
     model="gemini-4-neon",
-    input="次の成果物を統合し、矛盾と不足を指摘してください。\n\n" + "\n\n---\n\n".join(outputs),
+    input="次の提案を統合し、矛盾と不足を指摘してください。\n\n" + "\n\n---\n\n".join(proposals),
     previous_interaction_id=plan.id,
 )
 print(review.output_text)
@@ -648,7 +653,7 @@ print(review.output_text)
 | モデル応答の prefill | HTTP 400 | user または function 応答で終える |
 | `cached_content` | 非対応 | 暗黙的キャッシュに任せる |
 
-出典: [S2][S3]
+出典: [S2] [S3]
 
 ```diff
  response = client.models.generate_content(
@@ -676,7 +681,7 @@ print(review.output_text)
 - [ ] 旧来の入力64K出力という前提をやめ、合算1Mで設計し直した
 - [ ] long decode を使う場合は SDK を更新した(Cloud の案内では `google-genai` 2.34.0 以上、`AUTO` 動画の既定適用は Python 3.7.0 以上)
 
-出典: [S2][S3]
+出典: [S2] [S3]
 
 ---
 
@@ -805,26 +810,26 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 
 | 番号 | 内容 | URL |
 |---|---|---|
-| S1 | 発表ブログ(2026-12-18、12-23 更新) | https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/ |
-| S2 | Google Cloud 開発者ガイド | https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium |
-| S3 | AI Studio「What's new in Gemini Helium」(料金・移行) | https://aistudio.google.com/docs/whats-new-gemini-helium |
-| S4 | Google DeepMind モデルカード | https://deepmind.google/models/model-cards/gemini-helium/ |
-| S5 | Google Cloud モデル仕様ページ | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium |
-| S6 | プロンプト設計戦略(Gemini 共通) | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies |
+| [S1] | 発表ブログ(2026-12-18、12-23 更新) | https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/ |
+| [S2] | Google Cloud 開発者ガイド | https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium |
+| [S3] | AI Studio「What's new in Gemini Helium」(料金・移行) | https://aistudio.google.com/docs/whats-new-gemini-helium |
+| [S4] | Google DeepMind モデルカード | https://deepmind.google/models/model-cards/gemini-helium/ |
+| [S5] | Google Cloud モデル仕様ページ | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium |
+| [S6] | プロンプト設計戦略(Gemini 共通) | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies |
 
 ### 第三者・開発者
 
 | 番号 | 内容 | URL |
 |---|---|---|
-| S7 | OpenAgents: 公式資料と独立測定の突き合わせ | https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained |
-| S8 | DEV Community: 思考レベル別の比較 | https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi |
-| S9 | BigGo Finance: Artificial Analysis の結果紹介 | https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1 |
-| S10 | Simon Willison: xhigh の影響(Hydrogen) | https://simonwillison.net/2026/Nov/20/llm-gemini/ |
-| S11 | Simon Willison: Neon と料金の整理 | https://simonwillison.net/2026/Nov/18/llm-gemini/ |
-| S12 | Hacker News 発表スレッド | https://news.ycombinator.com/item?id=50953587 |
-| S13 | NYC Data Science Academy: ベンチマーク解説 | https://nycdatascience.com/learn/gemini-helium-explained/ |
-| S14 | Simon Willison: The lethal trifecta(2025-06) | https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/ |
-| S15 | 噂の名称と正式名称の整理 | https://roo.beehiiv.com/p/gemini-4-helium |
+| [S7] | OpenAgents: 公式資料と独立測定の突き合わせ | https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained |
+| [S8] | DEV Community: 思考レベル別の比較 | https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi |
+| [S9] | BigGo Finance: Artificial Analysis の結果紹介 | https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1 |
+| [S10] | Simon Willison: xhigh の影響(Hydrogen) | https://simonwillison.net/2026/Nov/20/llm-gemini/ |
+| [S11] | Simon Willison: Neon と料金の整理 | https://simonwillison.net/2026/Nov/18/llm-gemini/ |
+| [S12] | Hacker News 発表スレッド | https://news.ycombinator.com/item?id=50953587 |
+| [S13] | NYC Data Science Academy: ベンチマーク解説 | https://nycdatascience.com/learn/gemini-helium-explained/ |
+| [S14] | Simon Willison: The lethal trifecta(2025-06) | https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/ |
+| [S15] | 噂の名称と正式名称の整理 | https://roo.beehiiv.com/p/gemini-4-helium |
 
 ### その他の参考
 
@@ -832,3 +837,19 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 |---|---|
 | Vercel AI Gateway の対応告知 | https://vercel.com/changelog/gemini-helium-now-available-on-ai-gateway |
 | 9to5Google の発表記事 | https://9to5google.com/2026/12/18/gemini-helium/ |
+
+[S1]: https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/
+[S2]: https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium
+[S3]: https://aistudio.google.com/docs/whats-new-gemini-helium
+[S4]: https://deepmind.google/models/model-cards/gemini-helium/
+[S5]: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium
+[S6]: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies
+[S7]: https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained
+[S8]: https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi
+[S9]: https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1
+[S10]: https://simonwillison.net/2026/Nov/20/llm-gemini/
+[S11]: https://simonwillison.net/2026/Nov/18/llm-gemini/
+[S12]: https://news.ycombinator.com/item?id=50953587
+[S13]: https://nycdatascience.com/learn/gemini-helium-explained/
+[S14]: https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+[S15]: https://roo.beehiiv.com/p/gemini-4-helium
