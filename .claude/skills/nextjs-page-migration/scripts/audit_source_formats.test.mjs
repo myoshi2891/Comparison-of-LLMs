@@ -7429,6 +7429,82 @@ test("ties the global object to the receiver only through the value it is given"
 	}
 });
 
+test("matches the elements of an argument list to the parameters one by one", () => {
+	const use = "window[key](0, 0);";
+	const own = "parser.eval('1');";
+	const run = "w.eval(code);";
+	const foreign = [
+		`function f(a, parser) { ${own} } f(...[window, maker]);`,
+		`function f(parser, a) { ${own} } f(...[maker, window]);`,
+		`function f(a, parser) { ${own} } f(...[window], maker);`,
+		`function f(parser) { ${own} } f(...[], maker, window);`,
+		// 末尾のカンマは要素を増やさず、途中の空きは要素になる。
+		`function f(a, parser) { ${own} } f(...[window,], maker);`,
+		`function f(a, b, parser) { ${own} } f(...[, window], maker);`,
+		`function f(a, b, parser) { ${own} } f(...[1, ...([window, maker])]);`,
+		`function f(parser) { ${own} } f.apply(null, [maker, window]);`,
+		`function f(a, parser) { ${own} } f.apply(null, [...[window, maker]]);`,
+		`function f(parser) { ${own} } f.call(...[window, maker]);`,
+		`function f(parser) { ${own} } f.apply(null); f.apply(null, null); f.apply(null, void 0); f.call(null); f();`,
+		`function f(a, parser) { ${own} } Reflect.apply(f, null, [maker]);`,
+		// 一度だけ配列を入れ、展開にしか使わない名前。
+		`function f(parser) { ${own} } const args = [maker, window]; f(...args);`,
+		`function f(parser) { ${own} } const args = [maker, window]; f.apply(null, args); f(...args, 1);`,
+		// 中身の分からない配列より前の引数。
+		`function f(parser, a) { ${own} } f(maker, ...list);`,
+	];
+	const genuine = [
+		`function f(a, w) { ${run} } f(...[1], window);`,
+		`function f(a, w) { ${run} } f(...[1,], window);`,
+		`function f(a, w) { ${run} } f(...[, window]);`,
+		`function f(w) { ${run} } f(...[], window);`,
+		`function f(a, b, w) { ${run} } f(...[1, ...[2, window]]);`,
+		`function f(a, w) { ${run} } f.apply(null, [...[1, window]]);`,
+		`function f(w) { ${run} } f.apply(null, ([window]));`,
+		`function f(w) { ${run} } f.call(...[null, window]);`,
+		`function f(w) { ${run} } f.apply(...[null, [window]]);`,
+		`function f(w) { ${run} } Reflect.apply(f, null, [window]);`,
+		`function f(w) { ${run} } const args = [window]; f(...args);`,
+		`function f(a, w) { ${run} } const args = [1, root], root = window; f.apply(null, args);`,
+		// 要素が分からない配列は、window を含み得る。
+		`function f(w) { ${run} } f(...list());`,
+		`function f(w) { ${run} } f(...list);`,
+		`function f(a, w) { ${run} } f(1, ...list, maker);`,
+		`function f(a, w) { ${run} } f(...[1, ...list]);`,
+		`function f(w) { ${run} } f.apply(null, list());`,
+		`function f(w) { ${run} } f.apply(null, list);`,
+		`function f(w) { ${run} } f.apply(null, ...lists);`,
+		`function f(w) { ${run} } f.apply(null, [maker, window][k]);`,
+		`function f(w) { ${run} } f.apply(null, void 0 || list);`,
+		`function f(w) { ${run} } f.call(...pair);`,
+		`function f(w) { ${run} } f.apply(...pair);`,
+		`function f(w) { ${run} } Reflect.apply(f, null, list);`,
+		`function f(w) { ${run} } function g() { f.apply(null, arguments); } g(window);`,
+		`each(function (w) { ${run} }, ...list);`,
+		"const o = { run() { this.eval(code); } }; o.run.call(...pair);",
+		"const o = { run() { this.eval(code); } }; o.run.call(...[]);",
+		// 配列を入れた名前でも、中身が変わり得る使い方や、別の束縛がある場合。
+		`function f(w) { ${run} } const args = []; args.push(window); f(...args);`,
+		`function f(w) { ${run} } const args = [1]; args[0] = window; f.apply(null, args);`,
+		`function f(w) { ${run} } const args = [1]; fill(args); f(...args);`,
+		`function f(w) { ${run} } let args = [1]; args = list(); f(...args);`,
+		`function f(w) { ${run} } var args = [1]; window['args'].push(window); f(...args);`,
+		`function f(w) { ${run} } { const args = [1]; f(...args); } { const args = [window]; f(...args); }`,
+		`function f(w) { ${run} } const args = [1]; function g(...args) { f(...args); } g(window);`,
+		`function f(w) { ${run} } const args = [1]; const g = (...args) => f(...args); g(window);`,
+		`function f(w) { ${run} } const a = [...b], b = [...a]; f(...a);`,
+	];
+	for (const body of foreign) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
+	}
+	for (const body of genuine) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `may be global: ${body}`);
+	}
+	// 互いを2回ずつ含む配列でも、展開は途中で打ち切る。
+	const doubling = Array.from({ length: 40 }, (_, i) => `const a${i} = [${i ? `...a${i - 1}, ...a${i - 1}` : "1"}];`).join(" ");
+	assert.equal(laterNoteStatus(`let g = {}; function f(w) { ${run} } ${doubling} f(...a39); g.createElement = null;`), 1, "doubling lists");
+});
+
 test("exempts eval on a method's this only when no call can give it the global object", () => {
 	const use = "window[key](0, 0);";
 	const o = "const o = { a: 1, run() { this.eval(code); } };";
@@ -7482,6 +7558,25 @@ test("leaves an alias unresolved when its chain is too long to follow", () => {
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(2500, "parser")} ${write}`), 1, "long chain");
 	const cycle = "let a = parser; let b = a; a = b; a.eval('1');";
 	assert.equal(laterNoteStatus(`let g = {}; ${cycle} ${write}`), 0, "cycle without the global object");
+});
+
+test("leaves a method's this unresolved when its callers are too many levels away", () => {
+	const write = "g.createElement = null;";
+	// 各メソッドは、`callees` が返す番号のメソッドを this で呼ぶ。0 番だけが eval を使う。
+	const methods = (length, callees, call) => {
+		const body = i => (i ? callees(i).map(k => `this.m${k}();`).join(" ") : "this.eval(code);");
+		return `const o = { ${Array.from({ length }, (_, i) => `m${i}() { ${body(i)} }`).join(", ")} }; ${call(`o.m${length - 1}`)}`;
+	};
+	const previous = i => [i - 1];
+	const run = name => `${name}();`;
+	const detached = name => `const go = ${name}; go();`;
+	assert.equal(laterNoteStatus(`let g = {}; ${methods(20, previous, run)} ${write}`), 0, "short chain on another object");
+	assert.equal(laterNoteStatus(`let g = {}; ${methods(20, previous, detached)} ${write}`), 1, "short chain on the global object");
+	assert.equal(laterNoteStatus(`let g = {}; ${methods(2500, previous, run)} ${write}`), 1, "long chain");
+	// 同じメソッドへ複数の道筋で届いても、調べるのは1回だけ。
+	const branches = i => [i - 1, Math.max(i - 2, 0)];
+	assert.equal(laterNoteStatus(`let g = {}; ${methods(30, branches, run)} ${write}`), 0, "branching calls on another object");
+	assert.equal(laterNoteStatus(`let g = {}; ${methods(30, branches, detached)} ${write}`), 1, "branching calls on the global object");
 });
 
 test("accepts a reflective argument only when its innermost binding is initialized", () => {
