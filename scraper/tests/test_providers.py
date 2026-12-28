@@ -411,6 +411,60 @@ class TestOpenAI:
         assert (model.price_in, model.price_out) == (expected or openai._FALLBACKS[name])
         assert model.scrape_status == ("success" if expected else "fallback")
 
+    # 片方の価格が無いとき、別の欄のラベルが付いた価格で補わないこと。
+    @pytest.mark.parametrize(
+        "own",
+        [
+            "<div>{name}</div><div>Input: $2.10</div><div>{name} Output: TBD</div><div>Cached input: $0.21</div>",
+            "<p>{name} input: $2.10</p><p>{name} Output: TBD, Cached: $0.21</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD Input: $2.10</p>",
+            "<table><tr><td>{name}</td><td>Output</td><td>TBD</td><td>Input</td><td>$2.10</td></tr></table>"
+            "<p>{name} $2.10 / 1M input</p>",
+            "<p>Input $2.10 {name}</p><p>Output TBD Cached input $0.21 {name}</p>",
+            # ラベルが金額の後ろにある並び。
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M tokens input</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $0.21 per million cached input tokens</p>",
+            "<p>Input $2.10 {name}</p><p>Output TBD, $2.10 / 1M input {name}</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M tokens output</p><p>{name} output: $10.10</p>",
+            "<p>{name} Input: TBD, $0.21 / 1M cached input</p><p>{name} output: $10.10</p>",
+            "<p>{name} Input: TBD, $0.21 / 1M cached</p><p>{name} output: $10.10</p>",
+        ],
+    )
+    def test_missing_price_is_not_taken_from_another_field(self, own):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=own.format(name=name)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
+    # 見出しだけが別単価の区分を示す節の価格は、標準価格として採用しないこと。
+    _TIER_ROWS = "<p>{name} input: $1.05 / 1M tokens</p><p>{name} output: $5.05 / 1M tokens</p>"
+    _STANDARD_ROWS = "<p>{name} input: $3.10 / 1M tokens</p><p>{name} output: $15.10 / 1M tokens</p>"
+
+    @pytest.mark.parametrize(
+        ("page", "expected"),
+        [
+            ("<h2>Batch</h2>" + _TIER_ROWS, None),
+            ('<h2 class="t"><span>Flex</span> processing</h2>' + _TIER_ROWS, None),
+            # 下位の見出しは、上位の見出しの区分を引き継ぐ。
+            ("<h2>Priority</h2><h3>Flagship models</h3>" + _TIER_ROWS, None),
+            ("<h2>Batch</h2>" + _TIER_ROWS + "<h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<h2>Standard</h2>" + _STANDARD_ROWS + "<h2>Batch</h2>" + _TIER_ROWS, (3.10, 15.10)),
+            ("<h2>Models</h2><h3>Batch</h3>" + _TIER_ROWS + "<h2>API</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<h2>Standard, Batch and Flex</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ('<h2 id="batch-and-flex">Pricing</h2>' + _STANDARD_ROWS, (3.10, 15.10)),
+            # 除いた節の前にあるモデル名を、後ろの節の価格と結び付けない。
+            ("<div>{name}</div><h2>Batch</h2>" + _TIER_ROWS
+             + "<h2>Fees</h2><div>Input: $9.05</div><p>{name} output: $15.10</p>", None),
+        ],
+    )
+    def test_tier_section_is_not_standard(self, page, expected):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=page.format(name=name)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (expected or openai._FALLBACKS[name])
+        assert model.scrape_status == ("success" if expected else "fallback")
+
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
     @pytest.mark.parametrize(
@@ -451,6 +505,16 @@ class TestOpenAI:
             "<p>{name} output: $15.10 / 1M tokens, 60 requests per minute</p>",
             # 単位や区分が、後ろの別レコードにだけ付いている並び。
             "<p>{name} input: $3.10</p><p>{name} output: $15.10</p><p>Batch and Flex are billed per 1K tokens</p>",
+            # 出力の手前にある、金額のない入力・cached のラベル。
+            "<p>{name} input: $3.10</p><p>{name} cached input TBD, output: $15.10</p>",
+            # 出力の単位の後ろに、次の欄の入力ラベルが続く並び。
+            "<p>{name} output: $15.10 / 1M tokens Input: $3.10 / 1M tokens</p><p>{name} input: $3.10</p>",
+            "<table><tr><td>{name}</td><td>Output</td><td>$15.10 / 1M tokens</td><td>Input</td><td>$3.10</td></tr></table>"
+            "<p>{name} input: $3.10</p>",
+            # 入力の単位の後ろに、次の欄のラベルが続く並び。
+            "<p>{name} input: $3.10 / 1M tokens Output: $15.10</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input (Batch): $0.31</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens cached $0.31</p><p>{name} output: $15.10</p>",
             # 区分名が、価格とは別の後ろのブロックにある並び。
             "<div>{name} input: $3.10 / 1M tokens</div><div>Batch processing is available</div>"
             "<div>{name} output: $15.10 / 1M tokens</div><h3>Priority</h3>",
@@ -463,7 +527,9 @@ class TestOpenAI:
             "label-first", "label-first-split-divs", "semicolon-neighbor", "semicolon-label-first",
             "unit-million", "unit-mtok", "unit-nbsp-and-label", "next-field-tier", "cached-field-tier", "slash-separator",
             "slash-before-label", "prose-after-unit",
-            "next-record-tier-and-unit", "later-block-tier", "later-block-tier-split-divs",
+            "next-record-tier-and-unit", "label-before-output", "input-label-after-output", "input-cell-after-output",
+            "output-label-after-input", "cached-label-after-input", "cached-price-after-input",
+            "later-block-tier", "later-block-tier-split-divs",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
