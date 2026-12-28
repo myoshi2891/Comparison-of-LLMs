@@ -114,6 +114,13 @@
         outline: 2px solid var(--accent2);
         outline-offset: 2px;
       }
+      /* .code-block の overflow: hidden で切り取られないよう、枠を内側に描く */
+      .table-wrap:focus-visible,
+      .diagram-wrap:focus-visible,
+      .code-block pre:focus-visible {
+        outline: 2px solid var(--accent2);
+        outline-offset: -2px;
+      }
       .n-num {
         min-width: 1.6em;
         color: var(--accent);
@@ -571,7 +578,7 @@
             <p>
               本ガイドの各主張には、根拠の強さを示すラベルを付けています。<strong>ロボティクスは「物理的な事故」に直結する分野</strong>なので、ラベルを必ず確認してください。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -643,7 +650,7 @@
             <h2>先に結論(TL;DR)</h2>
           </div>
           <div class="prose">
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -725,7 +732,7 @@
               Gemini Robotics は
               <strong>「頭脳」と「身体制御」を別モデルに分ける</strong> 設計です。✅
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -776,12 +783,12 @@
             </blockquote>
             <h3>2.2 アーキテクチャ図</h3>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-0"
                   role="img"
-                  aria-label="図 1"
+                  aria-label="ER 2 が VLA・ナビゲーション・外部ツールを呼び出し、物理安全層が拒否権を持つ全体構成図"
                 ></div>
               </div>
             </div>
@@ -802,7 +809,7 @@
           </div>
           <div class="prose">
             <h3>3.1 公式が示した 3 つの進歩 ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -855,7 +862,7 @@
               <strong>DeepMind が新機能を示すために選んだタスク</strong>であり、200
               タスク全体の平均ではありません。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -918,7 +925,7 @@
               </p>
             </blockquote>
             <h3>3.3 工場 PoC の中身 ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -969,17 +976,17 @@
           </div>
           <div class="prose">
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-1"
                   role="img"
-                  aria-label="図 2"
+                  aria-label="Gemini Robotics 1.0 から 2.5 までの系譜のタイムライン"
                 ></div>
               </div>
             </div>
 
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1040,17 +1047,35 @@
               最初にやるべきことは、<strong>どの層のモデルを使えるのか</strong> を決めることです。
             </p>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-2"
                   role="img"
-                  aria-label="図 3"
+                  aria-label="モデルのアクセス経路の判定フロー図"
                 ></div>
               </div>
             </div>
+            <p>図の判定は、上から順に次のとおりです。</p>
+            <ol>
+              <li>
+                <strong>GR 2.5 のパートナーアクセスがある</strong>: 対応ロボットで GR 2.5
+                を評価し、ER 2 と組み合わせます。
+              </li>
+              <li>
+                <strong>アクセスがなく、ロボットが Apollo 2 か Franka Duo</strong>:
+                待機リストに申請し、その間は ER 2 で計画層を作ります。
+              </li>
+              <li>
+                <strong>アクセスがなく、ロボットがそれ以外</strong>: On-Device 2
+                のアーリーアクセスが付与済みなら、On-Device 2 を新しいロボットに適応させます(200
+                例未満・数時間が目安)。申請中か未申請なら、ER 2 を計画層に使い、下位は自社の VLA
+                か既存の制御で動かします。
+              </li>
+            </ol>
+            <p>どの経路でも、設計は Step 2 へ進みます。</p>
 
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1114,7 +1139,7 @@
           </div>
           <div class="prose">
             <h3>6.1 責務の切り分け</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1210,7 +1235,7 @@
             <div class="code-block" data-code-id="2" data-lang="python"></div>
 
             <h3>7.3 公式の 4 つのベストプラクティス ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1280,12 +1305,12 @@
               <strong><code>max_steps</code>(最大ステップ数)</strong> が置かれています。
             </p>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-3"
                   role="img"
-                  aria-label="図 4"
+                  aria-label="ER 2 の関数呼び出しを検証層に通してから実行するループのフロー図"
                 ></div>
               </div>
             </div>
@@ -1299,7 +1324,7 @@
             <div class="code-block" data-code-id="4" data-lang="python"></div>
 
             <h3>8.3 オーケストレーションのベストプラクティス</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1372,7 +1397,7 @@
               は使えません。
             </p>
             <h3>9.1 仕様(公式) ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1421,12 +1446,12 @@
               ack」「ステップ完了なら次の指示を実行」「ゴール達成ならリセット」のように、<strong>有限の関数セットに絞る</strong>のがコツです。
             </p>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-4"
                   role="img"
-                  aria-label="図 5"
+                  aria-label="自社アプリ・カメラ・ER 2 ストリーミング・ロボット SDK のシーケンス図"
                 ></div>
               </div>
             </div>
@@ -1452,7 +1477,7 @@
             <div class="code-block" data-code-id="5" data-lang="python"></div>
 
             <h3>9.4 ストリーミングのベストプラクティス</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1522,7 +1547,7 @@
               「<strong>タスクがいつ終わったかを知ること</strong>」はロボティクスで最も難しい問題の
               1 つだと公式が述べています。✅ ER 2 は 2 つの基礎能力を強化しました。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1570,12 +1595,12 @@
             </ul>
             <h3>10.2 検証つき再試行ループ 💡</h3>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-5"
                   role="img"
-                  aria-label="図 6"
+                  aria-label="成功判定から再計画または人間への確認依頼へ分岐するフロー図"
                 ></div>
               </div>
             </div>
@@ -1596,7 +1621,7 @@
           </div>
           <div class="prose">
             <h3>11.1 公式が示す適応の目安 ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1650,12 +1675,12 @@
             </blockquote>
             <h3>11.2 立ち上げパイプライン 💡</h3>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-6"
                   role="img"
-                  aria-label="図 7"
+                  aria-label="ラボでの確認から人間の監督付き本番化までの導入フロー図"
                 ></div>
               </div>
             </div>
@@ -1696,7 +1721,7 @@
                 >今日 API(<code>gemini-4-argon</code>)で再現できるプロンプト例</strong
               >が 4 領域で公開されています。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1739,12 +1764,12 @@
             </div>
             <h3>12.1 Real2Sim2Real の研究ループ</h3>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-7"
                   role="img"
-                  aria-label="図 8"
+                  aria-label="実機の記録からシミュレーションを作り、VLA を改善する反復フロー図"
                 ></div>
               </div>
             </div>
@@ -1753,7 +1778,7 @@
             <p>
               公式ブログのプロンプトに共通する設計を、再利用しやすい形に整理しました(元のプロンプトの転載ではなく、<strong>パターンの抽出</strong>です)。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1825,7 +1850,7 @@
           </div>
           <div class="prose">
             <h3>13.1 公式が示した安全の仕組み ✅</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -1885,17 +1910,17 @@
             </blockquote>
             <h3>13.2 自社システムの安全層(本ガイドの設計提案)💡</h3>
             <div class="diagram-card">
-              <div class="diagram-wrap">
+              <div class="diagram-wrap" tabindex="0">
                 <div
                   class="diagram-canvas"
                   data-diagram-id="diag-8"
                   role="img"
-                  aria-label="図 9"
+                  aria-label="入力の審査から運用までの6層の安全設計図"
                 ></div>
               </div>
             </div>
 
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2008,7 +2033,7 @@
               自社の評価では、成功率に<strong>信頼区間</strong>を付けてください。次は筆者が計算した、成功率
               96% のときの <strong>Wilson 95% 区間</strong>です。
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2059,7 +2084,7 @@
             <div class="code-block" data-code-id="8" data-lang="python"></div>
 
             <h3>14.2 評価設計のチェックポイント 💡</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2142,7 +2167,7 @@
             <h2>アンチパターン集</h2>
           </div>
           <div class="prose">
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2235,7 +2260,7 @@
                 >これらを前提にした設計はリスクがあります。</strong
               >
             </p>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2295,7 +2320,7 @@
           </div>
           <div class="prose">
             <h3>17.1 追加のベストプラクティスと根拠</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2414,7 +2439,7 @@
               </table>
             </div>
             <h3>17.2 開発者・パートナーの発信(🧑‍💻)</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2479,7 +2504,7 @@
               </table>
             </div>
             <h3>17.3 報道・解説(📰、参考情報)</h3>
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2682,7 +2707,7 @@
             <h2>用語集</h2>
           </div>
           <div class="prose">
-            <div class="table-wrap">
+            <div class="table-wrap" tabindex="0">
               <table>
                 <thead>
                   <tr>
@@ -2752,7 +2777,7 @@
             <p>
               <em
                 >最終更新:
-                2026-12-26。モデルはプレビュー段階にあり、仕様・提供範囲は変わる可能性があります。実装前に必ず公式ドキュメントの最新版を確認してください。</em
+                2026-12-28。モデルはプレビュー段階にあり、仕様・提供範囲は変わる可能性があります。実装前に必ず公式ドキュメントの最新版を確認してください。</em
               >
             </p>
           </div>
@@ -3395,6 +3420,7 @@
         head.className = 'code-lang';
         head.textContent = lang;
         const pre = document.createElement('pre');
+        pre.tabIndex = 0; // 横にはみ出したコードをキーボードでもスクロールできるようにする
         const code = document.createElement('code');
         code.className = 'language-' + lang;
         code.textContent = dedent(srcEl.textContent);

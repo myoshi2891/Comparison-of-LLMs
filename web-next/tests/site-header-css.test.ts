@@ -24,13 +24,16 @@ const MOBILE = "(width <= 1200px)";
 type Decls = Record<string, string>;
 
 /**
- * Collapses whitespace so multi-line CSS values compare deterministically.
+ * Collapses whitespace, including just inside parentheses, so multi-line CSS compares deterministically.
  *
  * @param value - The raw selector or declaration value
  * @returns The value with whitespace runs collapsed to single spaces
  */
 function norm(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (paren) => paren.trim())
+    .trim();
 }
 
 /**
@@ -244,10 +247,22 @@ describe("site header Providers mega menu", () => {
     });
   });
 
-  it("lays categories out as a fixed-width rail", () => {
-    expect(singleRule(DESKTOP, [".ch-megamenu > .ch-subdropdown"])).toEqual({
-      position: "static",
+  // レールはパネルの高さで打ち切り、単独で縦スクロールする。position を付けると絶対配置の
+  // カテゴリパネルの基準がレールに移り、パネルがレールの中で切り取られる。
+  it("lays categories out as a fixed-width rail that scrolls on its own", () => {
+    expect(singleRule("", [".ch-megamenu-rail"])).toEqual({
+      "list-style": "none",
+      margin: "0",
+      padding: "0",
+    });
+    expect(singleRule(DESKTOP, [".ch-megamenu-rail"])).toEqual({
       width: "12rem",
+      height: "100%",
+      "overflow-y": "auto",
+      "overscroll-behavior": "contain",
+    });
+    expect(singleRule(DESKTOP, [".ch-megamenu-rail > .ch-subdropdown"])).toEqual({
+      position: "static",
     });
   });
 
@@ -284,39 +299,104 @@ describe("site header Providers mega menu", () => {
       return Number(match[1]);
     };
     const panelPadding = rem(singleRule(DESKTOP, [".ch-megamenu"]).padding);
-    const railWidth = rem(singleRule(DESKTOP, [".ch-megamenu > .ch-subdropdown"]).width);
+    const railWidth = rem(singleRule(DESKTOP, [".ch-megamenu-rail"]).width);
     const insetLeft = singleRule(DESKTOP, [".ch-megamenu .ch-subsubmenu"]).inset.split(" ")[3];
     expect(rem(insetLeft)).toBe(panelPadding + railWidth);
   });
 
-  // 表示の優先順位: 開いたもの（クリック／キーボード操作） > ホバー中 > 既定（現在地または先頭）。
-  // 開いたカテゴリがある間は別カテゴリへのホバーで隠れず、キーボードでリンクへ到達できる。
-  // 該当しないカテゴリは隠し、常に 1 枚だけを表示する。
-  it("shows exactly one category by open, then hover, then default", () => {
-    expect(singleRule(DESKTOP, [".ch-megamenu > .ch-subdropdown > .ch-subsubmenu"])).toEqual({
+  // 表示の優先順位: 開いたもの（クリック／キーボード操作） > パネル内にキーボードフォーカスがあるもの
+  // > ホバー中 > 既定（現在地または先頭）。フォーカス中のリンクは、別カテゴリへのホバーで隠さない。
+  const shownBy = (part: string) => [
+    `.ch-megamenu-rail > .ch-subdropdown-open > ${part}`,
+    `.ch-megamenu-rail:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:has(> .ch-subsubmenu :focus-visible) > ${part}`,
+    `.ch-megamenu-rail:not(:has(> .ch-subdropdown-open, > .ch-subdropdown > .ch-subsubmenu :focus-visible)) > .ch-subdropdown:hover > ${part}`,
+    `.ch-megamenu-rail:not(:has(> .ch-subdropdown-open, > .ch-subdropdown > .ch-subsubmenu :focus-visible, > .ch-subdropdown:hover)) > .ch-subdropdown-default > ${part}`,
+  ];
+
+  it("shows a category by open, then panel focus, then hover, then default", () => {
+    expect(singleRule(DESKTOP, [".ch-megamenu-rail > .ch-subdropdown > .ch-subsubmenu"])).toEqual({
       display: "none",
     });
-    expect(
-      singleRule(DESKTOP, [
-        ".ch-megamenu > .ch-subdropdown-open > .ch-subsubmenu",
-        ".ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subsubmenu",
-        ".ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover)) > .ch-subdropdown-default > .ch-subsubmenu",
-      ])
-    ).toEqual({ display: "grid" });
+    expect(singleRule(DESKTOP, shownBy(".ch-subsubmenu"))).toEqual({ display: "grid" });
   });
 
   it("highlights the rail item of the shown category with the same precedence", () => {
-    expect(
-      singleRule(DESKTOP, [
-        ".ch-megamenu > .ch-subdropdown-open > .ch-subdropdown-toggle",
-        ".ch-megamenu:not(:has(> .ch-subdropdown-open)) > .ch-subdropdown:hover > .ch-subdropdown-toggle",
-        ".ch-megamenu:not(:has(> .ch-subdropdown-open, > .ch-subdropdown:hover)) > .ch-subdropdown-default > .ch-subdropdown-toggle",
-      ])
-    ).toEqual({
+    expect(singleRule(DESKTOP, shownBy(".ch-subdropdown-toggle"))).toEqual({
       "background-color": "rgba(88, 166, 255, 0.1)",
       color: "var(--ch-text-hover)",
       "box-shadow": "inset 2px 0 0 var(--ch-text-hover)",
     });
+  });
+
+  /**
+   * Builds the smallest rail that the display rules can match, one panel link per category.
+   *
+   * @param stateOf - The state classes for the category at an index and for the link in its panel
+   * @returns The detached rail element
+   */
+  function buildRail(stateOf: (index: number) => { item: string[]; link: string[] }): HTMLElement {
+    const el = (tag: string, classes: string[], ...children: HTMLElement[]) => {
+      const node = document.createElement(tag);
+      node.classList.add(...classes);
+      node.append(...children);
+      return node;
+    };
+    const items = [0, 1, 2].map((i) => {
+      const { item, link } = stateOf(i);
+      return el(
+        "li",
+        ["ch-subdropdown", ...item],
+        el("button", ["ch-subdropdown-toggle"]),
+        el("ul", ["ch-subsubmenu"], el("li", [], el("a", link)))
+      );
+    });
+    return el("ul", ["ch-megamenu-rail"], ...items);
+  }
+
+  // globals.css のセレクターを実際の DOM で評価し、どの状態の組み合わせでも表示は 1 枚だけで、
+  // 優先順位どおりであることを確かめる。:hover と :focus-visible は jsdom で再現できないためクラスに置き換える。
+  it("shows exactly one panel for every combination of open, focus and hover", () => {
+    const display = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (contextOf(rule) !== DESKTOP) return;
+      const value = declsOf(rule).display;
+      if (!value) return;
+      for (const selector of rule.selectors.map(norm)) {
+        if (!selector.startsWith(".ch-megamenu-rail") || !selector.endsWith(".ch-subsubmenu"))
+          continue;
+        display.set(
+          selector.replaceAll(":focus-visible", ".is-focused").replaceAll(":hover", ".is-hovered"),
+          value
+        );
+      }
+    });
+    const showing = [...display].filter(([, value]) => value === "grid").map(([s]) => s);
+    expect(showing).toHaveLength(4);
+
+    const states = [undefined, 0, 1, 2];
+    for (const open of states) {
+      for (const focused of states) {
+        for (const hovered of states) {
+          document.body.replaceChildren(
+            buildRail((i) => ({
+              item: [
+                ...(i === 1 ? ["ch-subdropdown-default"] : []),
+                ...(i === open ? ["ch-subdropdown-open"] : []),
+                ...(i === hovered ? ["is-hovered"] : []),
+              ],
+              link: i === focused ? ["is-focused"] : [],
+            }))
+          );
+          const shown = Array.from(document.querySelectorAll(".ch-subsubmenu")).flatMap(
+            (panel, i) => (showing.some((selector) => panel.matches(selector)) ? [i] : [])
+          );
+          expect(shown, `open=${open} focused=${focused} hovered=${hovered}`).toEqual([
+            open ?? focused ?? hovered ?? 1,
+          ]);
+        }
+      }
+    }
+    document.body.replaceChildren();
   });
 });
 

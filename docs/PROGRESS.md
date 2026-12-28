@@ -2,9 +2,96 @@
 
 > 本ファイルは Next.js 移行完了後の保守・改善フェーズにおける開発の進捗（特にテスト関連）および品質チェックのルールを記録する。
 >
-> - 最終更新日: **Updated 2026-12-27**
+> - 最終更新日: **Updated 2026-12-28**
 > - 過去の移行進捗・旧ルール: [`docs/archive/MIGRATION_PROGRESS.md`](archive/MIGRATION_PROGRESS.md)
 > - 移行計画アーカイブ: [`docs/archive/NEXTJS_PHASE_A_F_PLAN.md`](archive/NEXTJS_PHASE_A_F_PLAN.md)
+
+## レビュー6件: 監査の `eval`・引数・メソッドの完了と、OpenAI の出力価格・区分の節（2026-12-28、未コミット）
+
+6件すべてを修正した。
+
+- 原本監査（`audit_source_parity.mjs`）:
+  - `eval` の参照: メソッド名（`{ eval() {} }`）と、別のオブジェクトのメンバー（`parser . eval(…)`・`parser['eval'](…)`）を数えない。逆に見逃していた `(window).eval(…)`・`w.eval(…)`（`w = window`、または `window` を渡す関数の引数）・`const { eval: run } = window`・`[...eval(…)]` は数える。関数の中の `this.eval(…)` も数えるが、オブジェクトのメソッドの中では数えない。
+  - 反射呼び出しの引数: 最も内側の束縛が初期化済みの場合だけ、名前を読めると認める。`const v = 1; { Reflect.set({}, 'x', v); const v = 2; }` を一致と判定していた。
+  - 反射呼び出しの完了: 引数を評価できても、`Object.defineProperty({}, 'x', 1)` のようにメソッドが例外を投げ得る。記述子・コピー元・プロトタイプ・キー・対象をメソッドごとに調べ、例外なく終わると示せない呼び出しは未解決とする。
+- `providers/openai.py`:
+  - 出力の価格は、`output` の後ろの `input`・`cached` のラベルを越えて探さない。`Output: TBD Input: $2.10` の入力価格を出力として採用していた。
+  - `Output: TBD, $2.10 / 1M input` のように、ラベルが金額の後ろにある並びも採用しない。入力側でも同じ誤りを再現したため、両方に適用した。
+  - `<h2>Batch</h2>` のように見出しだけが区分を示す節は、抽出の前に除く。下位の見出しは区分を引き継ぎ、`Standard` を含む見出しは除かない。
+- 検証: 指摘ごとに代表のケースが修正前に失敗することを確認した。追加した条件は、1か所ずつ壊すとテストが失敗することで確かめた。監査 **271件**（8分割で並列実行）、pytest **482件＋39 subtests** が成功。`archive/` の原本139件の監査出力とスクリプト76本の dispatch 判定は、修正前と同一。Hydrogen・Carbon の原本監査は exit 0。`web-next/` は変更していないため、Vitest・型検査・lint は再実行していない。
+- 未検証: 実際の料金ページでの抽出と、`bun run build`。
+- 未対応:
+  - 監査は、同じオブジェクトに続けて行う `Object.defineProperty` と、変数に入れた記述子・コピー元を未解決とする。オブジェクトのプロパティや関数の戻り値から得た `window` の `eval`（`o.w.eval(…)`）は検出しない。`o.w['eval'](…)` は検出する。
+  - スクレイパーは、タブや `<div>Batch</div>` のような見出し要素でない区分名を、節の区分として扱わない。
+
+## レビュー4件: 監査の実行順と、OpenAI の桁区切り・後置の区分（2026-12-28）
+
+4件すべてを修正した。
+
+- 原本監査（`audit_source_parity.mjs`、`b8af5e04`）:
+  - 反射呼び出しの引数は、描画が終わる前に実行され得る呼び出しだけを調べる。呼ばれない関数の中と、描画より後の呼び出しは対象外。
+  - 受け手は、初期化が書き込みより先に実行される場合だけ無関係と認める。初期化前に呼ばれる関数・条件付きの `var`・`switch` の別の節は未解決とする。
+- `providers/openai.py`（`d46fb629`）:
+  - `$1,250.00` を `1` と読まず、桁区切りを含む全体を読む。桁区切りとして読めない値は fallback にする。
+  - 価格の後ろの区分名は、同じブロックの中だけを見る。このため、`<div>Input: $1.05</div><div>Batch</div>` は標準価格として扱う。
+- 検証（当時）: 監査 268件、pytest 438件＋39 subtests が成功。
+
+## レビュー5件: 監査の `eval` と末尾カンマ・OpenAI の区分と単位・CSS 契約の DOM 構築（2026-12-28）
+
+5件すべてを修正した。
+
+- 原本監査（`audit_source_parity.mjs`、`577ee74c`）:
+  - 受け手が `document` と無関係だという証明でも、`eval` による束縛の変更を考慮する。`let g = {}; eval("g = document"); g.createElement = null;` を一致と判定していた。`window['eval']` と `Reflect.get(window, 'eval')` も対象で、キーの証明にも同じ判定を使う。
+  - 変数のスコープの外にある `eval` と、`eval` で値が変わらない `const` では、これまでどおり証明を認める。
+  - `Reflect.set({}, 'createElement', null,)` の末尾カンマを、空の引数として数えない。以前は未解決になっていた。
+- `providers/openai.py`（`1c354878`・`1e754ce5`）:
+  - 価格の前後に `Batch`・`Flex`・`Priority` が付いていれば採用せず、fallback を使う。同じ段落・セルの中で `Batch input: $…` のように自分の価格を持つ区分名は、次の欄のラベルとして扱う。
+  - `/ 1K tokens`・`per token`・`/ image`・`per 1M characters` など、100万トークン単位ではないと明記された価格も採用しない。換算はしない。単位の記載がない価格は、これまでどおり採用する。
+  - 最初の実装（`1c354878`）には2つの誤りがあり、`1e754ce5` で直した。`<p>… $1.05 Batch</p><p>Output: …` の `Batch` を次の段落のラベルとみなし、別区分の価格を採用していた。また、`(text/image)` や `60 requests per minute` を価格の単位とみなし、正しい価格まで fallback にしていた。
+  - 指摘は入力側だけだったが、出力側でも同じ誤りを再現した。入力と出力は組で採用するため、両方に適用した。価格データは変更していない。
+- `site-header-css.test.ts`（`ee9a3e06`）: `innerHTML` をやめ、DOM API と `replaceChildren()` で組み立てる。64通りの状態の検証は変えていない。
+- 検証:
+  - 監査とスクレイパーの追加テストには、修正前に失敗するケースと、正しい入力を拒まないことを守る回帰ケース（修正前から成功）がある。前者は修正前の失敗を確認した。新しい判定を1か所ずつ壊すと（監査9通り、スクレイパー30通り）、すべてテストが失敗する。CSS の契約は、`globals.css` のセレクターを1つ壊すと失敗する。
+  - 監査 **266件**（9分割で並列実行）、pytest **418件＋39 subtests**、`bun run typecheck`、`bun run lint` が成功。原本148件の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。Hydrogen・Carbon の原本監査は exit 0。
+  - `web-next/` の変更は上記のテスト1ファイルだけのため、Vitest はこのファイル（19件）だけを再実行した。
+- 未検証: 実際の料金ページでの抽出と、`bun run build`。
+- 未対応: 監査は、`new Function("g = document")()` や文字列を渡す `setTimeout` による書き換えと、`eval` による図ソースの変数（`src`）の書き換えを検出しない。
+
+## レビュー26件: 監査の証明漏れ・ナビ・ガイドのメタデータ・OpenAI の価格抽出（2026-12-28）
+
+修正22件（うち1件は一部のみ）、見送り4件。
+
+- 原本監査（`audit_source_parity.mjs`、`aee8ef85`・`6979437b`）:
+  - 差し替えの検出: `++対象.createElement` など、受け手が非ASCII識別子の更新・削除を検出する。`keyπ` への書き込みは `key` への書き込みに数えない。
+  - キーの証明: `eval` が値を変え得る `let`／`var` のキーは未解決とする。`const` は、関数内の `eval` が同名の `var` で隠せる場合だけ未解決とする。
+  - 受け手の証明: `for…of` の区切りではない `of` と、ドットの前の `let`・`await`・`yield` を識別子として扱う。`this` は、module のトップレベル以外ではグローバルの可能性ありとする。`const { g = {} } = …` の既定値は、`g` の値の証明に使わない。
+  - `window` の別名: `null || window`・`ok ? window : null`・`(0, window)`・`target ??= window` のように、値になり得る項をすべて調べる。`rows || []` は別名に数えない。走査量に上限があり、超えたら「グローバルの可能性あり」とする。
+  - 削除処理の到達: 呼ばれない関数の中で作るコールバックの `removeEventListener` は、描画処理の削除とみなさない。
+  - 例外（一部のみ対応）: カンマ区切りの後続の宣言で `document.createElement` を使うとき、`Reflect.set({}, 'createElement', missing)` のように引数の評価で例外になり得る呼び出しがあれば、未解決とする。最初の実装（`aee8ef85`）は、その引数の中に `document.createElement` があると無限再帰で異常終了したため、`6979437b` で直した。
+  - テストの `while (document.createElement) --n` は無限ループで描画に届かないため、`n > 0` の条件を付けた。
+- グローバルナビ（`7e46eae4`）:
+  - 高さの低い画面でも全カテゴリに届くよう、カテゴリの一覧（`ul.ch-megamenu-rail`）だけを縦スクロールする。`.ch-megamenu` は `ul` から `div` に変わった。
+  - キーボードでパネル内のリンクを操作している間は、別カテゴリへホバーしても表示を切り替えない。
+  - カテゴリの `aria-expanded` を、実際に表示しているカテゴリに合わせる。モバイルでは開いたものだけを `true` にする。
+- Carbon（`3e4a8cae`）: ドロワーを開いている間も「目次を閉じる」ボタンを押せる。本文全体ではなく、モバイルバー以外の子要素を `inert` にする。このため、本文全体が `inert` になることを前提としたテストの検証対象を、本文の各セクションに変えた。
+- Hydrogen・Carbon（`d94cca25`）: canonical と Open Graph を各ページの URL・題名・説明にした。以前はホームのものを引き継いでいた。RSS のリンクは維持し、ホームを指す言語別 URL は外した。
+- `Gemini-robotics-2-5-guide`（`70fb5626`）: 表・図・コードの横スクロール領域をキーボードで操作できるようにした。9図の名前を内容が分かるものに変え、アクセス経路の図の判定条件を本文に加えた（HTML・Markdown）。
+- `providers/openai.py`（`4048166a`）: `Input: $5.50 / 1M tokens Cached input: …` のように、ラベルが先に来る標準入力の価格を取得する。`;` で区切られた隣のモデルがあっても、手前の完全なレコードの価格を使う。`batch`・`flex`・`priority` の価格は標準入力として扱わない。価格データは変更していない。
+- 見送り:
+  - Carbon の `inert` の対象から `siteHeader` を外す案。`siteHeader` は存在せず、「先にドロワーを閉じる」契約（`39907e04`）とも矛盾する。
+  - `providers/openai.py` の GPT-6 系の抽出範囲。`e33b4724` で対応済み。
+  - `function other() {}` と `var other;` の統合。`96192a01` で対応済みで、宣言の順序を入れ替えても成功する。
+  - 段階料金の表示。API 表の注記（`RATE_TIER_NOTICE`）が、試算に長い入力の割増を含まないと明記済み。
+- 検証:
+  - 追加したテストには、修正前に失敗するケースと、誤って取得・検出しないことを守る回帰ケース（修正前から成功）がある。前者は修正前の失敗を確認し、あとから足したケースは、対応するガードを外すと失敗することで確かめた。監査の判定を50通りに1か所ずつ壊すと、47通りでテストが失敗する。残り3通り（同名の束縛の除外2通り、テンプレートのキーの走査）は、別の判定が同じケースを検出するため失敗しない。スクレイパーの新しいガード5つも、外すとテストが失敗する。
+  - 監査 **265件**（8分割で並列実行）、全体 Vitest **246 files／3,245 tests**（5分割で並列実行）、`bun run typecheck`、`bun run lint`、pytest **323件＋39 subtests** が成功。原本148件（HTML・Markdown）の監査出力とスクリプト79本の dispatch 判定は、修正前と同一。Hydrogen・Carbon の原本監査は exit 0。
+  - 一時的に別ポートで起動した dev サーバーで、両ガイドの canonical・Open Graph と、コンパイル後のナビの CSS を確認した。サーバーは停止し、作成した `web-next/.next` は削除した。
+- 未検証: `bun run build` と、実ブラウザでの表示・操作。カテゴリの一覧が 1280×360 で最後までスクロールできるかは、目視確認の項目に加えた。
+- 未対応:
+  - 監査は、描画より前にある `missing();` のような例外になる文を検出せず、一致と判定する。描画前のすべての文に証明を求めると、未宣言の名前を使う既存の正例と矛盾する。
+  - 監査は、`eval` の文字列の中の `dispatchEvent` と、`return [key] = …` による書き込みを検出しない。
+  - ほかの104ルートは、今もホームの canonical と Open Graph を引き継いでいる。独自に設定しているのは、今回の2ページと `/books/adversarial-robustness`・`/rag/enterprise-guide` だけ。
+  - OpenAI の1レコードに入力・cached・出力の価格が続けて並ぶ場合、出力側を取得できず fallback になる。
 
 ## レビュー1件: 監査の `window.name = window` による別名（2026-12-27）
 
@@ -762,13 +849,14 @@
 
 - **フェーズ**: 保守・機能改善・品質強化フェーズ
 - **ブランチ**: `dev`
-- **最新実装 HEAD**: `96192a01`（2026-12-27 の監査の CRLF・`var` 再宣言の修正までコミット済み）。
+- **最新実装 HEAD**: `d46fb629`（2026-12-28 のレビュー26件・5件と、続くレビュー4件の修正までコミット済み。`1e754ce5` の後の修正は、監査が描画前に実行され得る反射呼び出しだけを調べ、受け手の初期化順を確かめる `b8af5e04` と、OpenAI の桁区切りの価格を読み、区分の探索をブロックで止める `d46fb629`。2026-12-27 の監査の `window.name = window` による別名の修正 `42a813e1` を含む）。さらに続くレビュー6件の修正は未コミット。
 - **次の作業**: グローバルナビのメガメニュー化と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（9ページとも未完了、ユーザー担当、localhost:3000）。各ページは個別の完了確認が得られるまで目視未確認として残す。Hydrogen・Carbon移行時はnpm・ビルド未実行。2026-11-12には `bun run build` が成功（114静的ページ生成）。
   - グローバルナビ（全ページ共通、`web-next/.next` を削除して dev を再起動したあと）:
-    - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
+    - 1850px と 1280px: Providers のメガメニューで Google 21 件が多列表示されること。カテゴリのホバー切替、既定カテゴリ、背後の透け、隙間でのホバー切れを確認する。Tab でパネル内のリンクへ移動したあと、別カテゴリへホバーしても表示が変わらないことも確認する。Google にホバーしてから右のパネルへ移動しても Google のまま表示されること、推薦書籍などのフラットなドロップダウンが読める幅で 1 行に表示されることも確認する。
+    - 1280×360: 左のカテゴリ一覧だけを縦スクロールして、最後の Zhipu(GLM) まで届くこと。右のパネルが切り取られないこと。
     - 1000px と 375px: ハンバーガー表示で Providers ▸ Google を開いたまま最下部までスクロールできること。
   - Gemini 4 Hydrogen `/google/hydrogen-guide`: 270px固定目次・900px通常フロー目次・11章・リストの点と番号・12表81行・3コード例（highlight.js 11.9.0 独自ダーク配色）・6図解（ダークテーマ）・callout 3件を確認。
-  - Gemini 4 Carbon `/google/carbon-guide`: 290px目次・900pxモバイルバー＋ドロワー開閉・17章・リストの点と番号・25表192行・7コード例（highlight.js 11.9.0 `github-dark`）・9図解（ダークテーマ）・192出典リンクを確認。
+  - Gemini 4 Carbon `/google/carbon-guide`: 290px目次・900pxモバイルバー＋ドロワー開閉（開いた状態で「目次」ボタンを押して閉じられること）・17章・リストの点と番号・25表192行・7コード例（highlight.js 11.9.0 `github-dark`）・9図解（ダークテーマ）・192出典リンクを確認。
   - Fable 5.2 `/claude/fable-5-2-best-practices`: 288px目次・900px開閉・19章・点と番号・45表363行・19コード例・10図・9リスト41チェックの独立進捗を確認。
   - Codex `/codex/best-practices`: 目次のアンカー移動でヘッダー・免責バナー・モバイルバーに見出しが隠れないことを確認。
   - Antigravity `/google/antigravity-best-practices`: 268px目次・900pxモバイル開閉・27章・点と番号・61表404行・18コード例・11図・8行チェックと単一進捗を確認。
@@ -779,14 +867,14 @@
 - **ルート実数**: `page.tsx` 109件、registry 109エントリ（2026-12-20実測。Gemini 4 Hydrogen を追加）。
 - **動作検証**:
   - ビルド: 最後の成功は2026-11-14（115静的ページ生成）。2026-11-15の `bun run build` はTurbopackの補助プロセスがローカルポートを開く際のOperation not permittedで失敗し、制限外の再試行も同じ失敗。Hydrogen・Carbon移行時はユーザー指定により未実行。
-  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-27 実測）
-  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-27 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
+  - `bun run typecheck` ✅（`tsc --noEmit`。2026-12-28 実測）
+  - `bun run lint` ✅（全体 674 files、exit 0。2026-12-28 実測。`web-next/tests/setup.ts` の空ブロック4件は `3d0bf2c9` で解消）
 - **テストの実行状況**:
-  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,236 testsすべて成功**（2026-12-27 実測。`--shard` で5分割して並列実行）。型検査・全体lintも成功。
+  - **フロントエンド (`web-next/`)**: `NODE_OPTIONS=--no-experimental-webstorage bun run test -- --maxWorkers=1 --testTimeout=30000` でVitest **246 files／3,245 testsすべて成功**（2026-12-28 実測。`--shard` で5分割して並列実行）。型検査・全体lintも成功。
     - 過去のClaudeモデルガイド初回全体検証では2239件中registryの日付不変条件1件が失敗し、専用Red／Greenで修正済み。2026-11-05の全体2588件はすべて成功。Grok Bot移行の範囲では依存・設定・ロックを変更していないが、移行後の `b99b83dc` で `web-next/package.json` の devDependencies へ `postcss` を追加し、`web-next/bun.lock` も変更した（承認は未確認。本書の「postcss の devDependencies 追加」節を参照）。
     - `load(sourceHtml)` をモジュール初期化時に呼ぶ `governance/ai-governance/GuideContent.tsx` と
       `local-llm/finetuning-best-practices/GuideContent.tsx` は、import スモークでも読み込み可能であることを確認済み
-  - **バックエンド (`scraper/`)**: `uv run pytest -q` で299件＋39 subtests成功（2026-12-26 実測）。
+  - **バックエンド (`scraper/`)**: `uv run pytest -q` で482件＋39 subtests成功（2026-12-28 実測）。
 
 ## 最近の追加内容
 
@@ -1250,13 +1338,13 @@ AGENTS.md → CODEX.md → CLAUDE.md → docs/PROGRESS.md → Phase A–F計画�
 最新のレビュー4件は3件修正・1件スキップ。コメントのみのcodeは既に拒否され、回帰テストを追加して監査104件成功。冒頭のレビュー4件の節を参照。ビルドは11月14日が最後の成功、11月15日は初回・再試行とも失敗。
 以前の追加レビュー7件も修正・コミット済み。監査103件・HTML原本監査exit 0・ガイド例モック・24図解析成功の当時の記録は該当節を参照。
 以前のレビュー12件も修正・コミット済み。全体Vitest240 files／3076 tests・監査100件・Fable76件・pytest139件＋39 subtestsの当時の記録は該当節を参照。ビルドはTurbopackのローカルポート制限で失敗（再実行でも同じ）。
-最新実装HEAD: 96192a01（2026-12-27 の監査の CRLF・var 再宣言の修正までコミット済み）。
+最新実装HEAD: d46fb629（2026-12-28 のレビュー26件・5件と、続くレビュー4件の修正までコミット済み。1e754ce5 の後の修正は、監査が描画前に実行され得る反射呼び出しだけを調べ、受け手の初期化順を確かめる b8af5e04 と、OpenAI の桁区切りの価格を読み、区分の探索をブロックで止める d46fb629。2026-12-27 の監査の window.name = window による別名の修正 42a813e1 を含む）。さらに続くレビュー6件の修正は未コミット（冒頭のレビュー6件の節を参照）。
 追加レビュー4件は監査100件・HTML原本監査exit 0・Hydrogenの生成失敗／再試行モック・変更Markdown lintが成功。初期化順序や別名ソースの寄与が不明なら未解決とし、textarea等の偽タグを不透明に保つ。Hydrogenは成功時だけ履歴を保存。アプリ全体の再検証は未実行。
-次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1000px／375px でハンバーガー表示とスクロール）と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
+次の作業: グローバルナビの目視確認（web-next/.next を削除して dev を再起動したあと。1850px／1280px でメガメニュー、1280×360 でカテゴリ一覧の縦スクロール、1000px／375px でハンバーガー表示とスクロール）と、Gemini 4 Hydrogen・Gemini 4 Carbon・Fable 5.2・Codexベストプラクティス・Antigravity・Omni・Argon・Fable 5.1・Astraの目視確認（全てユーザー担当、各ページの完了確認まで目視未確認を維持する）。
 Hydrogen: http://localhost:3000/google/hydrogen-guide
 270px固定目次・900px通常フロー目次・11章・リストの点と番号・12表81行・3コード例・6図・callout 3件を確認。
 Carbon: http://localhost:3000/google/carbon-guide
-290px目次・900pxモバイルバーとドロワー開閉・17章・リストの点と番号・25表192行・7コード例・9図・192出典リンクを確認。
+290px目次・900pxモバイルバーとドロワー開閉（開いた状態で「目次」ボタンを押して閉じられること）・17章・リストの点と番号・25表192行・7コード例・9図・192出典リンクを確認。
 Fable 5.2: http://localhost:3000/claude/fable-5-2-best-practices
 288px目次・900px開閉・19章・点と番号・45表363行・19コード例・10図・9リスト41チェックの独立進捗を確認。
 Codex: http://localhost:3000/codex/best-practices （アンカー移動の余白を確認）

@@ -1,7 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+
+/** globals.css のヘッダーのデスクトップ表示と同じ条件。 */
+const DESKTOP_QUERY = "(width > 1200px)";
 
 /**
  * Attaches navigation event handlers and renders the provided content.
@@ -10,6 +13,8 @@ import { useEffect } from "react";
  * @returns The provided content rendered without an additional wrapper
  */
 export function SiteHeaderClient({ children }: { children: ReactNode }) {
+  const syncCategoriesRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     const nav = document.getElementById("common-header");
     if (!nav) return;
@@ -20,12 +25,41 @@ export function SiteHeaderClient({ children }: { children: ReactNode }) {
     // （同じ .ch-dropdown を共有すると closeAllDropdowns が親ごと閉じてしまう）。
     const subToggles = Array.from(nav.querySelectorAll<HTMLElement>(".ch-subdropdown-toggle"));
     if (!hamburger || !linksList) return;
+    const megaMenus = Array.from(nav.querySelectorAll<HTMLElement>(".ch-megamenu"));
+    const desktop = window.matchMedia(DESKTOP_QUERY);
+
+    /**
+     * メガメニューのカテゴリの aria-expanded を、実際に表示しているカテゴリに合わせる。
+     * 優先順位は globals.css の表示規則と同じ（開いたもの > パネル内のフォーカス > ホバー > 既定）。
+     * モバイルはアコーディオンなので、開いたものだけを true にする。
+     */
+    const syncCategories = () => {
+      for (const menu of megaMenus) {
+        const categories = Array.from(menu.querySelectorAll<HTMLElement>("li.ch-subdropdown"));
+        const find = (test: (li: HTMLElement) => boolean) => categories.find(test);
+        const opened = find((li) => li.classList.contains("ch-subdropdown-open"));
+        const shown = desktop.matches
+          ? (opened ??
+            find((li) => li.querySelector(":scope > .ch-subsubmenu :focus-visible") !== null) ??
+            find((li) => li.matches(":hover")) ??
+            find((li) => li.classList.contains("ch-subdropdown-default")))
+          : opened;
+        for (const li of categories) {
+          li.querySelector(":scope > .ch-subdropdown-toggle")?.setAttribute(
+            "aria-expanded",
+            String(li === shown)
+          );
+        }
+      }
+    };
+    syncCategoriesRef.current = syncCategories;
 
     const closeSubDropdowns = (scope: ParentNode = nav) => {
       for (const t of scope.querySelectorAll<HTMLElement>(".ch-subdropdown-toggle")) {
         t.closest<HTMLElement>("li.ch-subdropdown")?.classList.remove("ch-subdropdown-open");
         t.setAttribute("aria-expanded", "false");
       }
+      syncCategories();
     };
 
     const closeAllDropdowns = () => {
@@ -85,6 +119,7 @@ export function SiteHeaderClient({ children }: { children: ReactNode }) {
       if (!wasOpen) {
         li.classList.add("ch-subdropdown-open");
         toggle.setAttribute("aria-expanded", "true");
+        syncCategories();
       }
     };
 
@@ -116,6 +151,11 @@ export function SiteHeaderClient({ children }: { children: ReactNode }) {
     });
     document.addEventListener("keydown", handleKeyDown);
     document.addEventListener("click", handleOutsideClick);
+    const syncEvents = ["mouseover", "mouseleave", "focusin", "focusout"] as const;
+    for (const menu of megaMenus) {
+      for (const type of syncEvents) menu.addEventListener(type, syncCategories);
+    }
+    desktop.addEventListener("change", syncCategories);
 
     return () => {
       hamburger.removeEventListener("click", handleHamburger);
@@ -123,8 +163,17 @@ export function SiteHeaderClient({ children }: { children: ReactNode }) {
       for (const { t, h } of subToggleHandlers) t.removeEventListener("click", h);
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("click", handleOutsideClick);
+      for (const menu of megaMenus) {
+        for (const type of syncEvents) menu.removeEventListener(type, syncCategories);
+      }
+      desktop.removeEventListener("change", syncCategories);
     };
   }, []);
+
+  // 画面遷移で既定カテゴリが変わったあとも合わせ直すため、描画のたびに実行する。
+  useEffect(() => {
+    syncCategoriesRef.current?.();
+  });
 
   return <>{children}</>;
 }
