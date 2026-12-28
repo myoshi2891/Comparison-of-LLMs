@@ -7363,6 +7363,127 @@ test("counts eval only as the global function, not as a method or a member of an
 	}
 });
 
+test("ties the global object to the receiver only through the value it is given", () => {
+	const use = "window[key](0, 0);";
+	const own = "parser.eval('1');";
+	const run = "w.eval(code);";
+	const foreign = [
+		// 隣の宣言・式の値は、この名前の値ではない。
+		`const parser = maker, w = window; ${own}`,
+		`let parser; parser = maker, root = window; ${own}`,
+		"const { eval: go } = maker, w = window; go('1');",
+		// オブジェクトと関数は、window を含んでいても window ではない。
+		`const parser = {\n\troot: window,\n}; ${own}`,
+		`const parser = function () { return window; }; ${own}`,
+		// 別の関数、または別の位置の引数。
+		`function f(parser) { ${own} } f(maker); use(window);`,
+		`function f(w, parser) { ${own} } f(window, maker);`,
+		`function f(parser) { ${own} } f.call(window, maker);`,
+		`function f(parser) { ${own} } function g(root) { use(root); } f(maker); g(window);`,
+		`(function (w, parser) { ${own} })(window, maker);`,
+		`(function (parser) { ${own} })(maker); (function (root) { use(root); })(window);`,
+		`rows.forEach(function (parser) { ${own} }); use(window);`,
+		`rows.forEach(function (parser) { ${own} }); (function (root) { use(root); })(window);`,
+		`function each(cb) { cb(maker, window); } each(function (parser) { ${own} });`,
+		`function each(cb) { cb(window); } function f(parser) { ${own} } f(maker); each(use);`,
+		`function each(root, cb) { cb(maker); } each(window, function (parser) { ${own} });`,
+		`const o = { run(parser) { ${own} } }; o.run(maker); use(window);`,
+	];
+	const genuine = [
+		`const w = (n(), window); ${run}`,
+		`const w = pick(1, 2) || window; ${run}`,
+		`const w = ok\n\t? window\n\t: null; ${run}`,
+		`const w = (function () { return window; })(); ${run}`,
+		`function f(a, w) { ${run} } f(1, window);`,
+		`function f(w = window) { ${run} } f();`,
+		`const f = function (w) { ${run} }; f(window);`,
+		`const f = (a, w) => { ${run} }; f(n(1, 2), window);`,
+		`const o = { run(w) { ${run} } }; o.run(window);`,
+		`const o = { run: function (w) { ${run} } }; o.run(window);`,
+		`function f(w) { ${run} } f.call(null, window);`,
+		`function f(w) { ${run} } f.apply(null, [window]);`,
+		`function f(a, w) { ${run} } f(...[1, window]);`,
+		`function f(w) { ${run} } const root = window; f(root);`,
+		`function f(w) { ${run} } (f)(window);`,
+		`!function (w) { ${run} }(window);`,
+		// 呼び出し先を1つに決められない呼び出しは、値として渡された関数に届き得る。
+		`function f(w) { ${run} } const g = f; g(window);`,
+		`function f(w) { ${run} } const o = { f }; o['f'](window);`,
+		`function each(cb) { cb(window); } each(function (w) { ${run} });`,
+		`function each(root, cb) { cb(root); } each(window, function (w) { ${run} });`,
+		`cbs.push(function (w) { ${run} }); for (const cb of cbs) cb(window);`,
+		`function each(cb) { cb(window); } each(function (a, w) { ${run} }.bind(null, 1));`,
+		`rows.reduce(function (w, row) { ${run} return w; }, window);`,
+		`Promise.resolve(window).then(function (w) { ${run} });`,
+		`lib.on(window, { load(w) { ${run} } });`,
+		`lib.on(window, { on: { load: function (w) { ${run} } } });`,
+		`const o = {}; o['f'] = function (w) { ${run} }; o.f(window);`,
+		`const o = { 'f'(w) { ${run} } }; o.f(window);`,
+		`const o = { '(f+'(w) { ${run} } }; o['(f+'](window);`,
+	];
+	for (const body of foreign) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
+	}
+	for (const body of genuine) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `may be global: ${body}`);
+	}
+});
+
+test("exempts eval on a method's this only when no call can give it the global object", () => {
+	const use = "window[key](0, 0);";
+	const o = "const o = { a: 1, run() { this.eval(code); } };";
+	for (const body of [
+		`${o} o.run();`,
+		`${o} o?.run?.();`,
+		`${o} o . run();`,
+		`${o} o['run']();`,
+		`${o} o.run.call(o);`,
+		`${o} o.run.apply({ a: 1 }, [1]);`,
+		`${o} rows.forEach(() => { o.run(); });`,
+		`${o} function run() {} run(); o.run();`,
+		"const o = { go() { this.run(); }, run() { this.eval(code); } }; o.go();",
+		"const o = { run() { this.run(); this.eval(code); } }; o.run();",
+		"const o = { get run() { return this.eval(code); } }; use(o.run);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `own receiver: ${body}`);
+	}
+	for (const body of [
+		// 取り出して呼ぶと、this は window になる。
+		`${o} const go = o.run; go();`,
+		`${o} (0, o.run)();`,
+		`${o} const { run } = o; run();`,
+		`${o} const { run: go } = o; go();`,
+		`${o} function run() {} const { run: go } = o; go();`,
+		`${o} rows.forEach(o.run);`,
+		`${o} const go = o['run']; go();`,
+		// this を渡す呼び出し。
+		`${o} o.run.call(window);`,
+		`${o} const w = window; o.run.call(w);`,
+		`${o} o.run.call();`,
+		`${o} o.run.apply(null, [1]);`,
+		`${o} o.run.call(undefined, 1);`,
+		`${o} o.run.bind(window)();`,
+		// window のメソッドになっている。
+		`${o} Object.assign(window, o); window.run();`,
+		`${o} Object.assign(window, o); run();`,
+		`${o} const w = window; w.run = 1; w.run();`,
+		"const o = { go() { this.run(); }, run() { this.eval(code); } }; o.go.call(window);",
+	]) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `global receiver: ${body}`);
+	}
+});
+
+test("leaves an alias unresolved when its chain is too long to follow", () => {
+	const chain = (length, first) =>
+		Array.from({ length }, (_, i) => `const a${i} = ${i ? `a${i - 1}` : first};`).join(" ") + ` a${length - 1}.eval('1');`;
+	const write = "g.createElement = null;";
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "parser")} ${write}`), 0, "short chain to another object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(2500, "parser")} ${write}`), 1, "long chain");
+	const cycle = "let a = parser; let b = a; a = b; a.eval('1');";
+	assert.equal(laterNoteStatus(`let g = {}; ${cycle} ${write}`), 0, "cycle without the global object");
+});
+
 test("accepts a reflective argument only when its innermost binding is initialized", () => {
 	const read = "Reflect.set({}, 'createElement', v);";
 	for (const body of [

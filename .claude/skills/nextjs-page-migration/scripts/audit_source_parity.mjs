@@ -320,51 +320,354 @@ function namesGlobalObject(expression) {
   return /(?<![\p{ID_Continue}$]|\.\s*)(?:window|globalThis|self)(?![\p{ID_Continue}$]|\s*(?:\??\.|[[(]))/u.test(text);
 }
 
-/**
- * Whether `name` may hold the global object: by itself, through any assignment in the script, or as a parameter when
- * the script passes the global object as an argument.
- */
-function isGlobalObjectAlias(executable, name, scopes, seen = new Set()) {
-  if (namesGlobalObject(name) || name === "this") return true;
-  if (seen.has(name)) return false;
-  seen.add(name);
-  if (/[(,]\s*(?:window|globalThis|self|this)\s*[,)]/.test(executable) &&
-      scopes.some(f => functionHeaderBindsName(executable, f, name))) return true;
-  const assignRe = new RegExp(String.raw`(?<!${IDENT_CONT}|\.\s*)${name.replace(/\$/g, "\\$")}\s*(?:\|\||&&|\?\?)?=(?![=>])\s*([^;\r\n]*)`, "gu");
-  return Array.from(executable.matchAll(assignRe)).some(([, value]) => {
-    const source = /^[\s(]*([\p{ID_Continue}$]+)[\s)]*(?:,|$)/u.exec(value);
-    return namesGlobalObject(value) || (source !== null && isGlobalObjectAlias(executable, source[1], scopes, seen));
-  });
+/** Text split at its commas outside brackets: the arguments of a call, the parameters of a function. */
+function splitTopLevelCommas(text) {
+  const items = [];
+  let depth = 0;
+  let start = 0;
+  for (let k = 0; k < text.length; k++) {
+    if (/[([{]/.test(text[k])) depth++;
+    else if (/[)\]}]/.test(text[k])) depth--;
+    else if (text[k] === "," && depth === 0) {
+      items.push(text.slice(start, k));
+      start = k + 1;
+    }
+  }
+  items.push(text.slice(start));
+  return items;
 }
 
 /**
- * Whether the member access at `accessAt` (its dot or opening bracket) may read from the global object: by name,
- * through a chain or a group of it, through an alias, or through `this` outside a method.
+ * End of the expression at `start`: its `,` or `;`, the bracket that closes around it, or a line break that ends the
+ * statement. Returns -1 when `budget` runs out.
  */
-function readsFromGlobalObject(executable, accessAt, scopes) {
-  let end = executable.slice(0, accessAt).trimEnd().replace(/\?\.?$/, "").trimEnd().length;
-  while (executable[end - 1] === ")") {
-    const open = findMatchingOpenParen(executable, end - 1);
-    const before = executable.slice(0, Math.max(open, 0)).trimEnd();
-    if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !EXPRESSION_KEYWORD_RE.test(before))) return false;
-    const inner = executable.slice(open + 1, end - 1);
-    if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return namesGlobalObject(inner);
-    end = open + 1 + inner.trimEnd().length;
+function expressionEnd(src, start, budget = null) {
+  let end = start;
+  for (let d = 0; end < src.length; end++) {
+    if (budget && --budget.remaining < 0) return -1;
+    const ch = src[end];
+    if (ch === "(" || ch === "[" || ch === "{") d++;
+    else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
+    else if (d === 0 && (ch === ";" || ch === ",")) break;
+    else if (d === 0 && (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029")) {
+      let prev = end - 1;
+      while (prev >= start && /\s/.test(src[prev])) prev--;
+      if (prev < start) continue;
+      const before = src.slice(Math.max(start, prev - 16), prev + 1);
+      if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await|yield))$/u.test(before)) {
+        continue;
+      }
+      let next = end + 1;
+      while (next < src.length && /\s/.test(src[next])) {
+        if (budget && --budget.remaining < 0) return -1;
+        next++;
+      }
+      if (/^(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(src.slice(next, next + 16))) {
+        continue;
+      }
+      break;
+    }
   }
-  const start = identifierRunStart(executable, end - 1);
-  const name = executable.slice(start, end);
-  if (name === "") return false;
-  if (isSpacedMemberName(executable, start)) {
-    return namesGlobalObject(name) && readsFromGlobalObject(executable, executable.lastIndexOf(".", start), scopes);
-  }
-  if (name === "this") {
-    // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
-    const owner = scopes.filter(f => f.start < start && start < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
-    // A method body starts on the line of its `)`; a block on the next line may follow a call instead.
-    return !owner || executable[owner.start] !== "(" || !/\)[^\S\r\n\u2028\u2029]*$/.test(executable.slice(owner.start, owner.body)) ||
-      !/[{,]\s*(?:(?:async|get|set)\s+)?(?:\*\s*)?(?!function(?![\p{ID_Continue}$]))[\p{ID_Continue}$]+$/u.test(executable.slice(0, owner.start).trimEnd());
-  }
-  return isGlobalObjectAlias(executable, name, scopes);
+  return end;
+}
+
+const ARROW_VALUE_RE = /^\s*(?:async(?![\p{ID_Continue}$])\s*)?(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[\p{ID_Continue}$]+)\s*=>/u;
+const FUNCTION_VALUE_RE = /^\s*(?:async\s+)?function(?![\p{ID_Continue}$])/u;
+const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.test(text);
+
+/**
+ * Traces by name where the global object may flow, to tell `w.eval` on it from the `eval` of another object. Names are
+ * compared without their scope, so equal names in different functions share their values.
+ */
+function createGlobalObjectTracer(executable, rawSource, scopes) {
+  const endBefore = pos => {
+    while (pos > 0 && /\s/.test(executable[pos - 1])) pos--;
+    return pos;
+  };
+  // End of the object whose member is read at `accessAt` (its dot or opening bracket).
+  const receiverEnd = accessAt => {
+    const end = endBefore(accessAt);
+    return executable[end - 1] === "?" ? endBefore(end - 1) : end;
+  };
+  const textBefore = pos => executable.slice(Math.max(0, pos - 256), pos);
+  const { parenOpen, parenClose, braceParent } = pairCodeDelimiters(executable);
+
+  // Every call by its opening parenthesis, through `call`, `apply` and `bind` too. `name` is the last name of the
+  // callee, empty for a callee in parentheses, a function literal, the result of a call or a computed member.
+  let callCache = null;
+  const calls = () => {
+    if (callCache) return callCache;
+    callCache = new Map();
+    for (const [open, close] of parenClose) {
+      let end = endBefore(open);
+      if (executable.startsWith("?.", end - 2)) end = endBefore(end - 2);
+      const before = textBefore(end);
+      if (!/[\p{ID_Continue}$)\]}]$/u.test(before) || EXPRESSION_KEYWORD_RE.test(before)) continue;
+      if (/(?<![\p{ID_Continue}$.])(?:if|for|while|switch|catch|with|function(?:\s*\*)?(?:\s+[\p{ID_Continue}$]+)?)$/u.test(before)) continue;
+      // A call cannot be followed by `{` on the same line; that is the header of a method.
+      if (/^(?:[^\S\r\n\u2028\u2029]*\{|\s*=>)/.test(executable.slice(close + 1, close + 256))) continue;
+      let start = identifierRunStart(executable, end - 1);
+      let args = splitTopLevelCommas(executable.slice(open + 1, close));
+      let invoker = "";
+      let receiver;
+      if (/^(?:call|apply|bind)$/.test(executable.slice(start, end)) && isSpacedMemberName(executable, start)) {
+        invoker = executable.slice(start, end);
+        [receiver, ...args] = args;
+        if (invoker === "apply") {
+          const list = (args[0] ?? "").trim();
+          args = /^\[[\s\S]*\]$/.test(list) ? splitTopLevelCommas(list.slice(1, -1)) : [`...${list}`];
+        }
+        end = receiverEnd(executable.lastIndexOf(".", start));
+        start = identifierRunStart(executable, end - 1);
+      }
+      callCache.set(open, { open, close, start, end, name: executable.slice(start, end), invoker, receiver, args });
+    }
+    return callCache;
+  };
+
+  // Names that may hold a function other than one written where they are defined: parameters, patterns, loop
+  // variables and names or properties given any other value.
+  let unknownCache = null;
+  const mayHoldUnknownFunction = name => {
+    if (!unknownCache) {
+      unknownCache = new Set();
+      const addBindings = (text, at = 0, ...options) => {
+        for (const b of collectDeclaredBindings(text, at, ...options)) {
+          const value = /^\s*=(?![=>])/.exec(text.slice(b.pos + b.name.length));
+          if (b.inPattern || !value || !isFunctionValue(text.slice(b.pos + b.name.length + value[0].length))) unknownCache.add(b.name);
+        }
+      };
+      for (const kw of matchDeclarationKeywords(executable)) {
+        if (/^(?:var|let|const)$/.test(kw[1])) {
+          addBindings(executable, kw.index + kw[0].length, /(?<![\p{ID_Continue}$.])for(?:\s+await)?\s*\(\s*$/u.test(textBefore(kw.index)));
+        }
+      }
+      for (const fn of scopes) for (const param of parameters(fn)) addBindings(param, 0, false, false);
+      for (const m of executable.matchAll(/(?:\(([^()]*)\)|(?<![\p{ID_Continue}$.])([\p{ID_Continue}$]+))\s*=>/gu)) addBindings(m[1] ?? m[2], 0, false, false);
+      for (const m of executable.matchAll(/([\p{ID_Continue}$]+)\s*(?:(?:\|\||&&|\?\?)?=(?![=>])|(?<=[{,]\s*[\p{ID_Continue}$]+\s*):)/gu)) {
+        if (!isFunctionValue(executable.slice(m.index + m[0].length))) unknownCache.add(m[1]);
+      }
+    }
+    return unknownCache.has(name);
+  };
+
+  // Mentions of a member or variable name, also as a whole string (`o['run']`).
+  const mentionsOf = name => {
+    // A quoted name can hold any character.
+    const id = name.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+    return [
+      ...Array.from(executable.matchAll(new RegExp(`(?<!${IDENT_CONT})${id}(?!${IDENT_CONT})`, "gu")), m => ({ at: m.index, end: m.index + name.length, quoted: false })),
+      // Inside another string or a comment the quote itself is masked.
+      ...Array.from(rawSource.matchAll(new RegExp(`(['"\x60])${id}\\1`, "gu")), m => ({ at: m.index, end: m.index + m[0].length, quoted: true }))
+        .filter(m => executable[m.at] === rawSource[m.at]),
+    ];
+  };
+
+  const parameters = fn => {
+    const head = executable.slice(fn.start, fn.body);
+    const close = head.lastIndexOf(")");
+    return close < 0 ? [head.replace(/\s*=>\s*$/, "")] : splitTopLevelCommas(head.slice(findMatchingOpenParen(head, close) + 1, close));
+  };
+
+  /**
+   * How a function can be called: `names` it is defined under, `escapes` where its value goes somewhere else than into
+   * a call of it, and `isInvoked` for the call of the function literal itself.
+   */
+  const describeCache = new Map();
+  const describeFunction = fn => {
+    if (describeCache.has(fn)) return describeCache.get(fn);
+    // The scan for scopes starts a function with a non-ASCII name or patterned parameters at its `(`.
+    const isKeywordStart = /^function(?![\p{ID_Continue}$])/u.test(executable.slice(fn.start, fn.start + 10));
+    const open = isKeywordStart ? executable.indexOf("(", fn.start) : fn.start;
+    const head = textBefore(open);
+    const isArrow = /=>\s*$/.test(executable.slice(fn.start, fn.body));
+    const keyword = isArrow ? null : /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u.exec(head);
+    const names = new Set();
+    const escapes = [];
+    // Adds the name, plain or quoted, that `re` finds right before `pos`. String contents are masked in `executable`.
+    const addNameBefore = (pos, re) => {
+      const found = re.exec(textBefore(pos))?.indices.slice(1).find(span => span !== undefined);
+      if (!found) return false;
+      const offset = pos - textBefore(pos).length;
+      names.add(rawSource.slice(offset + found[0], offset + found[1]).replace(/^['"\x60]|['"\x60]$/g, ""));
+      return true;
+    };
+    // A function in an object literal goes where the object goes.
+    const addObjectEscape = () => {
+      let object = braceParent.get(fn.body) ?? -1;
+      while (object >= 0 && /:\s*$/.test(textBefore(object))) object = braceParent.get(object) ?? -1;
+      if (object >= 0 && /[(,[]\s*$/.test(textBefore(object))) escapes.push(object);
+    };
+    let isInvoked = () => false;
+    if (!isArrow && !keyword) {
+      if (addNameBefore(open, /([\p{ID_Continue}$]+|(?:'[^']*'|"[^"]*"|\x60[^\x60]*\x60))\s*$/du)) addObjectEscape();
+      else escapes.push(fn.start);
+    } else {
+      let start = keyword ? open - head.length + keyword.index : fn.start;
+      start -= /(?<![\p{ID_Continue}$.])async\s*$/u.exec(textBefore(start))?.[0].length ?? 0;
+      if (keyword?.[1]) names.add(keyword[1]);
+      isInvoked = call => {
+        if (executable[call.end - 1] === "}") return call.end === fn.end;
+        const group = executable[call.end - 1] === ")" ? parenOpen.get(call.end - 1) : undefined;
+        if (group === undefined || calls().has(group)) return false;
+        const { lo, hi } = stripOuterParensSpan(executable, group, call.end, parenClose);
+        return lo === start && hi === fn.end;
+      };
+      const isCalledHere = Array.from(calls().values()).some(call => call.invoker !== "bind" && isInvoked(call));
+      const isAssigned = !isCalledHere &&
+        addNameBefore(start, /(?:([\p{ID_Continue}$]+)|\[\s*('[^']*'|"[^"]*"|\x60[^\x60]*\x60)\s*\])\s*(?:\|\||&&|\?\?)?=[\s(]*$/du);
+      const isProperty = !isCalledHere && !isAssigned &&
+        addNameBefore(start, /[{,]\s*([\p{ID_Continue}$]+|'[^']*'|"[^"]*"|\x60[^\x60]*\x60)\s*:[\s(]*$/du);
+      if (isProperty) addObjectEscape();
+      if (!isCalledHere && !isAssigned && !isProperty && !(keyword?.[1] && isDeclarationPosition(executable, start))) escapes.push(fn.start);
+    }
+    for (const name of names) {
+      for (const { at, end, quoted } of mentionsOf(name)) {
+        if (fn.start <= at && at < fn.body) continue;
+        const after = executable.slice(end, end + 256);
+        if (quoted || !/^\s*(?:(?:\?\.\s*)?\(|(?:\?\.|\.)\s*(?:call|apply)\s*\(|=(?![=>]))/.test(after)) {
+          if (!/^\s*:/.test(after) || !isFunctionValue(after.replace(/^\s*:/, ""))) escapes.push(at);
+        }
+      }
+    }
+    const description = { names, escapes, isInvoked };
+    describeCache.set(fn, description);
+    return description;
+  };
+
+  // Whether a call may run a function that was passed around as a value.
+  const isUnresolvedCall = call => {
+    if (call.name !== "") return mayHoldUnknownFunction(call.name);
+    if (executable[call.end - 1] === "}") return false;
+    const group = executable[call.end - 1] === ")" ? parenOpen.get(call.end - 1) : undefined;
+    if (group === undefined || calls().has(group)) return true;
+    const { lo, hi } = stripOuterParensSpan(executable, group, call.end, parenClose);
+    return !isFunctionValue(executable.slice(lo, hi));
+  };
+
+  // The other arguments of the call that takes a function at `pos`, and those of the calls it is chained to.
+  const argumentsBeside = pos => {
+    const inside = Array.from(calls().values()).filter(call => call.open < pos && pos < call.close).sort((a, b) => b.open - a.open)[0];
+    if (!inside || (executable.slice(inside.open, pos).split("{").length !== executable.slice(inside.open, pos).split("}").length)) return [];
+    // What a function of this script passes on shows in its own calls.
+    if (scopes.some(fn => describeFunction(fn).names.has(inside.name))) return [];
+    const args = [];
+    for (let call = inside; call; ) {
+      args.push(...call.args);
+      const dot = endBefore(call.start) - 1;
+      const end = executable[dot] === "." ? receiverEnd(dot) : 0;
+      call = executable[end - 1] === ")" ? calls().get(parenOpen.get(end - 1)) : undefined;
+    }
+    return args;
+  };
+
+  // The values that may reach the parameter `name` of `fn`.
+  const argumentsFor = (fn, name) => {
+    const index = parameters(fn).findIndex(param => collectDeclaredBindings(param, 0, false, false).some(b => b.name === name));
+    if (index < 0) return [];
+    const { names, escapes, isInvoked } = describeFunction(fn);
+    // `bind` may fill the first parameters, which moves the arguments of a later call.
+    const isShifted = escapes.length > 0 && Array.from(calls().values()).some(call => call.invoker === "bind" && (names.has(call.name) || isInvoked(call)));
+    const values = escapes.flatMap(argumentsBeside);
+    for (const call of calls().values()) {
+      const isDirect = names.has(call.name) || isInvoked(call);
+      if (!isDirect && (escapes.length === 0 || !isUnresolvedCall(call))) continue;
+      const spread = call.args.findIndex(arg => /^\s*\.\.\./.test(arg));
+      if (spread >= 0 && spread <= index) values.push(...call.args.slice(spread).flatMap(arg => splitTopLevelCommas(arg.replace(/^\s*\.\.\.\s*\[?|\]\s*$/g, ""))));
+      else values.push(...call.args.slice(isDirect || !isShifted ? index : 0, index + 1));
+    }
+    return values;
+  };
+
+  /** Whether an expression may be the global object: by name, or through assignments and arguments. */
+  const mayBeGlobal = expression => {
+    const depths = new Map();
+    // True for the global object itself. Another plain name is queued to look at the values it is given.
+    const isGlobal = (text, depth) => {
+      const value = text.trim();
+      if (ARROW_VALUE_RE.test(value) || (FUNCTION_VALUE_RE.test(value) && value.endsWith("}"))) return false;
+      if (value[0] === "{" && findMatchingClose(value, 0, "{", "}") === value.length - 1) return false;
+      if (namesGlobalObject(value)) return true;
+      const name = /^[\s(]*([\p{ID_Start}$_][\p{ID_Continue}$]*)[\s)]*$/u.exec(value)?.[1];
+      if (name !== undefined && !depths.has(name)) depths.set(name, depth);
+      return name === "this";
+    };
+    if (isGlobal(expression, 0)) return true;
+    // Names queued while iterating are visited too.
+    for (const [name, depth] of depths) {
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      const assignRe = new RegExp(String.raw`(?<!${IDENT_CONT}|\.\s*)${name.replace(/\$/g, "\\$")}\s*(?:\|\||&&|\?\?)?=(?![=>])`, "gu");
+      for (const m of executable.matchAll(assignRe)) {
+        const start = m.index + m[0].length;
+        if (isGlobal(executable.slice(start, expressionEnd(executable, start)), depth + 1)) return true;
+      }
+      if (scopes.some(fn => argumentsFor(fn, name).some(value => isGlobal(value, depth + 1)))) return true;
+    }
+    return false;
+  };
+
+  // Methods whose receivers are being looked at. A method that calls itself through `this` adds no receiver.
+  const activeMethods = new Set();
+  /** Whether `this` may be the global object in a method: unless every use of its name calls it on another object. */
+  const mayRunOnGlobal = (owner, name) => {
+    if (activeMethods.has(owner)) return false;
+    activeMethods.add(owner);
+    // A function of the script with the same name is another value than the method.
+    const isOwnFunction = !mayHoldUnknownFunction(name) &&
+      new RegExp(String.raw`(?<![\p{ID_Continue}$.])(?:function(?:\s*\*)?|const|let|var)\s+${name.replace(/\$/g, "\\$")}(?!${IDENT_CONT})`, "u").test(executable);
+    const isUnprovenUse = ({ at, end, quoted }) => {
+      const after = executable.slice(end, end + 256);
+      const nameEnd = quoted ? end + (/^\s*\]/.exec(after)?.[0].length ?? 0) : end;
+      const accessAt = quoted ? endBefore(at) - 1 : isSpacedMemberName(executable, at) ? executable.lastIndexOf(".", at) : -1;
+      const isMember = quoted ? executable[accessAt] === "[" && nameEnd > end : accessAt >= 0;
+      const use = /^\s*(?:\?\.\s*)?(?:(?:\.\s*)?(call|apply|bind)\s*(?:\?\.\s*)?)?\(/.exec(executable.slice(nameEnd, nameEnd + 256));
+      const call = use ? calls().get(nameEnd + use[0].length - 1) : undefined;
+      // The header of a method with this name, here or in another object.
+      if (use && !call && !isMember) return false;
+      if (!isMember) return quoted || !isOwnFunction;
+      if (!call) return true;
+      if (call.invoker === "") return readsFromGlobal(accessAt);
+      return /^\s*(?:null|undefined|void\b[\s\S]*)?\s*$/.test(call.receiver) || mayBeGlobal(call.receiver);
+    };
+    const result = mentionsOf(name).some(isUnprovenUse);
+    activeMethods.delete(owner);
+    return result;
+  };
+
+  /**
+   * Whether the member access at `accessAt` (its dot or opening bracket) may read from the global object: by name,
+   * through a chain or a group of it, through an alias, or through `this`.
+   */
+  const readsFromGlobal = accessAt => {
+    let end = receiverEnd(accessAt);
+    while (executable[end - 1] === ")") {
+      const open = findMatchingOpenParen(executable, end - 1);
+      const before = executable.slice(0, Math.max(open, 0)).trimEnd();
+      if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !EXPRESSION_KEYWORD_RE.test(before))) return false;
+      const inner = executable.slice(open + 1, end - 1);
+      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return namesGlobalObject(inner);
+      end = open + 1 + inner.trimEnd().length;
+    }
+    const start = identifierRunStart(executable, end - 1);
+    const name = executable.slice(start, end);
+    if (name === "") return false;
+    if (isSpacedMemberName(executable, start)) {
+      return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start));
+    }
+    if (name === "this") {
+      // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
+      const owner = scopes.filter(f => f.start < start && start < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
+      // A method body starts on the line of its `)`; a block on the next line may follow a call instead.
+      if (!owner || executable[owner.start] !== "(" || !/\)[^\S\r\n\u2028\u2029]*$/.test(executable.slice(owner.start, owner.body))) return true;
+      const method = /[{,]\s*(?:(async|get|set)\s+)?(?:\*\s*)?(?!function(?![\p{ID_Continue}$]))([\p{ID_Continue}$]+)$/u.exec(executable.slice(0, owner.start).trimEnd());
+      if (!method) return true;
+      // An accessor always runs on the object it is read from.
+      return method[1] !== "get" && method[1] !== "set" && mayRunOnGlobal(owner, method[2]);
+    }
+    return mayBeGlobal(name);
+  };
+
+  return { mayBeGlobal, readsFromGlobal };
 }
 
 /**
@@ -374,6 +677,7 @@ function readsFromGlobalObject(executable, accessAt, scopes) {
 function evalReferences(executable, rawSource, scopes) {
   const references = [];
   if (!rawSource.includes("eval")) return references;
+  const tracer = createGlobalObjectTracer(executable, rawSource, scopes);
   // Whether the braces around `pos` are a pattern that takes its values from the global object: `{ eval: run } = window`.
   const destructuresGlobalObject = pos => {
     let depth = 0;
@@ -382,9 +686,9 @@ function evalReferences(executable, rawSource, scopes) {
       if (/[([{]/.test(executable[close])) depth++;
       else if (/[)\]}]/.test(executable[close]) && depth-- === 0) break;
     }
-    const value = /^\s*=(?![=>])\s*([^;\r\n]*)/.exec(executable.slice(close + 1))?.[1].trim();
-    return value !== undefined &&
-      (namesGlobalObject(value) || (/^[\p{ID_Continue}$]+$/u.test(value) && isGlobalObjectAlias(executable, value, scopes)));
+    const equals = /^\s*=(?![=>])/.exec(executable.slice(close + 1));
+    const value = close + 1 + (equals?.[0].length ?? 0);
+    return equals !== null && tracer.mayBeGlobal(executable.slice(value, expressionEnd(executable, value)));
   };
   const add = (index, end, accessAt, quoted) => {
     const after = executable.slice(end);
@@ -393,7 +697,7 @@ function evalReferences(executable, rawSource, scopes) {
     const close = args ? findMatchingClose(executable, end + args[0].length - 1, "(", ")") : -1;
     // A call cannot be followed by `{` on the same line.
     if (close >= 0 && /^[^\S\r\n\u2028\u2029]*\{/.test(executable.slice(close + 1))) return;
-    if (accessAt >= 0 && !readsFromGlobalObject(executable, accessAt, scopes)) return;
+    if (accessAt >= 0 && !tracer.readsFromGlobal(accessAt)) return;
     references.push({ index, quoted });
   };
   for (const { index } of executable.matchAll(/(?<![\p{ID_Continue}$#])eval(?![\p{ID_Continue}$])/gu)) {
@@ -3902,33 +4206,8 @@ function hasSyntheticDispatchInScope({
   const DEFAULT_WORK_BUDGET = 1024;
   let assignmentIndexCache = null;
   const scanExprEnd = (vs, budget) => {
-    let ve = vs;
-    for (let d = 0; ve < executable.length; ve++) {
-      if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
-      const ch = executable[ve];
-      if (ch === "(" || ch === "[" || ch === "{") d++;
-      else if (ch === ")" || ch === "]" || ch === "}") { if (d === 0) break; d--; }
-      else if (d === 0 && (ch === ";" || ch === ",")) break;
-      else if (d === 0 && (ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029")) {
-        let prev = ve - 1;
-        while (prev >= vs && /\s/.test(executable[prev])) prev--;
-        if (prev < vs) continue;
-        const before = executable.slice(Math.max(vs, prev - 16), prev + 1);
-        if (/(?:(?<!\+)\+|(?<!-)-|[*/%<>=&|^?:!~.]|(?<![\p{ID_Continue}$.])(?:in|instanceof|typeof|void|delete|new|await|yield))$/u.test(before)) {
-          continue;
-        }
-        let next = ve + 1;
-        while (next < executable.length && /\s/.test(executable[next])) {
-          if (budget && --budget.remaining < 0) return BUDGET_EXHAUSTED;
-          next++;
-        }
-        if (/^(?:[([`.*\/%<>=&|^?:]|!=|\+(?!\+)|-(?!-)|(?:in|instanceof)(?![\p{ID_Continue}$]))/u.test(executable.slice(next, next + 16))) {
-          continue;
-        }
-        break;
-      }
-    }
-    return ve;
+    const end = expressionEnd(executable, vs, budget);
+    return end < 0 ? BUDGET_EXHAUSTED : end;
   };
   const getAssignmentIndex = budget => {
     if (assignmentIndexCache) return assignmentIndexCache;
