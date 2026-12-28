@@ -375,6 +375,11 @@ class TestOpenAI:
             "</table><p>{name} output $19.00</p>",
             "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch</td><td>: $5.05</td></tr></table>"
             "<p>{name} output $19.00</p>",
+            # 単位だけのブロックは、手前の価格の単位。
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div>/ 1K tokens</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div><span>per 1K input tokens</span></div>"
+            "<p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output</div><div>$1.05</div><div>per image</div>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -428,6 +433,17 @@ class TestOpenAI:
             "<p>{name} Input: TBD, $10.10 / 1M tokens output</p><p>{name} output: $10.10</p>",
             "<p>{name} Input: TBD, $0.21 / 1M cached input</p><p>{name} output: $10.10</p>",
             "<p>{name} Input: TBD, $0.21 / 1M cached</p><p>{name} output: $10.10</p>",
+            # 後ろのラベルは、コロンがあっても金額が続かなければ、手前の価格のもの。
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: standard</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M tokens input (text): TBD</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M output: standard</p><p>{name} output: $10.10</p>",
+            "<p>{name} Input: TBD, $0.21 / 1M cached input: standard</p><p>{name} output: $10.10</p>",
+            # モデル名と価格の間に、別の節の見出しがある。
+            "<div>{name}</div><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h2>Fees</h2><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4 class=\"input\">Fine-tuning</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4>Input fees</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<p>{name} input: $2.10</p><div>{name}</div><h2>Fees</h2><div>Output: $10.10</div>",
         ],
     )
     def test_missing_price_is_not_taken_from_another_field(self, own):
@@ -439,6 +455,7 @@ class TestOpenAI:
 
     # 見出しだけが別単価の区分を示す節の価格は、標準価格として採用しないこと。
     _TIER_ROWS = "<p>{name} input: $1.05 / 1M tokens</p><p>{name} output: $5.05 / 1M tokens</p>"
+    _OTHER_ROWS = "<p>GPT-5.4 input: $1.25</p><p>GPT-5.4 output: $7.50</p>"
     _STANDARD_ROWS = "<p>{name} input: $3.10 / 1M tokens</p><p>{name} output: $15.10 / 1M tokens</p>"
 
     @pytest.mark.parametrize(
@@ -456,6 +473,24 @@ class TestOpenAI:
             # 除いた節の前にあるモデル名を、後ろの節の価格と結び付けない。
             ("<div>{name}</div><h2>Batch</h2>" + _TIER_ROWS
              + "<h2>Fees</h2><div>Input: $9.05</div><p>{name} output: $15.10</p>", None),
+            # 区分の節を囲む要素が閉じたら、見出しのない後ろのブロックは標準価格。
+            ("<section><h2>Batch</h2>" + _TIER_ROWS + "</section><div>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ("<section><h2>Batch</h2>" + _TIER_ROWS + "</section><div><h3>Models</h3>" + _STANDARD_ROWS + "</div>",
+             (3.10, 15.10)),
+            ("<div><div><h2>Batch</h2><p>Half price</p></div><div>" + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            ("<ul><li><h3>Flex</h3>" + _TIER_ROWS + "</li><li>" + _STANDARD_ROWS + "</li></ul>", (3.10, 15.10)),
+            ("<div>{name}</div><div><h2>Batch</h2>" + _TIER_ROWS
+             + "</div><div>Input: $9.05</div><p>{name} output: $15.10</p>", None),
+            # 節の途中の要素・スクリプト・コメント・下位の区分は、節の終わりではない。
+            ("<section><h2>Batch</h2><div>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section>", None),
+            ("<section><h2>Batch</h2>" + _OTHER_ROWS + "<script>'</section>'</script><!-- </section> -->" + _TIER_ROWS
+             + "</section>", None),
+            ("<h2>Batch</h2><h3>Flex</h3>" + _OTHER_ROWS + "<h3>Models</h3>" + _TIER_ROWS, None),
+            # 価格を含まずに閉じた要素は、見出しの飾りで、節はまだ続いている。
+            ("<div><h2>Batch</h2><p>Input and output from $1</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>$1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2></section>" + _TIER_ROWS, None),
         ],
     )
     def test_tier_section_is_not_standard(self, page, expected):
@@ -520,6 +555,19 @@ class TestOpenAI:
             "<div>{name} output: $15.10 / 1M tokens</div><h3>Priority</h3>",
             "<div>{name}</div><div>Input: $3.10</div><div>Flex processing is available</div>"
             "<div>{name}</div><div>Output: $15.10</div><ul><li>Batch API</li></ul>",
+            # 単位が、価格とは別の後ろのブロックの説明や価格に付いている並び。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per image pricing is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per image: $0.04</div>",
+            "<div>Input $3.10 {name}</div><div>Per request fees apply</div>"
+            "<div>Output $15.10 {name}</div><div>/ 1K requests: $5.00</div>",
+            # モデル名や欄のラベルが見出しになっている並び。
+            "<h3>{name}</h3><div>Input: $3.10</div><h3>{name}</h3><div>Output: $15.10</div>",
+            "<h3>{name}</h3><h4>Input</h4><div>$3.10</div><h3>{name}</h3><h4><b>Output</b> tokens</h4><div>$15.10</div>",
+            "<h2>{name}</h2><h3>Price</h3><div>Input:</div><div>$3.10 / 1M tokens</div>"
+            "<h2>{name}</h2><h3>Pricing per 1M tokens</h3><div>Output:</div><div>$15.10</div>",
+            "<h2>{name}</h2><h3>Input: $3.10</h3><h2>{name}</h2><h3>Output</h3><h4>$15.10</h4>",
+            # 次の欄のラベルと金額が、ブロックで分かれている並び。
+            "<p>{name} input: $3.10</p><div>{name} output: $15.10 / 1M tokens Input:</div><div>$3.10</div>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -530,6 +578,8 @@ class TestOpenAI:
             "next-record-tier-and-unit", "label-before-output", "input-label-after-output", "input-cell-after-output",
             "output-label-after-input", "cached-label-after-input", "cached-price-after-input",
             "later-block-tier", "later-block-tier-split-divs",
+            "later-block-unit", "later-block-unit-reverse", "model-heading", "field-heading", "price-heading",
+            "price-in-heading", "next-field-split-divs",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
