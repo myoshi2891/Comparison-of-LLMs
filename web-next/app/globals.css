@@ -1374,16 +1374,20 @@ body.has-common-header {
   /*
    * 高さの低い画面では、カテゴリの一覧だけを縦スクロールする。レール自身には position を
    * 付けない — 絶対配置のカテゴリパネルの基準がレールに移り、パネルが切り取られるため。
+   * 幅を取るスクロールバーが右端にあると、カテゴリからパネルへ移る途中で :hover が外れる。
+   * direction: rtl で左端に置き、カテゴリの右端をパネルに接したままにする（中身は ltr に戻す）。
    */
   .ch-megamenu-rail {
     width: 12rem;
     height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
+    direction: rtl;
   }
 
   .ch-megamenu-rail > .ch-subdropdown {
     position: static; /* カテゴリパネルの基準を .ch-megamenu にそろえる */
+    direction: ltr;
   }
 
   .ch-megamenu .ch-subsubmenu {

@@ -249,6 +249,7 @@ describe("site header Providers mega menu", () => {
 
   // レールはパネルの高さで打ち切り、単独で縦スクロールする。position を付けると絶対配置の
   // カテゴリパネルの基準がレールに移り、パネルがレールの中で切り取られる。
+  // 幅を取るスクロールバーは、レールとパネルの間に入ると :hover が途切れるため、direction で左端に置く。
   it("lays categories out as a fixed-width rail that scrolls on its own", () => {
     expect(singleRule("", [".ch-megamenu-rail"])).toEqual({
       "list-style": "none",
@@ -260,9 +261,11 @@ describe("site header Providers mega menu", () => {
       height: "100%",
       "overflow-y": "auto",
       "overscroll-behavior": "contain",
+      direction: "rtl",
     });
     expect(singleRule(DESKTOP, [".ch-megamenu-rail > .ch-subdropdown"])).toEqual({
       position: "static",
+      direction: "ltr",
     });
   });
 
