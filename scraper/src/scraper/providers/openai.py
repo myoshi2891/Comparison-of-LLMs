@@ -61,6 +61,7 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 # - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
 #   次のブロックや見出しは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
 #   1 語だけの単位（"per session" など）は名前を問わず、2 語以上は単位の名前で終わるものを単位とみなす。
+#   後ろの句読点と注記の記号は単位の一部とし、"Per minute limits apply to requests." のような説明文は除く。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
 _UNIT_LEAD = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
@@ -68,12 +69,17 @@ _UNIT_NOUN = (
     r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?"
     r"|days?|weeks?|months?|years?|sessions?|containers?|search(?:es)?|files?|users?|seats?)\b"
 )
+# 単位だけの表記には現れず、説明文に現れる語と文の区切り。
+_PROSE = (
+    r"\b(?:is|are|be|may|can|will|to|on|by|with|if|when|see|appl(?:y|ies)|depends?|var(?:y|ies)|limits?|pric(?:es?|ing)"
+    r"|bill(?:ed|ing)|charge[ds]?|rates?|fees?)\b|[.;](?!\d)"
+)
 _UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
 _ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)\b{_UNIT_SP})?[a-z][a-z\d-]*"
 _UNIT_BLOCK = (
     rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
-    rf"(?:{_ONE_WORD_UNIT}|(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|[^<>$:])){{0,40}}?{_UNIT_NOUN})"
-    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|\)|<[^<>]*>))*{_BLOCK_TAG}"
+    rf"(?:{_ONE_WORD_UNIT}|(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:])){{0,40}}?{_UNIT_NOUN})"
+    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|[).,;*†‡。、]|<[^<>]*>))*{_BLOCK_TAG}"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 # 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
@@ -118,12 +124,34 @@ _CONTAINER_TAG = re.compile(
 )
 
 
+# ラベルと金額の間にあっても、その金額がラベルのものだと分かる語。
+_RATE_WORD = r"(?:\s|[:/]|\([^()$]*\)|\b(?:is|are|per|1m|million|mtok|tokens?|costs?|prices?|pricing|rates?|usd?)\b)"
+
+
 def _has_rates(html: str) -> bool:
-    """入力と出力のラベルと、2 つ以上の金額を、表示される文字として含むかを返す。"""
+    """入力と出力の、それぞれの価格を、表示される文字として含むかを返す。
+
+    "Input and output cost $1 instead of $2" のように、どちらの価格か分からない金額だけの説明文は除く。
+    """
     text = re.sub(_HIDDEN, " ", html, flags=re.IGNORECASE | re.DOTALL)
-    text = re.sub(r"<[^<>]*>", " ", text)
-    has_labels = all(re.search(rf"\b{label}\b", text, re.IGNORECASE) for label in ("input", "output"))
-    return has_labels and len(re.findall(r"\$\.?\d", text)) >= 2
+    # ブロックとセルの区切りだけを改行として残す。
+    text = re.sub(r"\s+|&nbsp;", " ", text)
+    text = re.sub(rf"(?:{_BLOCK_TAG}|</?t[dh]\b|<br\b)[^<>]*>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?:<[^<>]*>| )+", " ", text)
+
+    def amounts(label: str) -> set[int]:
+        """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
+        after = re.finditer(rf"(?<!cached )\b{label}\b{_RATE_WORD}*(\$)\s*\.?\d", text, re.IGNORECASE)
+        before = re.finditer(rf"(\$) *\.?\d[\d.,]*(?:(?!\n){_RATE_WORD})*{label}\b", text, re.IGNORECASE)
+        return {m.start(1) for m in (*after, *before)}
+
+    inputs, outputs = amounts("input"), amounts("output")
+    if inputs and outputs and len(inputs | outputs) >= 2:
+        return True
+    # 見出しの行と金額の行に分かれた表では、ラベルと金額がそれぞれ 1 つのセルになる。
+    headings = [rf"^\s*{label}\b(?:(?!\n){_RATE_WORD})*$" for label in ("input", "output")]
+    has_headings = all(re.search(heading, text, re.IGNORECASE | re.MULTILINE) for heading in headings)
+    return has_headings and len(re.findall(r"^\s*\$\s*\.?\d", text, re.MULTILINE)) >= 2
 
 
 def _is_tier_heading(heading: re.Match[str]) -> bool:

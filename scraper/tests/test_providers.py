@@ -402,6 +402,14 @@ class TestOpenAI:
             # 2 語以上は、単位の名前で終わるもの。
             "<div>{name}</div><div>Input: $1.05</div><div>per agent session</div><p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per user per month</div>",
+            # 単位の後ろに、句読点や注記の記号が付いている並び。
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour.</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>(per 1K tokens).</div>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>per image.&nbsp;</h4>",
+            "<div>{name}</div><div>Input: $1.05</div><div><b>per agent session</b>;</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>/ GB-day*</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent&nbsp;session.</div><p>{name} output $19.00</p>",
+            "<div>Input $1.05 {name}</div><div>per hour。</div><p>Output $19.00 {name}</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -516,6 +524,32 @@ class TestOpenAI:
             ("<div><h2>Batch</h2><p>Input and output from $1</p></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><p>$1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
             ("<section><h2>Batch</h2></section>" + _TIER_ROWS, None),
+            # 入力と出力をまとめて述べる説明文は、それぞれの価格ではない。
+            ("<div><h2>Batch</h2><p>Input and output cost $1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Save on input and output: $1 off every $2</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Input/output from $1, was $2</p></div><div>" + _TIER_ROWS + "</div><h2>Standard</h2>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>Was $4, now $2 for input &amp; output</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2><p>Input and output cost $1 instead of $2</p></section><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p><b>Cached</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Input and output: $1</p><p>$2 / 1M tokens</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Save up to $2</p><p>Input and output: $1</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Output costs $1 per input, was $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><div>$1</div><div>$2</div></div><div>" + _TIER_ROWS + "</div>", None),
+            # 節が、行・見出しと価格の列・価格が先の並びのどれで価格を示していても、要素が閉じれば終わる。
+            ("<div><h2>Batch</h2><div>{name}</div><div>$1.05 / 1M input</div><div>$5.05 / 1M output</div></div>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>{name} <b>$</b>1.05&nbsp;/ 1M <i>input</i>, $5.05 / 1M output</p></div>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><div>Input (text) price</div><div>$1.05</div><div>Output per 1M tokens is US$5.05</div>"
+             "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><table><tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr>"
+             "<tr><td>{name}</td><td>$1.05</td><td>$0.10</td><td>$5.05</td></tr></table></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
             # スクリプト・スタイル・テンプレート・コメントの中の価格は、節の価格ではない。
             ("<div><h2>Batch</h2><script type='x'>'Input $1 <b>Output</b> $2'</script></div><div>" + _TIER_ROWS + "</div>",
              None),
@@ -639,6 +673,11 @@ class TestOpenAI:
             # 新しい単位の名前で始まる説明文も、価格の単位ではない。
             "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
             "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
+            # 句読点で終わる説明文も同じ。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per image pricing is separate.</div>"
+            "<div>{name} output: $15.10</div><div>Per hour. Limits apply.</div>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Per minute limits apply to requests.</div>"
+            "<div>{name} output: $15.10</div><div>Per image. Once a month.</div>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -654,7 +693,7 @@ class TestOpenAI:
             "cost-heading", "cost-only-heading", "later-heading-unit", "standard-unit-heading",
             "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
             "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",
-            "later-block-session-prose",
+            "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
