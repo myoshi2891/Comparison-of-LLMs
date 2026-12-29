@@ -61,27 +61,38 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 # - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
 #   次のブロックや見出しは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
 #   1 語だけの単位（"per session" など）は名前を問わず、2 語以上は単位の名前で終わるものを単位とみなす。
-#   後ろの句読点と注記の記号は単位の一部とし、"Per minute limits apply to requests." のような説明文は除く。
+#   単位の前後の句読点・注記（"[1]"・"*"）・括弧の中の寸法や条件（"(1024x1024)"）は単位の一部とし、
+#   "Per minute limits apply to requests." のような説明文は除く。
 #   上限まで読んでも説明文と分からない長い表記は、単位が後ろにあり得るため、単位とみなす。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
-_UNIT_LEAD = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
+# 単位に付く注記の、括弧の中身（内側の括弧は 1 段まで）と、括弧で囲んだ全体。金額を含むものは、別の価格なので除く。
+_NOTE_CHAR = r"[^<>()\[\]（）［］$]"
+_NOTE_TEXT = rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|{_NOTE_CHAR}|[(\[（［]{_NOTE_CHAR}*[)\]）］]))*+"
+_NOTE = rf"[(\[（［]{_NOTE_TEXT}[)\]）］]"
+_NOTE_MARK = r"[*†‡¹²³]|<sup\b[^<>]*>(?:\s|<[^<>]*>)*(?:\d+|[a-z])\b"
+_UNIT_LEAD = (
+    rf"(?:(?!{_BLOCK_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
+)
 _UNIT_NOUN = (
     r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?"
     r"|days?|weeks?|months?|years?|sessions?|containers?|search(?:es)?|files?|users?|seats?)\b"
 )
-# 単位だけの表記には現れず、説明文に現れる語と文の区切り。
+# 単位だけの表記には現れず、説明文に現れる語と文の区切り。"on-demand" のような、ハイフンでつながる語の一部は除く。
 _PROSE = (
-    r"\b(?:is|are|be|may|can|will|to|on|by|with|if|when|see|appl(?:y|ies)|depends?|var(?:y|ies)|limits?|pric(?:es?|ing)"
-    r"|bill(?:ed|ing)|charge[ds]?|rates?|fees?)\b|[.;](?!\d)"
+    r"(?<![\w‐‑-])(?:is|are|be|may|can|will|to|on|by|with|if|when|see|appl(?:y|ies)|depends?|var(?:y|ies)|limits?"
+    r"|pric(?:es?|ing)|bill(?:ed|ing)|charge[ds]?|rates?|fees?)\b(?!(?:<[^<>]*>)*[‐‑-](?:<[^<>]*>)*\w)|[.;](?!\d)"
 )
 _UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
 _ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)\b{_UNIT_SP})?[a-z][a-z\d-]*"
 _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
+# 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
+_DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
 _UNIT_BLOCK = (
-    rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
+    rf"(?:(?!{RECORD_END_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
     rf"(?:(?:{_ONE_WORD_UNIT}|{_UNIT_TEXT}{{0,40}}?{_UNIT_NOUN})"
-    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|[).,;*†‡。、]|<[^<>]*>))*{_BLOCK_TAG}|{_UNIT_TEXT}{{41}})"
+    rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d.,;。、–—-]|<[^<>]*>))*+"
+    rf"{_BLOCK_TAG}|{_UNIT_TEXT}{{41}})"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 # 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
@@ -99,10 +110,12 @@ def _not_priced_as(label: str) -> str:
 
     "$… / 1M tokens Input: $…" のように、後ろに自分の金額が続くラベルは、次の欄のものなので除かない。
     金額は、"$<b>15.10</b>" のように $ と数字の間にタグや空白があっても、"USD $15.10" のように通貨の表記が付いていてもよい。
+    ラベルの注記は、"Input (text): $…" のようにコロンの前にあっても、"Input: (text) $…" のように後ろにあってもよい。
     """
     return (
         rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
-        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}(?::{_SP}{_CURRENCY})?"
+        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
+        rf"(?::{_SP}{_CURRENCY}(?:\([^()$]*\){_SP}{_CURRENCY})?)?"
         rf"\${_INLINE_SP}\.?\d))"
     )
 
