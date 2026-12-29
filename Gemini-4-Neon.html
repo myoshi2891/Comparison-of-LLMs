@@ -50,7 +50,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 .code-lang{padding:6px 14px;background:#10233f;color:var(--muted);font-size:1rem;border-bottom:1px solid var(--border);font-family:ui-monospace,Menlo,Consolas,monospace}
 .code-block pre{margin:0;overflow-x:auto;padding:14px 16px}
 .code-block pre code{background:none;padding:0;color:#e6edf3;font-size:1rem;line-height:1.6;overflow-wrap:normal;white-space:pre}
-.code-block pre code.hljs{background:transparent;padding:0}
+.code-block pre code.hljs{background:transparent;padding:0;overflow:visible}
 .diagram-card{margin:22px 0;border:1px solid var(--border);border-radius:12px;background:#0a1830;padding:18px 14px;min-width:0}
 .diagram-wrap{overflow-x:auto;display:flex;justify-content:safe center;width:100%;min-width:0}
 .diagram-wrap>*{min-width:0}
@@ -1479,7 +1479,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <tr>
 <td>7</td>
 <td>1回しか使わない巨大プロンプトで既定の書き込みを続ける</td>
-<td>1月12日以降、書き込みの1.25倍が上乗せされる</td>
+<td>1月12日以降、書き込み分の料金が基準入力単価の合計1.25倍(25%の割増)になる</td>
 <td>書き込みの停止を検討する</td>
 </tr>
 <tr>
@@ -2065,9 +2065,10 @@ const DIAGRAMS = {
     B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
     B -->|"いいえ"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
     D --> E["interactions を get して<br/>状態をポーリング"]
-    E --> F{"status は completed か"}
-    F -->|"いいえ"| E
-    F -->|"はい"| G["model_output の<br/>全ステップを連結"]
+    E --> F{"status は何か"}
+    F -->|"in_progress / queued"| E
+    F -->|"completed"| G["model_output の<br/>全ステップを連結"]
+    F -->|"incomplete / failed など<br/>それ以外"| I["ポーリングを終了し<br/>エラーとして処理"]
     C --> H["HTTP タイムアウトは<br/>15 分以上にする"]
     G --> H`,
   'diag-5': `flowchart TD
@@ -2138,7 +2139,7 @@ document.querySelectorAll('.code-block').forEach(box=>{
   const id=box.dataset.codeId,lang=box.dataset.lang;
   const srcEl=document.getElementById('code-src-'+id);
   const head=document.createElement('div');head.className='code-lang';head.textContent=lang;
-  const pre=document.createElement('pre');const code=document.createElement('code');
+  const pre=document.createElement('pre');pre.tabIndex=0;const code=document.createElement('code');
   code.className='language-'+lang;code.textContent=dedent(srcEl.textContent);
   pre.appendChild(code);box.appendChild(head);box.appendChild(pre);
   if(window.hljs){try{hljs.highlightElement(code);}catch(e){}}
@@ -2170,7 +2171,11 @@ const secs=links.map(a=>document.querySelector(a.getAttribute('href')));
 const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-20% 0px -70% 0px'});
 secs.forEach(s=>s&&io.observe(s));
 const sb=document.getElementById('sidebar'),scrim=document.getElementById('scrim');
-const setMenu=o=>{sb.classList.toggle('open',o);scrim.classList.toggle('show',o);};
+const mobile=window.matchMedia('(max-width:960px)');
+// 画面外にある間は、サイドバーのリンクへフォーカスが移らないようにする
+const syncInert=()=>{sb.inert=mobile.matches&&!sb.classList.contains('open');};
+const setMenu=o=>{sb.classList.toggle('open',o);scrim.classList.toggle('show',o);syncInert();};
+mobile.addEventListener('change',syncInert);syncInert();
 document.getElementById('menuBtn').addEventListener('click',()=>setMenu(!sb.classList.contains('open')));
 scrim.addEventListener('click',()=>setMenu(false));
 links.forEach(l=>l.addEventListener('click',()=>setMenu(false)));

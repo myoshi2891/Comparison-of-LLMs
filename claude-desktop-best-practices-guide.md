@@ -75,6 +75,12 @@ flowchart TD
 
 ### 1-4. インストール手順(Linux) [S1]
 
+`curl` や `gpg` が入っていない環境もあります。`command not found` と表示されたら、次のコマンドで入れてから、鍵の取得や指紋の確認をやり直します [S19]。
+
+```bash
+sudo apt update && sudo apt install curl gnupg
+```
+
 ```bash
 sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
 echo "deb [signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
@@ -601,6 +607,7 @@ description: 成果物を提出する前の確認手順。
 | S12 | Codeタブ リファレンス | https://code.claude.com/docs/en/desktop |
 | S13 | デスクトップ版の変更履歴(非公式の集約サイト) | https://www.gradually.ai/en/changelogs/claude-desktop/ |
 | S14 | Anthropicの製品情報(フォルダ接続、トラブル対応、Windowsのバックグラウンド実行。公開記事に記載がない項目を含む) | 関連ページ: https://support.claude.com/en/articles/10065433 と https://support.claude.com/en/articles/14128542 |
+| S19 | Linux版のインストール | https://code.claude.com/docs/en/desktop-linux |
 
 S13は公式ではなく、公式リンクを集めた第三者サイトです。S14の内容は、リンク先の本文だけでは確認できない場合があります。S7の手動追加の手順にも、公開記事にないAnthropicの製品情報を含みます。
 
