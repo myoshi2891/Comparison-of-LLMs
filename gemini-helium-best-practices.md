@@ -539,9 +539,16 @@ stream = client.models.generate_content_stream(
         thinking_config=types.ThinkingConfig(thinking_level="HIGH"),
     ),
 )
+finish_reason = None
 for chunk in stream:
     if chunk.text:
         print(chunk.text, end="", flush=True)
+    if chunk.candidates and chunk.candidates[0].finish_reason:
+        finish_reason = chunk.candidates[0].finish_reason
+
+# STOP 以外(MAX_TOKENS など)や、終了理由が届かない場合は、途中で切れている
+if finish_reason != types.FinishReason.STOP:
+    print(f"\n[未完了] 出力は完結していません(finish_reason: {finish_reason})")
 ```
 
 ### 暗黙的キャッシュ
@@ -689,7 +696,9 @@ print(review.output_text)
 
 ### プロンプトインジェクション
 
-公式によると、Gray Swan の評価で15回の試行に対する攻撃成功率は1.3%です(Hydrogen は3.7%)([S1])。改善していますが、ゼロではありません。
+公式によると、Gray Swan の Indirect Prompt Injection Benchmark 2.0 で、15回の試行に対する攻撃成功率は1.3%です(Hydrogen は3.7%)([S1])。改善していますが、ゼロではありません。
+
+この数値は、攻撃1件ごとの成功率ではありません。シナリオごとに「最大15種類の攻撃を1回ずつ試したとき、1つ以上が成功する確率」を求め、全シナリオで平均した値です([S16])。分母は攻撃の件数ではなく、シナリオの数です。Gray Swan の公開ページでは、Hydrogen の対象は67シナリオです。Helium のシナリオ数は、発表と安全性報告書の本文では確認できませんでした。
 
 Simon Willison 氏は、次の3つが同時に揃う構成を「致命的な三要素(lethal trifecta)」と呼び、避けるよう勧めています([S14])。
 
@@ -830,6 +839,7 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 | [S13] | NYC Data Science Academy: ベンチマーク解説 | https://nycdatascience.com/learn/gemini-helium-explained/ |
 | [S14] | Simon Willison: The lethal trifecta(2025-06) | https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/ |
 | [S15] | 噂の名称と正式名称の整理 | https://roo.beehiiv.com/p/gemini-4-helium |
+| [S16] | Gray Swan: 間接プロンプトインジェクション評価の定義と結果 | https://grayswan.ai/hazards/prompt-injection |
 
 ### その他の参考
 
@@ -853,3 +863,4 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 [S13]: https://nycdatascience.com/learn/gemini-helium-explained/
 [S14]: https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
 [S15]: https://roo.beehiiv.com/p/gemini-4-helium
+[S16]: https://grayswan.ai/hazards/prompt-injection
