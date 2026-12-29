@@ -7429,6 +7429,86 @@ test("ties the global object to the receiver only through the value it is given"
 	}
 });
 
+test("follows every operand that an expression may have as its value", () => {
+	const run = "w.eval(code);";
+	const root = "const root = window;";
+	const receivers = [
+		"root || {}",
+		"root ?? {}",
+		"null || root",
+		"ok && root",
+		"ok ? root : {}",
+		"ok ? {} : root",
+		"a || b ? root : c",
+		"a ? b ? root : c : d",
+		"a ? b : c ? d : root",
+		"a?.b ? c : root",
+		"a ?.5 : root",
+		"a ?? b ? c : root",
+		"ok ? x => x ? 1 : 2 : root",
+		"a === b ? root : c",
+		"(0, root)",
+		"((root || {}))",
+		"a || (b ? c : (d, root))",
+		"x = root",
+		"x = y = root",
+		"x ||= root",
+		"root ||= x",
+		"ok ? x = root : c",
+		"await root",
+		"await (root || {})",
+		"yield 1",
+		"root || a?.b",
+	];
+	for (const value of receivers) {
+		const body = `${root} async function* go() { const w = ${value}; ${run} }`;
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		`${root} (root || {}).eval(code);`,
+		`${root} (ok ? root : {})?.eval(code);`,
+		`${root} function f(w) { ${run} } f(root || {});`,
+		`function f(root) { const w = root || {}; ${run} } f(window);`,
+		`${root} const { eval: go } = root || {}; go(code);`,
+		`${root} const o = { run() { this.eval(code); } }; o.run.call(root || {});`,
+		`const w = this || {}; ${run}`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const value of [
+		"maker || {}",
+		// window は真なので、&& の左や条件としては結果にならない。
+		"root && root.parser",
+		"root && maker || {}",
+		"root ? maker : {}",
+		"maker || root ? maker : {}",
+		"(root, maker)",
+		"x = (root, maker)",
+		"root &&= maker",
+		"root.parser || {}",
+		"make(root) ?? {}",
+		"root || a ? maker : {}",
+		"root || a ?.5 : maker",
+		"(root || a, maker)",
+		"(ok ? root : a, maker)",
+		"a === root",
+		"a !== root",
+		"a >= root",
+		"ok ? [root || {}] : { a: root }",
+		"ok ? function (x) { return x || root; } : maker",
+		"w || maker",
+	]) {
+		const body = `${root} const w = ${value}; w.eval('1');`;
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	assert.equal(tracedVerdict(`${root} (root && root.parser).eval('1');`), false, "group of another object");
+	// 入れ子が深すぎる式は、途中で打ち切って未解決とする。
+	const nested = (length, last) => `const w = ${"(a || ".repeat(length)}${last}${")".repeat(length)}; ${run}`;
+	assert.equal(tracedVerdict(`${root} ${nested(20, "root")}`), true, "nested groups with the global object");
+	assert.equal(tracedVerdict(nested(20, "maker")), false, "nested groups without the global object");
+	for (const length of [40, 2500]) assert.equal(tracedVerdict(nested(length, "maker")), true, `${length} groups are too deep`);
+});
+
 test("matches the elements of an argument list to the parameters one by one", () => {
 	const use = "window[key](0, 0);";
 	const own = "parser.eval('1');";
@@ -7632,6 +7712,10 @@ test("matches the arguments of Reflect.apply to the parameters of the function i
 		// 呼び出し先のメソッドの this は、2番目の引数になる。
 		"const o = { run() { this.eval(code); } }; Reflect.apply(o.run, o, [window]);",
 		"const o = { go() { Reflect.apply(this.run, this, []); }, run() { this.eval(code); } }; o.go();",
+		// メソッドを読むだけなら、組み込みの Reflect のまま。
+		...["const g = Reflect.apply;", "use((Reflect.apply), 1);", "const l = [Reflect.apply, { a: Reflect.get }];", "if ((Reflect.apply) == null) n();",
+			"use([Reflect.apply]);", "[a[use(Reflect.apply, 1)]] = l;"]
+			.map(read => `${read} Reflect.apply(function (parser) { ${own} }, null, [maker, window]);`),
 	]) {
 		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
 	}
@@ -7662,6 +7746,12 @@ test("matches the arguments of Reflect.apply to the parameters of the function i
 		`patch(Reflect); Reflect.apply(function (w) { ${run} }, window);`,
 		`window["Reflect"] = lib; Reflect.apply(function (w) { ${run} }, window);`,
 		`lib.Reflect.apply(function (w) { ${run} }, window);`,
+		// 括弧で囲んだ代入先、論理代入、分割代入とループの代入先。
+		...["(Reflect.apply) = g;", "((Reflect.apply)) = g;", '(Reflect["apply"]) = g;', "(window.Reflect.apply) = g;", "(Reflect[k]) = g;",
+			"Reflect.apply &&= g;", "[Reflect.apply] = [g];", "[(Reflect.apply), a] = [g];", "[Reflect.apply = 1] = [g];",
+			"({ a: Reflect.apply } = { a: g });", "({ a: [Reflect.apply] } = { a: [g] });", "for (Reflect.apply of [g]) n();",
+			"for ((Reflect.apply) of [g]) n();", "for ([Reflect.apply] of [[g]]) n();"]
+			.map(write => `const g = function (f, a) { f(a); }; ${write} Reflect.apply(function (w) { ${run} }, window);`),
 	]) {
 		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
 	}
@@ -7766,6 +7856,9 @@ test("takes a call for one of the script's own functions only when its name alwa
 		`const o = { each(root, cb) { cb(maker); } }; o.each(window, ${own});`,
 		`const o = { a: 1, each: function (root, cb) { cb(maker); } }; o?.each(window, ${own}); use(o.a);`,
 		`const o = {}; o.each = function (root, cb) { cb(maker); }; o.each(window, ${own});`,
+		// ほかのメンバーの getter と、get という名前のメソッドは、このメソッドを置き換えない。
+		`const o = { get size() { return 1; }, each(root, cb) { cb(maker); } }; o.each(window, ${own});`,
+		`const o = { get(root, cb) { cb(maker); } }; o.get(window, ${own});`,
 	]) {
 		assert.equal(tracedVerdict(body), false, `own function: ${body}`);
 	}
@@ -7797,6 +7890,11 @@ test("takes a call for one of the script's own functions only when its name alwa
 		`const o = { each(a) {} } && lib; o.each(window, ${callback});`,
 		`o = { each(a) {} }; o.each(window, ${callback});`,
 		`const o = { each(a) {}, go() { this.each(window, ${callback}); } }; o.go.call(lib);`,
+		// getter の名前で動くのは、getter ではなく、getter が返す関数。
+		`const o = { get each() { return lib.each; } }; o.each(window, ${callback});`,
+		`const o = { get "each"() { return lib.each; } }; o.each.call(o, window, ${callback});`,
+		`const o = { get ["each"]() { return lib.each; } }; o["each"](window, ${callback});`,
+		"const o = { get each() { return function (w) { w.eval(code); }; } }; o.each(window);",
 	]) {
 		assert.equal(tracedVerdict(body), true, `may be another function: ${body}`);
 	}

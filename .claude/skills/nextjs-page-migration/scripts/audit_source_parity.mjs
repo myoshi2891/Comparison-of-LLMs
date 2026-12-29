@@ -371,6 +371,49 @@ function expressionEnd(src, start, budget = null) {
   return end;
 }
 
+// Operators that choose the value of an expression, those that only look like them, and brackets.
+const VALUE_OPERATOR_RE = /=>|[=!]==?|[<>]=|=|\|\||&&|\?\?|\?\.(?!\d)|[?:,()[\]{}]/g;
+
+/**
+ * The operands that may be the value of an expression: through groups, comma lists, assignments, conditionals, `await`
+ * and logical operators. The left side of `&&` is left out, since only a falsy one is the value. Returns null when
+ * the value comes from elsewhere (`yield`) or the groups are too deep to follow.
+ */
+function resultOperands(expression) {
+  const operands = [];
+  const pending = [{ expression, level: 0 }];
+  while (pending.length > 0) {
+    const { expression: group, level } = pending.pop();
+    if (level > MAX_ALIAS_PROOF_DEPTH) return null;
+    const { lo, hi } = stripOuterParensSpan(group);
+    const text = group.slice(lo, hi);
+    // The operands of the branches that have been read, and of the one whose last operand begins at `start`.
+    let found = [];
+    let branch = [];
+    let start = 0;
+    let depth = 0;
+    for (const { 0: operator, index } of text.matchAll(VALUE_OPERATOR_RE)) {
+      if (/[([{]/.test(operator)) depth++;
+      else if (/[)\]}]/.test(operator)) depth--;
+      if (depth > 0 || !/^(?:=|\|\||&&|\?\??|[:,])$/.test(operator)) continue;
+      if (/^(?:\|\||\?\?|:)$/.test(operator)) branch.push(text.slice(start, index));
+      if (operator === ":") found.push(...branch);
+      if (operator === ",") found = [];
+      if (/^[?:,]$/.test(operator)) branch = [];
+      start = index + operator.length;
+    }
+    branch.push(text.slice(start));
+    for (const operand of [...found, ...branch].map(item => item.trim())) {
+      if (/^yield(?![\p{ID_Continue}$])/u.test(operand)) return null;
+      const awaited = /^await(?![\p{ID_Continue}$])([\s\S]*)$/u.exec(operand)?.[1];
+      const isGroup = stripOuterParensSpan(operand).lo > 0;
+      if (awaited !== undefined || isGroup) pending.push({ expression: awaited ?? operand, level: level + 1 });
+      else operands.push(operand);
+    }
+  }
+  return operands;
+}
+
 const ARROW_VALUE_RE = /^\s*(?:async(?![\p{ID_Continue}$])\s*)?(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[\p{ID_Continue}$]+)\s*=>/u;
 const FUNCTION_VALUE_RE = /^\s*(?:async\s+)?function(?![\p{ID_Continue}$])/u;
 // `function`, with its name if it has one, right before the parameters.
@@ -491,11 +534,34 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
 
   const isMemberPath = text => /^[\p{ID_Continue}$]+(?:\s*(?:\?\.|\.)\s*[\p{ID_Continue}$]+)*$/u.test(text);
 
+  // Whether the member that ends at `end` may be assigned to: by an operator, by a loop or in a pattern.
+  const mayBeAssigned = end => {
+    const skip = (pos, re) => {
+      while (pos < executable.length && re.test(executable[pos])) pos++;
+      return pos;
+    };
+    // The target itself can be in parentheses.
+    let pos = skip(end, /[\s)]/);
+    while (!/^(?:(?:\|\||&&|\?\?)?=(?![=>])|(?:of|in)(?![\p{ID_Continue}$]))/u.test(executable.slice(pos, pos + 4))) {
+      // A list or an object around it may be a pattern.
+      if (!/[,\]}]/.test(executable[pos] ?? "")) return false;
+      for (let depth = 0; pos < executable.length; pos++) {
+        if (/[([{]/.test(executable[pos])) depth++;
+        else if (/[)\]}]/.test(executable[pos]) && depth-- === 0) break;
+      }
+      if (!/[\]}]/.test(executable[pos] ?? "")) return false;
+      pos = skip(pos + 1, /\s/);
+    }
+    return true;
+  };
+
   // Whether `Reflect` at `at` is the built-in one: a global that the script only reads members of.
   let reflectCache = null;
   const isBuiltInReflect = at => {
-    reflectCache ??= mentionsOf("Reflect").every(({ end }) =>
-      /^\s*(?:(?:\?\.|\.)\s*[\p{ID_Continue}$]+(?![\p{ID_Continue}$])|(?:\?\.\s*)?\[[^[\]]*\])(?!\s*=(?![=>]))/u.test(executable.slice(end, end + 256)));
+    reflectCache ??= mentionsOf("Reflect").every(({ end }) => {
+      const member = /^\s*(?:(?:\?\.|\.)\s*[\p{ID_Continue}$]+|(?:\?\.\s*)?\[[^[\]]*\])/u.exec(executable.slice(end, end + 256));
+      return member !== null && !mayBeAssigned(end + member[0].length);
+    });
     return reflectCache && (!isSpacedMemberName(executable, at) || namesGlobalObject(nameBefore(executable.lastIndexOf(".", at))?.value ?? ""));
   };
 
@@ -579,7 +645,12 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
           addBindings(executable, kw.index + kw[0].length, /(?<![\p{ID_Continue}$.])for(?:\s+await)?\s*\(\s*$/u.test(textBefore(kw.index)));
         }
       }
-      for (const fn of scopes) for (const param of parameters(fn)) addBindings(param, 0, false, false);
+      for (const fn of scopes) {
+        for (const param of parameters(fn)) addBindings(param, 0, false, false);
+        // Calling the member that a getter defines runs what the getter returns.
+        const { definition } = describeFunction(fn);
+        if (definition?.isMember && /(?<![\p{ID_Continue}$.])get\s*$/u.test(textBefore(definition.at))) unknownCache.add(definition.name);
+      }
       for (const m of executable.matchAll(/(?:\(([^()]*)\)|(?<![\p{ID_Continue}$.])([\p{ID_Continue}$]+))\s*=>/gu)) addBindings(m[1] ?? m[2], 0, false, false);
       for (const m of executable.matchAll(/([\p{ID_Continue}$]+)\s*(?:(?:\|\||&&|\?\?)?=(?![=>])|(?<=[{,]\s*[\p{ID_Continue}$]+\s*):)/gu)) {
         if (!isFunctionValue(executable.slice(m.index + m[0].length))) unknownCache.add(m[1]);
@@ -931,9 +1002,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       if (ARROW_VALUE_RE.test(value) || (FUNCTION_VALUE_RE.test(value) && value.endsWith("}"))) return false;
       if (value[0] === "{" && findMatchingClose(value, 0, "{", "}") === value.length - 1) return false;
       if (namesGlobalObject(value)) return true;
-      const name = /^[\s(]*([\p{ID_Start}$_][\p{ID_Continue}$]*)[\s)]*$/u.exec(value)?.[1];
-      if (name !== undefined && !depths.has(name)) depths.set(name, depth);
-      return name === "this";
+      const operands = resultOperands(value);
+      const names = operands?.filter(operand => /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) ?? [];
+      for (const name of names) if (!depths.has(name)) depths.set(name, depth);
+      return operands === null || names.includes("this");
     };
     if (isGlobal(expression, 0)) return true;
     // Names queued while iterating are visited too.
@@ -1001,7 +1073,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       const before = executable.slice(0, Math.max(open, 0)).trimEnd();
       if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !EXPRESSION_KEYWORD_RE.test(before))) return false;
       const inner = executable.slice(open + 1, end - 1);
-      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return namesGlobalObject(inner);
+      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return mayBeGlobal(inner);
       end = open + 1 + inner.trimEnd().length;
     }
     const start = identifierRunStart(executable, end - 1);
