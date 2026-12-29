@@ -7532,6 +7532,11 @@ test("matches the elements of an argument list to the parameters one by one", ()
 		`function f(parser) { ${own} } const args = [maker, window]; f.apply(null, args); f(...args, 1);`,
 		// 中身の分からない配列より前の引数。
 		`function f(parser, a) { ${own} } f(maker, ...list);`,
+		// 配列の空きは位置を1つ占めるだけで、ほかの要素には影響しない。
+		`function f(a, parser) { ${own} } f(...[, maker]);`,
+		`function f(a, parser) { ${own} } f.apply(null, [, maker, window]);`,
+		`function f(a, parser) { ${own} } const args = [, maker]; Reflect.apply(f, null, args);`,
+		`function f(parser) { ${own} } f(...[maker, , window]);`,
 	];
 	const genuine = [
 		`function f(a, w) { ${run} } f(...[1], window);`,
@@ -7573,6 +7578,15 @@ test("matches the elements of an argument list to the parameters one by one", ()
 		`function f(w) { ${run} } const args = [1]; function g(...args) { f(...args); } g(window);`,
 		`function f(w) { ${run} } const args = [1]; const g = (...args) => f(...args); g(window);`,
 		`function f(w) { ${run} } const a = [...b], b = [...a]; f(...a);`,
+		// 配列の空きは、Array.prototype や Object.prototype の値になり得る。
+		`function f(w) { ${run} } f(...[, 1]);`,
+		`function f(a, w) { ${run} } f(...[1, /* なし */ , 2]);`,
+		`function f(w) { ${run} } f(...[...[, 1]]);`,
+		`function f(a, w) { ${run} } f.apply(null, [1, , 2]);`,
+		`function f(w) { ${run} } f.apply(...[null, , 1]);`,
+		`function f(w) { ${run} } f.call(...[null, , 1]);`,
+		`function f(a, w) { ${run} } Reflect.apply(f, null, [1, , 2]);`,
+		`function f(w) { ${run} } const args = [, 1]; f(...args);`,
 	];
 	for (const body of foreign) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
@@ -7859,6 +7873,14 @@ test("takes a call for one of the script's own functions only when its name alwa
 		// ほかのメンバーの getter と、get という名前のメソッドは、このメソッドを置き換えない。
 		`const o = { get size() { return 1; }, each(root, cb) { cb(maker); } }; o.each(window, ${own});`,
 		`const o = { get(root, cb) { cb(maker); } }; o.get(window, ${own});`,
+		// 括弧で囲んだ呼び出し先。
+		`const each = (root, cb) => { cb(maker); }; (each)(window, ${own});`,
+		`const o = { each(root, cb) { cb(maker); } }; ((o.each))(window, ${own});`,
+		"const f = function (parser) { parser.eval('1'); }; lib.on((f)(maker), window);",
+		// 分割代入の初期値、計算されたキー、ループの外の in は、名前に値を入れない。
+		...["const { a = each, b: [c = each] } = opts;", "[l.a = each] = opts;", "l[each] = 1;", "({ [each]: l.a } = opts);", "if (each in lib) n();",
+			"for (const l of [each]) n();", "use([each, 1], { x: each });"]
+			.map(read => `const l = {}; const each = (root, cb) => { cb(maker); }; ${read} each(window, ${own});`),
 	]) {
 		assert.equal(tracedVerdict(body), false, `own function: ${body}`);
 	}
@@ -7895,6 +7917,18 @@ test("takes a call for one of the script's own functions only when its name alwa
 		`const o = { get "each"() { return lib.each; } }; o.each.call(o, window, ${callback});`,
 		`const o = { get ["each"]() { return lib.each; } }; o["each"](window, ${callback});`,
 		"const o = { get each() { return function (w) { w.eval(code); }; } }; o.each(window);",
+		// 分割代入とループの代入先、括弧で囲んだ代入先。
+		...["[o.each] = [lib.each];", "[o['each']] = [lib.each];", "[a, ...o.each] = lib;", "[a, ...[o.each]] = lib;", "[(o.each) = n] = lib;", "({ each: o.each } = lib);",
+			"({ a: { b: [o.each] } } = lib);", "({ a: { b: o.each = n }, c } = lib);", "for (o.each of [lib.each]) n();", "for ((o.each) of lib) n();",
+			"for ([o.each] of lib) n();", "for ({ a: o.each } of lib) n();", "for await (o.each of lib) n();", "for (o.each in lib) n();",
+			"for (o['each'] in lib) n();", "(o.each) = lib.each;", "(o.each) = function (root, cb) { cb(1, root); };", "o['each'] = lib.each;", "o.each ??= lib.each;",
+			"if (ok) [o.each] = lib;"]
+			.map(write => `const o = { each(a) {} }; ${write} o.each(window, ${callback});`),
+		...["[each] = [lib.each];", "[each = n] = lib;", "({ each } = lib);", "({ a: each } = lib);", "({ ...each } = lib);", "if (ok) [each] = lib;",
+			"for (each of [lib.each]) n();", "for (each in lib) n();", "for ({ a: [each] } of lib) n();", "(each) = lib.each;"]
+			.map(write => `let each = (a) => {}; ${write} each(window, ${callback});`),
+		`function each(a) {} (0, lib.each)(window, ${callback});`,
+		`const o = { each(a) {} }; (lib.each)(window, ${callback});`,
 	]) {
 		assert.equal(tracedVerdict(body), true, `may be another function: ${body}`);
 	}
@@ -7920,6 +7954,15 @@ test("exempts eval on a method's this only when no call can give it the global o
 		"const o = { go() { this.run.apply((this), arguments); }, run() { this.eval(code); } }; o.go();",
 		"const o = { go() { rows.forEach(() => { this.run.call(this); }); }, run() { this.eval(code); } }; o.go();",
 		"const o = { run() { this.eval(code); this.run.call(this); } }; o.run();",
+		// 括弧だけで囲んだメソッドは、直接の呼び出しと同じ受け手で動く。
+		...["(o.run)();", '(o["run"])();', "((o.run))();", "( o . run )?.();", "(o?.run)();", "n((o.run)() + 1);", "if (ok) (o.run)();", "for (const x of l) (o.run)();", "(o.run).call(o);", "(o.run.call)(o);",
+			"(o.run).apply({}, [1]);", "const l = [o]; (l[0].run)();", "(get(1).o.run)();"].map(call => `${o} ${call}`),
+		// 別の値を入れた undefined は、その値が受け手になる。
+		`${o} function go(undefined) { o.run.call(undefined); } go(o);`,
+		`${o} function go(a, undefined) { () => { o.run.apply(undefined, [1]); }; } go(window, {});`,
+		`${o} { const undefined = o; o.run.call(undefined); }`,
+		`${o} function go() { var undefined = o; Reflect.apply(o.run, undefined, []); } go();`,
+		`${o} const x = o; o.run.call(x); o.run.call(nullish); o.run.call(voided);`,
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `own receiver: ${body}`);
 	}
@@ -7949,9 +7992,91 @@ test("exempts eval on a method's this only when no call can give it the global o
 		`${o} o.run.call(this);`,
 		`${o} function go() { o.run.call(this); } go();`,
 		`${o} const args = [this]; const p = { go() { o.run.call(...args); } }; p.go();`,
+		// 演算子を含む括弧は、関数だけを取り出す。
+		...["((0, o.run))();", "(0, (o.run))();", "(o.run || n)();", "(ok ? o.run : n)();", "(x = o.run)();", "(await o.run)();", "(o.run)`x`;",
+			"use((o.run));", "f(o.run)();", "if (o.run) (n)(o.run);", "(o.run).call(window);", "(o.run.call)(window);", "(o.run.call)();", "(o.run).bind(null)();"]
+			.map(call => `${o} ${call}`),
+		`${o} Object.assign(window, o); (window.run)();`,
+		// undefined に window が入る場合、値がない場合、別の場所の undefined の場合。
+		`${o} function go(undefined) { o.run.call(undefined); } go(window);`,
+		`${o} { const undefined = window; o.run.call(undefined); }`,
+		`${o} function go(undefined) { o.run.call(undefined); } go();`,
+		`${o} function go(a, undefined) { o.run.call(undefined); } go(o);`,
+		`${o} function go(undefined) { o.run.call(undefined); } go(o); go(ok ? o : null);`,
+		`${o} function go(undefined) { o.run.call(undefined); } go(o); go(void 0);`,
+		`${o} function go(undefined) { o.run.call(); } go(o);`,
+		`${o} function go(undefined) { use(undefined); } go(o); o.run.call(undefined);`,
+		`${o} { const undefined = o; } o.run.call(undefined);`,
+		`${o} function go() { var undefined = o; } o.run.call(undefined);`,
+		`${o} { let undefined; o.run.call(undefined); }`,
+		`${o} { const { undefined } = lib; o.run.call(undefined); }`,
+		`${o} for (const undefined of [o]) n(); o.run.call(undefined);`,
+		`${o} function go({ undefined }) { o.run.call(undefined); } go({ undefined: window });`,
+		`${o} var undefined = o; o.run.call(undefined);`,
+		`${o} o.run.call((undefined));`,
+		`${o} o.run.call(ok ? o : null);`,
+		`${o} o.run.call(...[, 1]);`,
+		"function f(w) { w.eval(code); } function go(undefined) { f.apply(null, undefined); } go([window]);",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `global receiver: ${body}`);
 	}
+});
+
+test("reads a property of the global object as the variable with the same name", () => {
+	const run = "root.eval(code);";
+	const own = "root.eval('1');";
+	for (const body of [
+		...["window.root = window;", 'window["root"] = window;', "window['r\\u006fot'] = window;", "self.root = window;", "window.window.root = window;",
+			"this.root = window;", "function go() { this.root = window; } go();", "const g = window; g.root = window;", "window.root ||= window;",
+			"(function (g) { g.root = g; })(window);", "const v = window; window.root = v;", "window.root = lib.x || window;",
+			"window.other = window.root = window;", "self['ro' + 'ot'] = window;",
+			// 入れる値を決められない代入。
+			"(window.root) = window;", "[window.root] = [window];", "({ a: window.root } = lib);", "for (window.root of [window]) n();",
+			'Reflect.set(window, "root", window);', "Reflect.set(window, k, window);", 'Reflect.set(...args, "other", window);', 'Reflect["set"](window, "root", window);', 'Reflect.set.call(Reflect, window, "root", window);', 'Object.defineProperty(window, "root", { value: window });',
+			"Object.assign(window, { root: window });", "Object.assign(window, { a: 1 }, lib);", "Object.assign(window, { ...lib });",
+			"Object.assign(...[window, lib]);", "Object.defineProperties(self, { root: { value: window } });"]
+			.map(write => `var root; ${write} ${run}`),
+		`function root() {} window.root = window; ${run}`,
+		`window.root = window; ${run}`,
+		"var root; window.root = window; const a = root; a.eval(code);",
+		"var root; window.root = window; function f(w) { w.eval(code); } f(root);",
+		// 別の場所にある同じ名前の変数は、この変数を隠さない。
+		`function f(root) { use(root); } window.root = window; ${run}`,
+		`var root; { let root = 1; use(root); } window.root = window; ${run}`,
+		`for (const root of list) use(root); window.root = window; ${run}`,
+		// 書き込み先が、別のプロパティを通して window になる。
+		`var a, root; window.a = window; a.root = window; ${run}`,
+		`var a, b, root; b.root = window; a.b = window; window.a = window; ${run}`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		...["window.root = make();", "window.root = { a: window };", "window.other = window;", 'window["other"] = window;', "window.root.other = window;",
+			"o.root = window;", "o[k] = window;", "[o.root] = [window];", "use(window.root);", "if (window.root == window) n();", "use({ root: window });",
+			'Reflect.set(window, "other", window);', "Object.assign(window, { other: window });", "Object.assign(o, { root: window });", "map.set(window, root);"]
+			.map(write => `const o = {}, map = new Map(); var root = {}; ${write} ${own}`),
+		// 関数・ブロックの中の変数と、let・const は、window のプロパティにならない。
+		`const root = {}; window.root = window; ${own}`,
+		`let root = {}; self['ro' + 'ot'] = window; Reflect.set(window, k, window); ${own}`,
+		`const { root } = lib; window.root = window; use({ root: 1 }); ${own}`,
+		`function f(root) { ${own} } f({}); window.root = window;`,
+		`function f(root) { ${own} } f({}); use({ root: 1 }); window.root = window;`,
+		`function f([root]) { ${own} } f([1]); window.root = window;`,
+		`function f() { var root = {}; ${own} } f(); window.root = window;`,
+		`{ const root = {}; ${own} } window.root = window;`,
+		`{ function root() {}; ${own} } window.root = window;`,
+		// 互いを入れ合う変数。
+		"var a = {}, b = {}; a.b = b; b.a = a; a.eval('1');",
+		"var a = {}, b = {}; a[k] = b; b[k] = a; a.eval('1');",
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	// 書き込み先が長くつながる場合は、途中で打ち切って未解決とする。
+	const chain = (length, first) => Array.from({ length }, (_, i) => `a${i}.a${i + 1} = v;`).reverse().join(" ") + ` var a0 = ${first}, v = window; a${length}.eval('1');`;
+	const write = "g.createElement = null;";
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "{}")} ${write}`), 0, "short chain to another object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(400, "window")} ${write}`), 1, "long chain");
 });
 
 test("leaves an alias unresolved when its chain is too long to follow", () => {
