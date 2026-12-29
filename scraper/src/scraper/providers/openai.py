@@ -62,6 +62,7 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 #   次のブロックや見出しは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
 #   1 語だけの単位（"per session" など）は名前を問わず、2 語以上は単位の名前で終わるものを単位とみなす。
 #   後ろの句読点と注記の記号は単位の一部とし、"Per minute limits apply to requests." のような説明文は除く。
+#   上限まで読んでも説明文と分からない長い表記は、単位が後ろにあり得るため、単位とみなす。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
 _UNIT_LEAD = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
@@ -76,10 +77,11 @@ _PROSE = (
 )
 _UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
 _ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)\b{_UNIT_SP})?[a-z][a-z\d-]*"
+_UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 _UNIT_BLOCK = (
     rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
-    rf"(?:{_ONE_WORD_UNIT}|(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:])){{0,40}}?{_UNIT_NOUN})"
-    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|[).,;*†‡。、]|<[^<>]*>))*{_BLOCK_TAG}"
+    rf"(?:(?:{_ONE_WORD_UNIT}|{_UNIT_TEXT}{{0,40}}?{_UNIT_NOUN})"
+    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|[).,;*†‡。、]|<[^<>]*>))*{_BLOCK_TAG}|{_UNIT_TEXT}{{41}})"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 # 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
@@ -115,28 +117,38 @@ _NEXT_MODEL_GAP = (
 )
 
 _HEADING = re.compile(r"<h([1-6])\b[^<>]*>(.*?)</h\1\s*>", re.IGNORECASE | re.DOTALL)
-# 画面に表示されない、コメントとスクリプトなどの要素の全体。
-_HIDDEN = r"<!--.*?-->|<(script|style|template)\b.*?</\1\s*>"
-# 節を囲み得る要素の開始・終了タグ。表示されない部分の中のタグは数えない。
-_CONTAINER_TAG = re.compile(
-    rf"{_HIDDEN}|<(/?)(div|section|article|aside|details|li)\b[^<>]*>",
-    re.IGNORECASE | re.DOTALL,
+# 画面に表示されない、コメントとスクリプトなどの要素の全体。template は、内側に別の template がないもの。
+_HIDDEN = re.compile(r"<!--.*?-->|<(script|style)(?=[\s/>]).*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_INNER_TEMPLATE = re.compile(
+    r"<template(?=[\s/>])(?:(?!<template(?=[\s/>])).)*?</template\s*>", re.IGNORECASE | re.DOTALL
 )
+# 節を囲み得る要素の開始・終了タグ。
+_CONTAINER_TAG = re.compile(r"<(/?)(div|section|article|aside|details|li)\b[^<>]*>", re.IGNORECASE)
 
 
 # ラベルと金額の間にあっても、その金額がラベルのものだと分かる語。
 _RATE_WORD = r"(?:\s|[:/]|\([^()$]*\)|\b(?:is|are|per|1m|million|mtok|tokens?|costs?|prices?|pricing|rates?|usd?)\b)"
 
 
+def _visible_html(html: str) -> str:
+    """表示されない部分を除き、空白の並びを 1 つにまとめる。
+
+    隠れた見出しや価格をレコードの一部とせず、整形用の空白で上限付きの探索を使い切らないようにするため。
+    """
+    html = _HIDDEN.sub(" ", html)
+    count = 1
+    while count:
+        html, count = _INNER_TEMPLATE.subn(" ", html)
+    return re.sub(r"(?:\s|&nbsp;)+", " ", html)
+
+
 def _has_rates(html: str) -> bool:
-    """入力と出力の、それぞれの価格を、表示される文字として含むかを返す。
+    """入力と出力の、それぞれの価格を含むかを返す。
 
     "Input and output cost $1 instead of $2" のように、どちらの価格か分からない金額だけの説明文は除く。
     """
-    text = re.sub(_HIDDEN, " ", html, flags=re.IGNORECASE | re.DOTALL)
-    # ブロックとセルの区切りだけを改行として残す。
-    text = re.sub(r"\s+|&nbsp;", " ", text)
-    text = re.sub(rf"(?:{_BLOCK_TAG}|</?t[dh]\b|<br\b)[^<>]*>", "\n", text, flags=re.IGNORECASE)
+    # ブロックとセルの区切りだけを改行にする。
+    text = re.sub(rf"(?:{_BLOCK_TAG}|</?t[dh]\b|<br\b)[^<>]*>", "\n", html, flags=re.IGNORECASE)
     text = re.sub(r"(?:<[^<>]*>| )+", " ", text)
 
     def amounts(label: str) -> set[int]:
@@ -171,14 +183,14 @@ def _tier_section_end(html: str, heading: re.Match[str]) -> int:
     # 見出しを囲む要素の、開始タグの終わり（内側が後ろ）。
     enclosing: list[int] = []
     for tag in _CONTAINER_TAG.finditer(html, 0, heading.start()):
-        if tag[2] == "":
+        if not tag[1]:
             enclosing.append(tag.end())
-        elif tag[2] and enclosing:
+        elif enclosing:
             enclosing.pop()
 
     def starts_with_tier(opened: int) -> bool:
         """要素の中身が区分の見出しで始まり、ほかの節を含まないかを返す。下位の見出しは飾りとみなす。"""
-        before = re.sub(_HIDDEN, " ", html[opened:heading.start()], flags=re.IGNORECASE | re.DOTALL)
+        before = html[opened:heading.start()]
         titles = [h for h in _HEADING.finditer(before) if int(h[1]) <= level]
         lead = before[:titles[0].start()] if titles else before
         return not _has_rates(lead) and all(_is_tier_heading(h) for h in titles)
@@ -187,16 +199,14 @@ def _tier_section_end(html: str, heading: re.Match[str]) -> int:
     end = next((h.start() for h in _HEADING.finditer(html, start) if int(h[1]) <= level), len(html))
     depth = 0
     for tag in _CONTAINER_TAG.finditer(html, start, end):
-        if tag[2] is None:
-            continue
-        if not tag[2]:
+        if not tag[1]:
             depth += 1
         elif depth:
             depth -= 1
         else:
             if enclosing:
                 enclosing.pop()
-            is_part = tag[3].lower() == "div" and bool(enclosing) and starts_with_tier(enclosing[-1])
+            is_part = tag[2].lower() == "div" and bool(enclosing) and starts_with_tier(enclosing[-1])
             if not is_part and _has_rates(html[start:tag.start()]):
                 return tag.start()
     return end
@@ -455,7 +465,7 @@ def scrape(existing: list[ApiModel] | None = None) -> list[ApiModel]:
         logger.error("OpenAI: ページ取得失敗 %s", exc)
         return _build_fallback(resolver)
 
-    html = _drop_tier_sections(html)
+    html = _drop_tier_sections(_visible_html(html))
     models = []
     for name in _FALLBACKS:
         # ハードコード値ではなく fallback_map を見る（既存のスクレイプ成功値を尊重）

@@ -410,6 +410,18 @@ class TestOpenAI:
             "<div>{name}</div><div>Input: $1.05</div><div>/ GB-day*</div><p>{name} output $19.00</p>",
             "<div>{name}</div><div>Input: $1.05</div><div>per agent&nbsp;session.</div><p>{name} output $19.00</p>",
             "<div>Input $1.05 {name}</div><div>per hour。</div><p>Output $19.00 {name}</p>",
+            # 整形用の空白は、単位や区分を探す範囲を使い切らない。
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent" + " " * 60 + "session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per agent\n" + "\t" * 60 + "session</div>",
+            "<div>Input $1.05 {name}</div><div>per agent" + "&nbsp;" * 60 + "session</div><p>Output $19.00 {name}</p>",
+            "<div>Output $1.05 {name}</div><div>per agent" + " " * 60 + "session</div><p>Input $9.00 {name}</p>",
+            "<p>{name} input: $1.05" + " " * 100 + "Batch</p><p>{name} output $19.00</p>",
+            # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
+            "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
+            "<div>per dedicated long-running background agent session</div>",
+            "<div>Input $1.05 {name}</div><div>per dedicated long-running background agent session</div>"
+            "<p>Output $19.00 {name}</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -477,6 +489,14 @@ class TestOpenAI:
             "<h3>{name}</h3><h4>Input fees</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<h3>{name}</h3><h4>Input cost calculator</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<p>{name} input: $2.10</p><div>{name}</div><h2>Fees</h2><div>Output: $10.10</div>",
+            # 表示されない部分の価格。
+            "<div>{name}</div><template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
+            "<div>{name}</div><template><template></template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
+            "<script type='x'>'{name} input: $2.10'</script><p>{name} output: $10.10</p>",
+            "<style>/* {name} input: $2.10 */</style><p>{name} output: $10.10</p>",
+            "<p>{name} input: $2.10</p><!-- <p>{name} output: $10.10</p> -->",
+            # 表示されない見出しを除いても、表示される見出しは節の境界のまま。
+            "<div>{name}</div><template><h2>A</h2></template><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
         ],
     )
     def test_missing_price_is_not_taken_from_another_field(self, own):
@@ -678,6 +698,18 @@ class TestOpenAI:
             "<div>{name} output: $15.10</div><div>Per hour. Limits apply.</div>",
             "<div>{name}</div><div>Input: $3.10</div><div>Per minute limits apply to requests.</div>"
             "<div>{name} output: $15.10</div><div>Per image. Once a month.</div>",
+            # 表示されない部分の見出しは、節の境界ではない。
+            "<div>{name}</div><template><h2>Fees</h2></template><div>Input: $3.10</div>"
+            "<div>{name}</div><script>'<h2>Fees</h2>'</script><div>Output: $15.10</div>",
+            "<div>{name}</div><style>/* <h2>Fees</h2> */</style><div>Input: $3.10</div>"
+            "<div>{name}</div><!-- <h2>Fees</h2> --><div>Output: $15.10</div>",
+            "<div>{name}</div><template><template><p>A</p></template><h2>Fees</h2></template><div>Input: $3.10</div>"
+            "<p>{name} output: $15.10</p>",
+            # 名前が似ているだけの要素は、表示される。
+            "<style-guide><p>{name} input: $3.10</p></style-guide><style></style>"
+            "<template-card><p>{name} output: $15.10</p></template-card><template></template>",
+            # 整形用の空白は、価格を探す範囲を使い切らない。
+            "<div>{name}</div>\n" + " " * 100 + "<div>Input: $3.10</div><p>{name} output:" + "&nbsp;" * 30 + "$15.10</p>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -694,6 +726,8 @@ class TestOpenAI:
             "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
             "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",
             "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
+            "hidden-heading-template-script", "hidden-heading-style-comment", "hidden-heading-nested-template",
+            "similar-element-names", "formatting-whitespace",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):
