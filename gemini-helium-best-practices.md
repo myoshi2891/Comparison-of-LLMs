@@ -126,6 +126,11 @@ pip install --upgrade google-genai
 export GEMINI_API_KEY="your-api-key"
 ```
 
+**Google Cloud 側の API を使う場合**: Step 7 の動画の例は、`genai.Client(enterprise=True, project=..., location=...)` で接続します。この例は `GEMINI_API_KEY` だけでは動きません。次の2つを用意してください。
+
+- **ADC(アプリケーションのデフォルト認証情報)**([S2]): 手元の環境では `gcloud auth application-default login` で設定します。
+- **バケットへのアクセス権**: `gs://` で指定するファイルを読み取れる権限です。
+
 ### Python
 
 ```python
@@ -466,6 +471,8 @@ for chunk in (meta.grounding_chunks or []) if meta else []:
 
 **注意**: AI Studio / Gemini API の無料枠では、Search グラウンディングは使えません。有料枠は月5,000件まで無料(Gemini 3 以降で共有)、超過分は1,000件あたり $14 です([S3])。この件数は、Gemini へのリクエスト数ではなく、モデルが実行した**検索クエリの数**です。1回のリクエストで複数の検索クエリが実行され、それぞれに課金されることがあります([S2] [S3])。リクエスト数だけでは費用を見積もれないため、1リクエストあたりの検索クエリ数も測ってください。
 
+有料枠の検索には、月間の無料件数とは別に、1日の上限もあります。既定では**1プロジェクトあたり1日1,500リクエスト**です。足りない場合は、AI Studio から引き上げを申請できます([S18])。
+
 ---
 
 ## Step 7. マルチモーダル入力
@@ -484,6 +491,7 @@ for chunk in (meta.grounding_chunks or []) if meta else []:
 from google import genai
 from google.genai import types
 
+# ADC と、バケットの読み取り権限が必要(Step 2 を参照)
 client = genai.Client(enterprise=True, project="PROJECT_ID", location="global")
 
 clip = types.Part(
@@ -553,7 +561,8 @@ if finish_reason != types.FinishReason.STOP:
 
 ### 暗黙的キャッシュ
 
-- 4,096 トークン以上の共通の先頭部分に自動適用され、読み取りは95%割引です([S2])。
+- 4,096 トークン以上の共通の先頭部分が、自動でキャッシュの**対象**になります。ヒットした分の読み取りは95%割引です([S2])。
+- ヒットと割引は保証されません。保存はベストエフォートで、次のリクエストの前に破棄されることがあります([S17])。
 - 明示的キャッシュ(`cached_content`)は使えません。
 - 先頭部分に時刻やリクエスト ID など、毎回変わる値を混ぜないでください(推奨)。
 - ヒット量は `usage_metadata.cached_content_token_count` で確認します。
@@ -826,6 +835,8 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 | [S4] | Google DeepMind モデルカード | https://deepmind.google/models/model-cards/gemini-helium/ |
 | [S5] | Google Cloud モデル仕様ページ | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium |
 | [S6] | プロンプト設計戦略(Gemini 共通) | https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies |
+| [S17] | AI Studio: コンテキストキャッシュ | https://aistudio.google.com/docs/caching |
+| [S18] | AI Studio: Google 検索によるグラウンディング | https://aistudio.google.com/docs/google-search |
 
 ### 第三者・開発者
 
@@ -865,3 +876,5 @@ Google が選んで掲載した事例のため、好意的な内容に偏る可�
 [S14]: https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
 [S15]: https://roo.beehiiv.com/p/gemini-4-helium
 [S16]: https://grayswan.ai/hazards/prompt-injection
+[S17]: https://aistudio.google.com/docs/caching
+[S18]: https://aistudio.google.com/docs/google-search
