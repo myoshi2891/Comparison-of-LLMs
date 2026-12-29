@@ -7505,6 +7505,111 @@ test("matches the elements of an argument list to the parameters one by one", ()
 	assert.equal(laterNoteStatus(`let g = {}; function f(w) { ${run} } ${doubling} f(...a39); g.createElement = null;`), 1, "doubling lists");
 });
 
+test("finds the name a function is called by through computed keys, escapes and long comments", () => {
+	const use = "window[key](0, 0);";
+	const own = "parser.eval('1');";
+	const run = "w.eval(code);";
+	const gap = `/* ${"x".repeat(300)} */`;
+	const foreign = [
+		`const o = { ["run"](parser) { ${own} } }; o.run(maker); use(window);`,
+		`const o = { ["run"]: function (parser) { ${own} } }; o.run(maker); use(window);`,
+		`const o = { "r\\u0075n"(parser) { ${own} } }; o.run(maker); use(window);`,
+		// 名前が分からないメソッドでも、メンバーではない関数の呼び出しでは動かない。
+		`const o = { [k](parser) { ${own} } }; o.run(maker); use(window);`,
+		`const f = ${gap} function (parser) { ${own} }; f(maker); use(window);`,
+		`const o = { run${gap}(parser) { ${own} } }; o.run(maker); use(window);`,
+	];
+	const genuine = [
+		`const o = { ["run"](w) { ${run} } }; o.run(window);`,
+		`const o = { [("run")](w) { ${run} } }; o.run(window);`,
+		`const o = { [\`run\`](w) { ${run} } }; o.run(window);`,
+		`const o = { ["r\\u0075n"](w) { ${run} } }; o.run(window);`,
+		`const o = { ["run"]: function (w) { ${run} } }; o.run(window);`,
+		`const o = { ["run"]: (w) => { ${run} } }; o.run(window);`,
+		// 値が決まらないキーは、どのメンバーの名前にもなり得る。
+		`const o = { [k](w) { ${run} } }; o.run(window);`,
+		`const o = { ["r" + "un"](w) { ${run} } }; o.run(window);`,
+		`const o = { [\`r\${ k }\`](w) { ${run} } }; o.run(window);`,
+		`const o = { [k]: function (w) { ${run} } }; o.run(window);`,
+		`const o = {}; o[k] = function (w) { ${run} }; o.run(window);`,
+		`const o = { [k](w) { ${run} } }; const { run } = o; run(window);`,
+		`const o = { [k](w) { ${run} } }; o.call(window);`,
+		// 条件式のコロンの前は、関数の名前ではない。
+		`const g = ok ? n : function (w) { ${run} }; g(window);`,
+		// エスケープを含む名前は、実行時の名前で比べる。
+		`const o = { "r\\u0075n"(w) { ${run} } }; o.run(window);`,
+		`const o = { 'r\\x75n': function (w) { ${run} } }; o.run(window);`,
+		`const o = {}; o["r\\u0075n"] = function (w) { ${run} }; o.run(window);`,
+		`const o = { 'a\\'b'(w) { ${run} } }; const g = o["a'b"]; g(window);`,
+		// 空白に置き換えられた長いコメントは、名前を探す範囲を使い切らない。
+		`const f = ${gap} function (w) { ${run} }; f(window);`,
+		`const f ${gap} = (w) => { ${run} }; f(window);`,
+		`const f = async ${gap} function (w) { ${run} }; f(window);`,
+		`function f${gap}(w) { ${run} } f(window);`,
+		`function ${gap} f(w) { ${run} } f(window);`,
+		`const o = { run${gap}(w) { ${run} } }; o.run(window);`,
+		`const o = { run: ${gap} function (w) { ${run} } }; o.run(window);`,
+		`const ${"n".repeat(300)} = function (w) { ${run} }; ${"n".repeat(300)}(window);`,
+	];
+	for (const body of foreign) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
+	}
+	for (const body of genuine) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `may be global: ${body}`);
+	}
+	const detached = `const o = { run() { this.eval(code); } }; const go = o["r\\u0075n"]; go();`;
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${detached} ${use}`, false), true, "escaped mention");
+});
+
+test("reads call, apply and bind as adapters and as an object's own methods", () => {
+	const use = "window[key](0, 0);";
+	const own = "parser.eval('1');";
+	const run = "w.eval(code);";
+	const foreign = [
+		// 文字列で書いた call と apply も、最初の引数は this になる。
+		`function f(parser) { ${own} } f["call"](window, maker);`,
+		`function f(parser) { ${own} } f["apply"](window, [maker]);`,
+		`function f(parser) { ${own} } f["c\\u0061ll"](window, maker);`,
+		`function f(parser) { ${own} } f["ca" + "ll"](null, maker); use(window);`,
+		`const o = { call(parser) { ${own} } }; o.call(maker); use(window);`,
+		`const o = { call(parser, a) { ${own} } }; o.call(maker, window);`,
+		`lib.call(maker, function (parser) { ${own} }); use(window);`,
+		"const o = { run() { this.eval(code); } }; o.run['call'](o);",
+		"const o = { call() { this.eval(code); } }; o.call(window);",
+	];
+	const genuine = [
+		`function f(w) { ${run} } f["call"](null, window);`,
+		`function f(a, w) { ${run} } f?.["call"](null, 1, window);`,
+		`function f(w) { ${run} } f[\`call\`](null, window);`,
+		`function f(w) { ${run} } f["c\\u0061ll"](null, window);`,
+		`function f(w) { ${run} } f["apply"](null, [window]);`,
+		`function f(a, w) { ${run} } const g = f["bind"](null, 1); g(window);`,
+		`(function (w) { ${run} })["call"](null, window);`,
+		"const o = { run() { this.eval(code); } }; o.run['call'](window);",
+		// 値が決まらないキーは、call や apply にもなり得る。
+		`function f(w) { ${run} } f["ca" + "ll"](null, window);`,
+		`function f(w) { ${run} } f["app" + "ly"](null, [window]);`,
+		`function f(a, w) { ${run} } const g = f["bi" + "nd"](null, 1); g(window);`,
+		// 同じ名前の、オブジェクト自身のメソッド。
+		`const o = { call(w) { ${run} } }; o.call(window);`,
+		`const o = { call(w) { ${run} } }; o["call"](window);`,
+		`const o = { call(a, w) { ${run} } }; o.call(1, window);`,
+		`const o = { apply(w) { ${run} } }; o.apply(window);`,
+		`const o = { bind(w) { ${run} } }; o.bind(window);`,
+		"const o = { call() { this.eval(code); } }; Object.assign(window, o); window.call(parser);",
+		// 関数と並べて渡した値は、最初の引数でもその関数に届き得る。
+		`lib.call(window, function (w) { ${run} });`,
+		`lib["call"](window, function (w) { ${run} });`,
+		`lib.bind(window, (w) => { ${run} });`,
+	];
+	for (const body of foreign) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
+	}
+	for (const body of genuine) {
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `may be global: ${body}`);
+	}
+});
+
 test("exempts eval on a method's this only when no call can give it the global object", () => {
 	const use = "window[key](0, 0);";
 	const o = "const o = { a: 1, run() { this.eval(code); } };";
@@ -7520,6 +7625,11 @@ test("exempts eval on a method's this only when no call can give it the global o
 		"const o = { go() { this.run(); }, run() { this.eval(code); } }; o.go();",
 		"const o = { run() { this.run(); this.eval(code); } }; o.run();",
 		"const o = { get run() { return this.eval(code); } }; use(o.run);",
+		// 明示した this は、それを囲むメソッドの受け手になる。
+		"const o = { go() { this.run.call(this); }, run() { this.eval(code); } }; o.go();",
+		"const o = { go() { this.run.apply((this), arguments); }, run() { this.eval(code); } }; o.go();",
+		"const o = { go() { rows.forEach(() => { this.run.call(this); }); }, run() { this.eval(code); } }; o.go();",
+		"const o = { run() { this.eval(code); this.run.call(this); } }; o.run();",
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `own receiver: ${body}`);
 	}
@@ -7544,6 +7654,11 @@ test("exempts eval on a method's this only when no call can give it the global o
 		`${o} Object.assign(window, o); run();`,
 		`${o} const w = window; w.run = 1; w.run();`,
 		"const o = { go() { this.run(); }, run() { this.eval(code); } }; o.go.call(window);",
+		"const o = { go() { this.run.call(this); }, run() { this.eval(code); } }; o.go.call(window);",
+		"const o = { go() { this.run.call(this); }, run() { this.eval(code); } }; const go = o.go; go();",
+		`${o} o.run.call(this);`,
+		`${o} function go() { o.run.call(this); } go();`,
+		`${o} const args = [this]; const p = { go() { o.run.call(...args); } }; p.go();`,
 	]) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), true, `global receiver: ${body}`);
 	}

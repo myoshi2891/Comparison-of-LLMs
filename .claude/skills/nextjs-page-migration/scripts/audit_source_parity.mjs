@@ -373,6 +373,8 @@ function expressionEnd(src, start, budget = null) {
 
 const ARROW_VALUE_RE = /^\s*(?:async(?![\p{ID_Continue}$])\s*)?(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|[\p{ID_Continue}$]+)\s*=>/u;
 const FUNCTION_VALUE_RE = /^\s*(?:async\s+)?function(?![\p{ID_Continue}$])/u;
+// `function`, with its name if it has one, right before the parameters.
+const KEYWORD_HEAD_RE = /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u;
 const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.test(text);
 
 /**
@@ -389,8 +391,30 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     const end = endBefore(accessAt);
     return executable[end - 1] === "?" ? endBefore(end - 1) : end;
   };
-  const textBefore = pos => executable.slice(Math.max(0, pos - 256), pos);
-  const { parenOpen, parenClose, braceParent } = pairCodeDelimiters(executable);
+  // The source with each run of whitespace as one character, so that a long comment, which is masked to spaces, does
+  // not use up the text that is looked at before a position.
+  const compactSource = executable.replace(/\s+/g, run => run[0]);
+  const compactLengths = new Uint32Array(executable.length + 1);
+  const compactStarts = [];
+  for (let k = 0; k < executable.length; k++) {
+    if (k === 0 || !/\s/.test(executable[k]) || !/\s/.test(executable[k - 1])) compactStarts.push(k);
+    compactLengths[k + 1] = compactStarts.length;
+  }
+  const textBefore = pos => compactSource.slice(Math.max(0, compactLengths[pos] - 256), compactLengths[pos]);
+  // Where the match of `re`, which ends at `pos`, starts in the source, or -1.
+  const startBefore = (pos, re) => {
+    const text = textBefore(pos);
+    const index = text.search(re);
+    return index < 0 ? -1 : compactStarts[compactLengths[pos] - text.length + index];
+  };
+  const { parenOpen, parenClose, braceParent, bracketOpen } = pairCodeDelimiters(executable);
+
+  // The value of the string literal that fills a span, or undefined for any other expression. String contents are
+  // masked in `executable`, unlike the code in a template.
+  const stringValue = (from, to) => {
+    const { lo, hi } = stripOuterParensSpan(executable, from, to, parenClose);
+    return /^(['"\x60])\s*\1$/.test(executable.slice(lo, hi)) ? decodeStaticStringKey(rawSource.slice(lo, hi)) : undefined;
+  };
 
   const isSpread = arg => /^\s*\.\.\./.test(arg);
 
@@ -453,8 +477,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   const listedArguments = (list = "") =>
     /^\s*(?:(?:null|undefined|void\s+0)\s*)?$/.test(list) ? [] : expandSpreads([`...${list}`]);
 
-  // Every call by its opening parenthesis, through `call`, `apply` and `bind` too. `name` is the last name of the
-  // callee, empty for a callee in parentheses, a function literal, the result of a call or a computed member.
+  // Every call by its opening parenthesis. `name` is the last name of the callee, empty for a callee in parentheses, a
+  // function literal, the result of a call or a computed member. A call through `call`, `apply` or `bind` is the call
+  // of the function before it, and `asMethod` the same call of an object's own method with that name. `computedOn` is
+  // the name whose member is called by a key that is not known.
   let callCache = null;
   const calls = () => {
     if (callCache) return callCache;
@@ -468,12 +494,18 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       // A call cannot be followed by `{` on the same line; that is the header of a method.
       if (/^(?:[^\S\r\n\u2028\u2029]*\{|\s*=>)/.test(executable.slice(close + 1, close + 256))) continue;
       let start = identifierRunStart(executable, end - 1);
-      let args = expandSpreads(splitTopLevelCommas(executable.slice(open + 1, close)));
+      const written = splitTopLevelCommas(executable.slice(open + 1, close));
+      let args = expandSpreads(written);
       let invoker = "";
       let receiver;
-      if (/^(?:call|apply|bind)$/.test(executable.slice(start, end)) && isSpacedMemberName(executable, start)) {
-        invoker = executable.slice(start, end);
-        end = receiverEnd(executable.lastIndexOf(".", start));
+      let asMethod = null;
+      const bracket = executable[end - 1] === "]" ? bracketOpen.get(end - 1) : undefined;
+      const key = bracket === undefined ? executable.slice(start, end) : stringValue(bracket + 1, end - 1);
+      const accessAt = bracket ?? (isSpacedMemberName(executable, start) ? executable.lastIndexOf(".", start) : -1);
+      if (accessAt >= 0 && /^(?:call|apply|bind)$/.test(key)) {
+        asMethod = { end, name: key, isMember: true, invoker, args: [...args] };
+        invoker = key;
+        end = receiverEnd(accessAt);
         start = identifierRunStart(executable, end - 1);
         // An unknown spread stays where it is, since it can hold the arguments after it too.
         const takeArgument = () => (isSpread(args[0]) ? args[0] : args.shift());
@@ -482,10 +514,22 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
         receiver = takeArgument();
         if (invoker === "apply") args = listedArguments(takeArgument());
       }
-      callCache.set(open, { open, close, start, end, name: executable.slice(start, end), invoker, receiver, args });
+      const computedOn = bracket !== undefined && key === undefined
+        ? executable.slice(identifierRunStart(executable, receiverEnd(bracket) - 1), receiverEnd(bracket))
+        : undefined;
+      callCache.set(open, {
+        open, close, start, end, name: executable.slice(start, end), isMember: isSpacedMemberName(executable, start),
+        invoker, receiver, hasSpread: written.some(isSpread), args, asMethod, computedOn,
+      });
     }
     return callCache;
   };
+
+  // The calls in both readings, and the one whose callee ends at a position.
+  let readingCache = null;
+  const callReadings = () => readingCache ??= Array.from(calls().values()).flatMap(call => call.asMethod ? [call, call.asMethod] : [call]);
+  let calleeCache = null;
+  const callOfCallee = end => (calleeCache ??= new Map(callReadings().map(call => [call.end, call]))).get(end);
 
   // Names that may hold a function other than one written where they are defined: parameters, patterns, loop
   // variables and names or properties given any other value.
@@ -513,15 +557,23 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return unknownCache.has(name);
   };
 
-  // Mentions of a member or variable name, also as a whole string (`o['run']`).
+  // Mentions of a member or variable name, also as a whole string (`o['run']`), whose escapes are decoded.
+  let stringCache = null;
   const mentionsOf = name => {
+    if (!stringCache) {
+      stringCache = new Map();
+      for (const m of executable.matchAll(/(['"\x60])\s*\1/g)) {
+        const mention = { at: m.index, end: m.index + m[0].length, quoted: true };
+        const value = decodeStaticStringKey(rawSource.slice(mention.at, mention.end));
+        if (stringCache.has(value)) stringCache.get(value).push(mention);
+        else stringCache.set(value, [mention]);
+      }
+    }
     // A quoted name can hold any character.
     const id = name.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
     return [
       ...Array.from(executable.matchAll(new RegExp(`(?<!${IDENT_CONT})${id}(?!${IDENT_CONT})`, "gu")), m => ({ at: m.index, end: m.index + name.length, quoted: false })),
-      // Inside another string or a comment the quote itself is masked.
-      ...Array.from(rawSource.matchAll(new RegExp(`(['"\x60])${id}\\1`, "gu")), m => ({ at: m.index, end: m.index + m[0].length, quoted: true }))
-        .filter(m => executable[m.at] === rawSource[m.at]),
+      ...(stringCache.get(name) ?? []),
     ];
   };
 
@@ -532,8 +584,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   };
 
   /**
-   * How a function can be called: `names` it is defined under, `escapes` where its value goes somewhere else than into
-   * a call of it, and `isInvoked` for the call of the function literal itself.
+   * How a function can be called: `names` it is defined under, `hasUnknownName` when one of them is a computed key that
+   * is not known, `escapes` where its value goes somewhere else than into a call of it, and `isInvoked` for the call of
+   * the function literal itself.
    */
   const describeCache = new Map();
   const describeFunction = fn => {
@@ -541,18 +594,27 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     // The scan for scopes starts a function with a non-ASCII name or patterned parameters at its `(`.
     const isKeywordStart = /^function(?![\p{ID_Continue}$])/u.test(executable.slice(fn.start, fn.start + 10));
     const open = isKeywordStart ? executable.indexOf("(", fn.start) : fn.start;
-    const head = textBefore(open);
     const isArrow = /=>\s*$/.test(executable.slice(fn.start, fn.body));
-    const keyword = isArrow ? null : /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u.exec(head);
+    const keyword = isArrow ? null : KEYWORD_HEAD_RE.exec(textBefore(open));
     const names = new Set();
+    let hasUnknownName = false;
     const escapes = [];
-    // Adds the name, plain or quoted, that `re` finds right before `pos`. String contents are masked in `executable`.
-    const addNameBefore = (pos, re) => {
-      const found = re.exec(textBefore(pos))?.indices.slice(1).find(span => span !== undefined);
-      if (!found) return false;
-      const offset = pos - textBefore(pos).length;
-      names.add(rawSource.slice(offset + found[0], offset + found[1]).replace(/^['"\x60]|['"\x60]$/g, ""));
-      return true;
+    // The name that ends at `pos`: plain, quoted or a computed key, whose `value` is undefined when it is not known.
+    const nameBefore = pos => {
+      const end = endBefore(pos);
+      const bracket = bracketOpen.get(end - 1);
+      if (bracket !== undefined) return { at: bracket, value: stringValue(bracket + 1, end - 1) };
+      const quoteAt = /['"\x60]/.test(executable[end - 1]) ? executable.lastIndexOf(executable[end - 1], end - 2) : -1;
+      if (quoteAt >= 0) return { at: quoteAt, value: stringValue(quoteAt, end) };
+      const at = identifierRunStart(executable, end - 1);
+      return at < end ? { at, value: executable.slice(at, end) } : null;
+    };
+    const addName = name => {
+      if (name.value !== undefined) names.add(name.value);
+      else {
+        hasUnknownName = true;
+        escapes.push(fn.start);
+      }
     };
     // A function in an object literal goes where the object goes.
     const addObjectEscape = () => {
@@ -562,11 +624,15 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     };
     let isInvoked = () => false;
     if (!isArrow && !keyword) {
-      if (addNameBefore(open, /([\p{ID_Continue}$]+|(?:'[^']*'|"[^"]*"|\x60[^\x60]*\x60))\s*$/du)) addObjectEscape();
-      else escapes.push(fn.start);
+      const name = nameBefore(open);
+      if (name) {
+        addName(name);
+        addObjectEscape();
+      } else escapes.push(fn.start);
     } else {
-      let start = keyword ? open - head.length + keyword.index : fn.start;
-      start -= /(?<![\p{ID_Continue}$.])async\s*$/u.exec(textBefore(start))?.[0].length ?? 0;
+      let start = keyword ? startBefore(open, KEYWORD_HEAD_RE) : fn.start;
+      const asyncAt = startBefore(start, /(?<![\p{ID_Continue}$.])async\s*$/u);
+      if (asyncAt >= 0) start = asyncAt;
       if (keyword?.[1]) names.add(keyword[1]);
       isInvoked = call => {
         if (executable[call.end - 1] === "}") return call.end === fn.end;
@@ -576,11 +642,18 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
         return lo === start && hi === fn.end;
       };
       const isCalledHere = Array.from(calls().values()).some(call => call.invoker !== "bind" && isInvoked(call));
-      const isAssigned = !isCalledHere &&
-        addNameBefore(start, /(?:([\p{ID_Continue}$]+)|\[\s*('[^']*'|"[^"]*"|\x60[^\x60]*\x60)\s*\])\s*(?:\|\||&&|\?\?)?=[\s(]*$/du);
-      const isProperty = !isCalledHere && !isAssigned &&
-        addNameBefore(start, /[{,]\s*([\p{ID_Continue}$]+|'[^']*'|"[^"]*"|\x60[^\x60]*\x60)\s*:[\s(]*$/du);
-      if (isProperty) addObjectEscape();
+      const equalsAt = isCalledHere ? -1 : startBefore(start, /(?:\|\||&&|\?\?)?=[\s(]*$/);
+      const assigned = equalsAt < 0 ? null : nameBefore(equalsAt);
+      const colonAt = isCalledHere || assigned ? -1 : startBefore(start, /:[\s(]*$/);
+      const property = colonAt < 0 ? null : nameBefore(colonAt);
+      const isAssigned = assigned !== null;
+      // Not the colon of a conditional, a label or a `case`.
+      const isProperty = property !== null && /[{,]\s*$/.test(textBefore(property.at));
+      if (isAssigned) addName(assigned);
+      if (isProperty) {
+        addName(property);
+        addObjectEscape();
+      }
       if (!isCalledHere && !isAssigned && !isProperty && !(keyword?.[1] && isDeclarationPosition(executable, start))) escapes.push(fn.start);
     }
     for (const name of names) {
@@ -592,7 +665,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
         }
       }
     }
-    const description = { names, escapes, isInvoked };
+    const description = { names, hasUnknownName, escapes, isInvoked };
     describeCache.set(fn, description);
     return description;
   };
@@ -615,7 +688,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     if (scopes.some(fn => describeFunction(fn).names.has(inside.name))) return [];
     const args = [];
     for (let call = inside; call; ) {
-      args.push(...call.args);
+      args.push(...call.args, ...(call.asMethod?.args ?? []));
       const dot = endBefore(call.start) - 1;
       const end = executable[dot] === "." ? receiverEnd(dot) : 0;
       call = executable[end - 1] === ")" ? calls().get(parenOpen.get(end - 1)) : undefined;
@@ -627,13 +700,17 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   const argumentsFor = (fn, name) => {
     const index = parameters(fn).findIndex(param => collectDeclaredBindings(param, 0, false, false).some(b => b.name === name));
     if (index < 0) return [];
-    const { names, escapes, isInvoked } = describeFunction(fn);
+    const { names, hasUnknownName, escapes, isInvoked } = describeFunction(fn);
     // `bind` may fill the first parameters, which moves the arguments of a later call.
-    const isShifted = escapes.length > 0 && Array.from(calls().values()).some(call => call.invoker === "bind" && (names.has(call.name) || isInvoked(call)));
+    const isShifted = escapes.length > 0 && callReadings().some(call =>
+      names.has(call.computedOn) || (call.invoker === "bind" && (names.has(call.name) || isInvoked(call))));
     const values = escapes.flatMap(argumentsBeside);
-    for (const call of calls().values()) {
+    for (const call of callReadings()) {
+      // The unknown key may be `call` or `apply`, which move the arguments.
+      if (names.has(call.computedOn)) values.push(...call.args);
       const isDirect = names.has(call.name) || isInvoked(call);
-      if (!isDirect && (escapes.length === 0 || !isUnresolvedCall(call))) continue;
+      // A method whose name is not known may be the one that any member call runs.
+      if (!isDirect && !(hasUnknownName && call.isMember) && (escapes.length === 0 || !isUnresolvedCall(call))) continue;
       const spread = call.args.findIndex(isSpread);
       // An unknown list can hold any of the arguments from its place on.
       if (spread >= 0 && spread <= index) values.push(call.args[spread]);
@@ -699,13 +776,14 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       const nameEnd = quoted ? end + (/^\s*\]/.exec(after)?.[0].length ?? 0) : end;
       const accessAt = quoted ? endBefore(at) - 1 : isSpacedMemberName(executable, at) ? executable.lastIndexOf(".", at) : -1;
       const isMember = quoted ? executable[accessAt] === "[" && nameEnd > end : accessAt >= 0;
-      const use = /^\s*(?:\?\.\s*)?(?:(?:\.\s*)?(call|apply|bind)\s*(?:\?\.\s*)?)?\(/.exec(executable.slice(nameEnd, nameEnd + 256));
-      const call = use ? calls().get(nameEnd + use[0].length - 1) : undefined;
+      const call = callOfCallee(nameEnd);
       // The header of a method with this name, here or in another object.
-      if (use && !call && !isMember) return false;
+      if (!call && !isMember && /^\s*\(/.test(executable.slice(nameEnd, nameEnd + 256))) return false;
       if (!isMember) return quoted || !isOwnFunction;
       if (!call) return true;
       if (call.invoker === "") return readsFromGlobal(accessAt, onMethod);
+      // A `this` that comes from a named list belongs to another place.
+      if (!call.hasSpread && /^[\s(]*this[\s)]*$/.test(call.receiver)) return isGlobalThis(call.open, onMethod);
       return /^\s*(?:null|undefined|void\b[\s\S]*)?\s*$/.test(call.receiver) || mayBeGlobal(call.receiver);
     };
     return mentionsOf(name).some(isUnprovenUse);
@@ -731,17 +809,19 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     if (isSpacedMemberName(executable, start)) {
       return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod);
     }
-    if (name === "this") {
-      // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
-      const owner = scopes.filter(f => f.start < start && start < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
-      // A method body starts on the line of its `)`; a block on the next line may follow a call instead.
-      if (!owner || executable[owner.start] !== "(" || !/\)[^\S\r\n\u2028\u2029]*$/.test(executable.slice(owner.start, owner.body))) return true;
-      const method = /[{,]\s*(?:(async|get|set)\s+)?(?:\*\s*)?(?!function(?![\p{ID_Continue}$]))([\p{ID_Continue}$]+)$/u.exec(executable.slice(0, owner.start).trimEnd());
-      if (!method) return true;
-      // An accessor always runs on the object it is read from.
-      return method[1] !== "get" && method[1] !== "set" && onMethod(owner, method[2]);
-    }
-    return mayBeGlobal(name);
+    return name === "this" ? isGlobalThis(start, onMethod) : mayBeGlobal(name);
+  };
+
+  /** Whether `this` at `pos` may be the global object. */
+  const isGlobalThis = (pos, onMethod) => {
+    // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
+    const owner = scopes.filter(f => f.start < pos && pos < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
+    // A method body starts on the line of its `)`; a block on the next line may follow a call instead.
+    if (!owner || executable[owner.start] !== "(" || !/\)[^\S\r\n\u2028\u2029]*$/.test(executable.slice(owner.start, owner.body))) return true;
+    const method = /[{,]\s*(?:(async|get|set)\s+)?(?:\*\s*)?(?!function(?![\p{ID_Continue}$]))([\p{ID_Continue}$]+)$/u.exec(executable.slice(0, owner.start).trimEnd());
+    if (!method) return true;
+    // An accessor always runs on the object it is read from.
+    return method[1] !== "get" && method[1] !== "set" && onMethod(owner, method[2]);
   };
 
   return { mayBeGlobal, readsFromGlobal };
