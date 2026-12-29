@@ -390,6 +390,18 @@ class TestOpenAI:
             "<div>Output $1.05 {name}</div><h4>per hour</h4><p>Input $9.00 {name}</p>",
             # 単位だけの見出しの後ろにも金額があると、どちらの価格の単位か決められない。
             "<h3>{name}</h3><div>Input: $1.05</div><h4>Per image</h4><div>$0.04</div><p>{name} output $19.00</p>",
+            # 単位の後ろの &nbsp; は空白と同じ。
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour&nbsp;</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>(per 1K tokens&nbsp;)&nbsp;</div>",
+            # 1 語だけの単位は、名前を問わない。
+            "<div>{name}</div><div>Input: $1.05</div><div>per session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per day</div>",
+            "<div>{name}</div><div>Input: $1.05</div><div>/&nbsp;<b>GB-day</b></div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>Per 1K lookups</h4>",
+            "<div>Input $1.05 {name}</div><div>per session</div><p>Output $19.00 {name}</p>",
+            # 2 語以上は、単位の名前で終わるもの。
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per user per month</div>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -448,6 +460,8 @@ class TestOpenAI:
             "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M tokens input (text): TBD</p>",
             "<p>{name} Input: TBD, $10.10 / 1M output: standard</p><p>{name} output: $10.10</p>",
             "<p>{name} Input: TBD, $0.21 / 1M cached input: standard</p><p>{name} output: $10.10</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input USD</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: USD $ TBD</p>",
             # モデル名と価格の間に、別の節の見出しがある。
             "<div>{name}</div><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<div>{name}</div><h2>Fees</h2><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
@@ -510,6 +524,24 @@ class TestOpenAI:
              None),
             ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # 見出しと一部の価格だけを囲む div が閉じても、区分の節は、それを囲む要素が閉じるまで続く。
+            ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section>", None),
+            ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section><div>"
+             + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ("<div><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            ("<ul><li><div><h3>Flex</h3>" + _OTHER_ROWS + "</div>" + _TIER_ROWS + "</li><li>" + _STANDARD_ROWS
+             + "</li></ul>", (3.10, 15.10)),
+            ("<section><h4>New</h4><script>'<h1>Input $1 Output $2</h1>'</script><div><h2>Batch</h2>" + _OTHER_ROWS
+             + "</div>" + _TIER_ROWS + "</section>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<section><h2>Batch</h2>" + _OTHER_ROWS + "<div><h2>Flex</h2>" + _OTHER_ROWS + "</div>" + _TIER_ROWS
+             + "</section>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # 外側の要素が、別の見出しや標準価格で始まる場合は、区分の節ではない。
+            ("<section><h2>Pricing</h2><div><h3>Batch</h3>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS + "</section>",
+             (3.10, 15.10)),
+            ("<section>" + _OTHER_ROWS + "<div><h2>Batch</h2>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS + "</section>",
+             (3.10, 15.10)),
+            ("<div><section><h2>Batch</h2>" + _TIER_ROWS + "</section>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
         ],
     )
     def test_tier_section_is_not_standard(self, page, expected):
@@ -599,6 +631,14 @@ class TestOpenAI:
             "<p>{name} input: $3.10 / 1M tokens Output: $<b>15.10</b></p><p>{name} output: $15.10</p>",
             "<p>{name} input: $3.10 / 1M tokens Cached input: <b>$</b> 0.31</p><p>{name} output: $15.10</p>",
             "<p>{name} output: $15.10 / 1M tokens Input (text) $&nbsp;<span>3.10</span></p><p>{name} input: $3.10</p>",
+            # 次の欄の金額に、通貨の表記が付いている並び。
+            "<p>{name} input: $3.10 / 1M tokens Output: USD $15.10</p><p>{name} output: $15.10</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input USD: US$3.10</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input <b>USD</b>&nbsp;$0.31</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Batch: USD $1.55</p><p>{name} output: $15.10</p>",
+            # 新しい単位の名前で始まる説明文も、価格の単位ではない。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
+            "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -613,6 +653,8 @@ class TestOpenAI:
             "price-in-heading", "next-field-split-divs",
             "cost-heading", "cost-only-heading", "later-heading-unit", "standard-unit-heading",
             "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
+            "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",
+            "later-block-session-prose",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):

@@ -60,22 +60,29 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 # 100 万トークンあたりの標準価格ではない価格を除く。
 # - 単位は、価格の直後にあるものだけを見る（後ろの "60 requests per minute" などは価格の単位ではない）。
 #   次のブロックや見出しは、単位だけが書かれている場合に限り、価格の単位とみなす（"Per image pricing is separate" などは除く）。
+#   1 語だけの単位（"per session" など）は名前を問わず、2 語以上は単位の名前で終わるものを単位とみなす。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
 _UNIT_LEAD = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 _UNIT_NOUN = (
-    r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?)\b"
+    r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?"
+    r"|days?|weeks?|months?|years?|sessions?|containers?|search(?:es)?|files?|users?|seats?)\b"
 )
+_UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
+_ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)\b{_UNIT_SP})?[a-z][a-z\d-]*"
 _UNIT_BLOCK = (
     rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
-    rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|[^<>$:])){{0,40}}?{_UNIT_NOUN}(?:(?!{_BLOCK_TAG})(?:\s|\)|<[^<>]*>))*{_BLOCK_TAG}"
+    rf"(?:{_ONE_WORD_UNIT}|(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|[^<>$:])){{0,40}}?{_UNIT_NOUN})"
+    rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|\)|<[^<>]*>))*{_BLOCK_TAG}"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
+# 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
+_CURRENCY = rf"(?:\busd?\b{_INLINE_SP})?"
 _NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
 _NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|{_BLOCK_TAG}|\b(?:output|cached?)\b")
 _IS_STANDARD = (
     rf"(?!{_UNIT_LEAD}(?:{_OTHER_UNIT})|{_UNIT_BLOCK})"
-    rf"(?!{_NEXT_FIELD_GAP}{_TIER}(?!{_INLINE_SP}(?::{_SP}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$)))"
+    rf"(?!{_NEXT_FIELD_GAP}{_TIER}(?!{_INLINE_SP}(?::{_SP}{_CURRENCY}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$)))"
 )
 
 
@@ -83,11 +90,12 @@ def _not_priced_as(label: str) -> str:
     """単位の後ろのラベルが別の欄を指す価格（"$… / 1M input" など）を除く先読みを返す。
 
     "$… / 1M tokens Input: $…" のように、後ろに自分の金額が続くラベルは、次の欄のものなので除かない。
-    金額は、"$<b>15.10</b>" のように $ と数字の間にタグや空白があってもよい。
+    金額は、"$<b>15.10</b>" のように $ と数字の間にタグや空白があっても、"USD $15.10" のように通貨の表記が付いていてもよい。
     """
     return (
         rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
-        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?(?::{_SP})?\${_INLINE_SP}\.?\d))"
+        rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}(?::{_SP}{_CURRENCY})?"
+        rf"\${_INLINE_SP}\.?\d))"
     )
 
 
@@ -105,7 +113,7 @@ _HEADING = re.compile(r"<h([1-6])\b[^<>]*>(.*?)</h\1\s*>", re.IGNORECASE | re.DO
 _HIDDEN = r"<!--.*?-->|<(script|style|template)\b.*?</\1\s*>"
 # 節を囲み得る要素の開始・終了タグ。表示されない部分の中のタグは数えない。
 _CONTAINER_TAG = re.compile(
-    rf"{_HIDDEN}|<(/?)(?:div|section|article|aside|details|li)\b[^<>]*>",
+    rf"{_HIDDEN}|<(/?)(div|section|article|aside|details|li)\b[^<>]*>",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -118,14 +126,37 @@ def _has_rates(html: str) -> bool:
     return has_labels and len(re.findall(r"\$\.?\d", text)) >= 2
 
 
+def _is_tier_heading(heading: re.Match[str]) -> bool:
+    """見出しが、標準とは別単価の区分だけを示すかを返す。"""
+    title = re.sub(r"<[^<>]*>", " ", heading[2])
+    return bool(re.search(_TIER, title, re.IGNORECASE)) and not re.search(r"\bstandard\b", title, re.IGNORECASE)
+
+
 def _tier_section_end(html: str, heading: re.Match[str]) -> int:
     """区分の見出しに続く節の終わりを返す。
 
     同じか上位の次の見出しと、見出しと節の価格を囲む要素の終了タグの、先にある方。
     価格を含まずに閉じる要素は見出しの飾りとみなし、節の終わりにしない。
+    価格を含む div は節の一部だけを囲むことがあるため、外側の要素も区分の見出しで始まるなら、節はそこまで続く。
     """
+    level = int(heading[1])
+    # 見出しを囲む要素の、開始タグの終わり（内側が後ろ）。
+    enclosing: list[int] = []
+    for tag in _CONTAINER_TAG.finditer(html, 0, heading.start()):
+        if tag[2] == "":
+            enclosing.append(tag.end())
+        elif tag[2] and enclosing:
+            enclosing.pop()
+
+    def starts_with_tier(opened: int) -> bool:
+        """要素の中身が区分の見出しで始まり、ほかの節を含まないかを返す。下位の見出しは飾りとみなす。"""
+        before = re.sub(_HIDDEN, " ", html[opened:heading.start()], flags=re.IGNORECASE | re.DOTALL)
+        titles = [h for h in _HEADING.finditer(before) if int(h[1]) <= level]
+        lead = before[:titles[0].start()] if titles else before
+        return not _has_rates(lead) and all(_is_tier_heading(h) for h in titles)
+
     start = heading.end()
-    end = next((h.start() for h in _HEADING.finditer(html, start) if int(h[1]) <= int(heading[1])), len(html))
+    end = next((h.start() for h in _HEADING.finditer(html, start) if int(h[1]) <= level), len(html))
     depth = 0
     for tag in _CONTAINER_TAG.finditer(html, start, end):
         if tag[2] is None:
@@ -134,8 +165,12 @@ def _tier_section_end(html: str, heading: re.Match[str]) -> int:
             depth += 1
         elif depth:
             depth -= 1
-        elif _has_rates(html[start:tag.start()]):
-            return tag.start()
+        else:
+            if enclosing:
+                enclosing.pop()
+            is_part = tag[3].lower() == "div" and bool(enclosing) and starts_with_tier(enclosing[-1])
+            if not is_part and _has_rates(html[start:tag.start()]):
+                return tag.start()
     return end
 
 
@@ -147,9 +182,7 @@ def _drop_tier_sections(html: str) -> str:
     kept: list[str] = []
     start = 0
     for heading in _HEADING.finditer(html):
-        title = re.sub(r"<[^<>]*>", " ", heading[2])
-        is_tier = re.search(_TIER, title, re.IGNORECASE) and not re.search(r"\bstandard\b", title, re.IGNORECASE)
-        if heading.start() < start or not is_tier:
+        if heading.start() < start or not _is_tier_heading(heading):
             continue
         # 除いた節の前後のレコードがつながらないよう、終端を残す。
         kept += [html[start:heading.start()], "</section>"]
