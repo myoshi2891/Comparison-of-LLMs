@@ -464,7 +464,7 @@ for chunk in (meta.grounding_chunks or []) if meta else []:
         print(chunk.web.title, chunk.web.uri)
 ```
 
-**注意**: AI Studio / Gemini API の無料枠では、Search グラウンディングは使えません。有料枠は月5,000件まで無料(Gemini 3 以降で共有)、超過分は1,000件あたり $14 です([S3])。
+**注意**: AI Studio / Gemini API の無料枠では、Search グラウンディングは使えません。有料枠は月5,000件まで無料(Gemini 3 以降で共有)、超過分は1,000件あたり $14 です([S3])。この件数は、Gemini へのリクエスト数ではなく、モデルが実行した**検索クエリの数**です。1回のリクエストで複数の検索クエリが実行され、それぞれに課金されることがあります([S2] [S3])。リクエスト数だけでは費用を見積もれないため、1リクエストあたりの検索クエリ数も測ってください。
 
 ---
 
@@ -686,7 +686,8 @@ print(review.output_text)
 - [ ] 3.x Flash からの移行では、既定が `medium` から `high` に変わる点を確認した
 - [ ] 動画の `AUTO` と PDF の既定変更の影響を確認した
 - [ ] 旧来の入力64K出力という前提をやめ、合算1Mで設計し直した
-- [ ] long decode を使う場合は SDK を更新した(Cloud の案内では `google-genai` 2.34.0 以上、`AUTO` 動画の既定適用は Python 3.7.0 以上)
+- [ ] long decode を使う場合は、Python SDK の `google-genai` を 2.34.0 以上に更新した(Cloud の案内。GenerateContent と Interactions API で共通)
+- [ ] 動画の処理モードを省略して `AUTO` を既定にする場合は、`google-genai` を GenerateContent なら 3.7.0 以上、Interactions API なら 2.34.0 以上に更新した(Cloud の案内。どちらも SDK の版で、Python 本体の版ではない)
 
 出典: [S2] [S3]
 
