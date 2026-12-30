@@ -99,10 +99,22 @@ _ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)
 _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 # 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
 _DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
+# 単位の後ろに、括弧なしで続く短い条件（"per container with 1 GB RAM"・"per image at high quality"・"per session up to 20 min"）。
+# 説明文の語や文の区切りを含まず、語数に上限を設ける。
+_COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
+_COND_SEP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
+_COND_TOKEN = rf"(?:up{_UNIT_SP}to\b|(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+)"
+_UNIT_CONDITION = rf"{_COND_INTRO}(?:{_COND_SEP}{_COND_TOKEN}){{1,6}}"
+_UNIT_QUALIFIER = rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
+_UNIT_SUFFIX = (
+    rf"{_UNIT_QUALIFIER}*+"
+    rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+)?"
+    rf"(?:(?!{_BLOCK_TAG})(?:[.;。]|&#?\w+;|<[^<>]*>|\s))*"
+)
 _UNIT_BLOCK = (
     rf"(?:(?!{RECORD_END_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
     rf"(?:(?:{_ONE_WORD_UNIT}|{_UNIT_TEXT}{{0,40}}?{_UNIT_NOUN})"
-    rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d.,;。、–—-]|<[^<>]*>))*+"
+    rf"{_UNIT_SUFFIX}"
     rf"{_BLOCK_TAG}|{_UNIT_TEXT}{{41}})"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
