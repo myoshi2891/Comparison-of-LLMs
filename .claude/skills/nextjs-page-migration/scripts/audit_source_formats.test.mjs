@@ -7537,6 +7537,13 @@ test("matches the elements of an argument list to the parameters one by one", ()
 		`function f(a, parser) { ${own} } f.apply(null, [, maker, window]);`,
 		`function f(a, parser) { ${own} } const args = [, maker]; Reflect.apply(f, null, args);`,
 		`function f(parser) { ${own} } f(...[maker, , window]);`,
+		// 配列のイテレーターを置き換えない、自前のイテレーターと next。
+		`const o = { *[Symbol.iterator]() { yield 1; } }; function f(parser) { ${own} } f(...[maker, window]);`,
+		`step.next = go; function f(parser) { ${own} } f(...[maker, window]);`,
+		`const has = Object.prototype.hasOwnProperty; function f(parser) { ${own} } f(...[maker, window]);`,
+		// apply は添字で読むので、イテレーターを置き換えても要素は変わらない。
+		...["f.apply(null, [maker, window]);", "Reflect.apply(f, null, [maker, window]);", "const args = [maker, window]; f.apply(null, args);", "f(maker, window);"]
+			.map(call => `Array.prototype[Symbol.iterator] = go; function f(parser) { ${own} } ${call}`),
 	];
 	const genuine = [
 		`function f(a, w) { ${run} } f(...[1], window);`,
@@ -7587,6 +7594,15 @@ test("matches the elements of an argument list to the parameters one by one", ()
 		`function f(w) { ${run} } f.call(...[null, , 1]);`,
 		`function f(a, w) { ${run} } Reflect.apply(f, null, [1, , 2]);`,
 		`function f(w) { ${run} } const args = [, 1]; f(...args);`,
+		// 展開は、置き換えられた配列のイテレーターが返す値を渡す。
+		...["Array.prototype[Symbol.iterator] = go;", "Array.prototype[Symbol['iterator']] = go;", "const p = [].__proto__, { iterator } = Symbol; p[iterator] = go;",
+			"Object.defineProperty(Array.prototype, Symbol.iterator, { value: go });", "Object.assign(Object.getPrototypeOf([]), { [Symbol.iterator]: go });",
+			"const p = Array.prototype; p[Object.getOwnPropertySymbols(p)[0]] = go;", "const p = Array['prototype']; p[Reflect.ownKeys(p).pop()] = go;",
+			"Object.getPrototypeOf([].values()).next = go;", "[].values().__proto__['next'] = go;"]
+			.map(write => `${write} function f(w) { ${run} } f(...[1]);`),
+		...["f(1, ...[2]);", "f(...[...[1]]);", "const args = [1]; f(...args);", "f.call(...[null, 1]);", "f.apply(...[null, [1]]);", "f.apply(null, [...[1]]);",
+			"Reflect.apply(f, null, [...[1]]);", "Reflect.apply(...[f, null, [1]]);"]
+			.map(call => `Array.prototype[Symbol.iterator] = go; function f(a, w) { ${run} } function f(w) { ${run} } ${call}`),
 	];
 	for (const body of foreign) {
 		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${use}`, false), false, `not global: ${body}`);
@@ -7728,7 +7744,11 @@ test("matches the arguments of Reflect.apply to the parameters of the function i
 		"const o = { go() { Reflect.apply(this.run, this, []); }, run() { this.eval(code); } }; o.go();",
 		// メソッドを読むだけなら、組み込みの Reflect のまま。
 		...["const g = Reflect.apply;", "use((Reflect.apply), 1);", "const l = [Reflect.apply, { a: Reflect.get }];", "if ((Reflect.apply) == null) n();",
-			"use([Reflect.apply]);", "[a[use(Reflect.apply, 1)]] = l;"]
+			"use([Reflect.apply]);", "[a[use(Reflect.apply, 1)]] = l;",
+			// 消すのは、Reflect のメソッドではない値。
+			"delete Reflect.apply.name;", "delete (Reflect.apply).name;", "delete Reflect.apply(get, null, [])[0];", "delete Reflect.get?.name;", "delete Reflect.apply`x`;",
+			"cache.delete(Reflect.apply);", "cache . delete (Reflect.apply);", "this.#delete(Reflect.apply);", "delete l[0], Reflect.apply;", "delete (l, Reflect.apply);",
+			"if (delete l[0]) use(Reflect.apply);"]
 			.map(read => `${read} Reflect.apply(function (parser) { ${own} }, null, [maker, window]);`),
 	]) {
 		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
@@ -7764,7 +7784,11 @@ test("matches the arguments of Reflect.apply to the parameters of the function i
 		...["(Reflect.apply) = g;", "((Reflect.apply)) = g;", '(Reflect["apply"]) = g;', "(window.Reflect.apply) = g;", "(Reflect[k]) = g;",
 			"Reflect.apply &&= g;", "[Reflect.apply] = [g];", "[(Reflect.apply), a] = [g];", "[Reflect.apply = 1] = [g];",
 			"({ a: Reflect.apply } = { a: g });", "({ a: [Reflect.apply] } = { a: [g] });", "for (Reflect.apply of [g]) n();",
-			"for ((Reflect.apply) of [g]) n();", "for ([Reflect.apply] of [[g]]) n();"]
+			"for ((Reflect.apply) of [g]) n();", "for ([Reflect.apply] of [[g]]) n();",
+			// 消したメソッドの代わりに、Object.prototype の同じ名前の値が使われる。
+			...["delete Reflect.apply;", 'delete Reflect["apply"];', "delete Reflect?.apply;", "delete Reflect[k];", "delete (Reflect.apply);", "delete ( ( Reflect.apply ) );", "delete(Reflect.apply);",
+				"delete window.Reflect.apply;", "delete (window).Reflect.apply;", "if (delete Reflect.apply) (n)();", "delete Reflect.apply ? .5 : 1;", "delete Reflect.apply?.5:1;"]
+				.map(remove => `Object.prototype.apply = g; ${remove}`)]
 			.map(write => `const g = function (f, a) { f(a); }; ${write} Reflect.apply(function (w) { ${run} }, window);`),
 	]) {
 		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
@@ -8034,7 +8058,11 @@ test("reads a property of the global object as the variable with the same name",
 			"(window.root) = window;", "[window.root] = [window];", "({ a: window.root } = lib);", "for (window.root of [window]) n();",
 			'Reflect.set(window, "root", window);', "Reflect.set(window, k, window);", 'Reflect.set(...args, "other", window);', 'Reflect["set"](window, "root", window);', 'Reflect.set.call(Reflect, window, "root", window);', 'Object.defineProperty(window, "root", { value: window });',
 			"Object.assign(window, { root: window });", "Object.assign(window, { a: 1 }, lib);", "Object.assign(window, { ...lib });",
-			"Object.assign(...[window, lib]);", "Object.defineProperties(self, { root: { value: window } });"]
+			"Object.assign(...[window, lib]);", "Object.defineProperties(self, { root: { value: window } });",
+			// Reflect.set は、4番目の引数があれば、そこに書き込む。
+			'Reflect.set({}, "root", window, window);', "Reflect.set({}, k, window, self);", 'const g = window; Reflect.set({}, "root", g, g);', 'Reflect.set({}, "root", window, ...rest);',
+			'Reflect.set({}, "root", ...rest);', 'Reflect.set({}, ...["root", window, window]);', 'Reflect.set.call(Reflect, {}, "root", window, window);',
+			'Reflect.set.apply(Reflect, [{}, "root", window, window]);', 'Reflect.apply(Reflect.set, null, [{}, "root", window, window]);']
 			.map(write => `var root; ${write} ${run}`),
 		`function root() {} window.root = window; ${run}`,
 		`window.root = window; ${run}`,
@@ -8053,6 +8081,8 @@ test("reads a property of the global object as the variable with the same name",
 	for (const body of [
 		...["window.root = make();", "window.root = { a: window };", "window.other = window;", 'window["other"] = window;', "window.root.other = window;",
 			"o.root = window;", "o[k] = window;", "[o.root] = [window];", "use(window.root);", "if (window.root == window) n();", "use({ root: window });",
+			'Reflect.set({}, "root", window);', 'Reflect.set({}, "root", window, {});', 'Reflect.set({}, "other", window, window);', 'Reflect.set({}, "root", window, {}, window);',
+			'Reflect.set({}, "root", window, {}, ...rest);', 'Object.defineProperty({}, "root", { value: 1 }, window);',
 			'Reflect.set(window, "other", window);', "Object.assign(window, { other: window });", "Object.assign(o, { root: window });", "map.set(window, root);"]
 			.map(write => `const o = {}, map = new Map(); var root = {}; ${write} ${own}`),
 		// 関数・ブロックの中の変数と、let・const は、window のプロパティにならない。
@@ -8077,6 +8107,38 @@ test("reads a property of the global object as the variable with the same name",
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "{}")} ${write}`), 0, "short chain to another object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(400, "window")} ${write}`), 1, "long chain");
+});
+
+test("leaves a variable unresolved when a pattern or a loop gives it a value", () => {
+	for (const body of [
+		...["[w] = [window];", "[a, [w]] = [1, [window]];", "[a, ...w] = lib;", "({ w } = { w: window });", "({ a: w } = lib);", "({ a: [w = 1] } = lib);", "({ ...w } = lib);",
+			"[(w)] = [window];", "for (w of [window]) n();", "for ((w) of lib) n();", "for ([w] of lib) n();", "for ({ a: w } of lib) n();", "for await (w of lib) n();",
+			// 括弧で囲んだ代入先は、入れる値を追う。
+			"(w) = window;", "((w)) = window;", "(w) ||= window;", "const g = window; (w) = g;", "(w) = {}; (w) = n || window;", "(w) = window; (w) = {};", "[w] = [window]; w = {};"]
+			.map(write => `let a, w; ${write} w.eval(code);`),
+		...["const [w] = [window];", "const { w } = { w: window };", "let { a: w } = { a: window };", "for (const w of [window]) n();", "for (const [k, w] of list) n();",
+			"const { w } = lib.get(window);", "const { self: w } = window;", "const { self: w } = this;", "const g = window; const { self: w } = g;",
+			// スクリプト自身が値を入れるオブジェクト。
+			"const o = { w: window }; const { w } = o;", "const o = { a: { w: window } }; const { w } = o.a;", "o = { w: window }; const { w } = o;", "[o] = [{ w: window }]; const { w } = o;",
+			"window.o = window; const { self: w } = o;", "function o() {} o.w = window; const { w } = o;"]
+			.map(write => `${write} w.eval(code);`),
+		"function go(o) { const { w } = o; w.eval(code); } go({ w: window });",
+		"function go([w] = [window]) { w.eval(code); } go();",
+		"let w; [w] = [window]; const x = w; x.eval(code);",
+		"let w; [w] = [window]; function f(x) { x.eval(code); } f(w);",
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		...["(w) = maker;", "((w)) = n || maker;", "[a] = [window];", "({ w: a } = { w: window });", "for (a of [window]) n();", "[l.w] = [window];", "for (l.w of [window]) n();",
+			"[l[w]] = [window];", "({ [w]: a } = lib);", "use([w], { a: w });", "if (w in lib) n();"]
+			.map(write => `let a, w = {}; const l = {}; ${write} w.eval('1');`),
+		// 宣言でほかのスクリプトのオブジェクトから取り出した値は、lib.w と書いた場合と同じ扱い。
+		...["const { w } = lib;", "const { a: w } = lib.parsers;", "let [w] = lib;", "const a = 1, { b: { w } } = lib;", "var { ...w } = lib;", "const w = lib.w;"]
+			.map(read => `${read} w.eval('1');`),
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
 });
 
 test("leaves an alias unresolved when its chain is too long to follow", () => {

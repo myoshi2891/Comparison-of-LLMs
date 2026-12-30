@@ -514,20 +514,32 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return namedElementsCache.get(name);
   };
 
-  // Arguments with the spreads of known arrays replaced by their elements. The spreads that are left are unknown.
-  const expandSpreads = args => {
+  // Whether the script may change what a spread array gives: with another `Array.prototype[Symbol.iterator]`, or another
+  // `next` of the iterators it makes. Both need a prototype and the name of the property.
+  let iteratorCache = null;
+  const mayReplaceArrayIterator = () => {
+    const isMentioned = name => mentionsOf(name).length > 0;
+    return iteratorCache ??= ["prototype", "__proto__", "getPrototypeOf"].some(isMentioned) &&
+      ["iterator", "getOwnPropertySymbols", "ownKeys", "next"].some(isMentioned);
+  };
+
+  // Arguments with the spreads of known arrays replaced by their elements. The spreads that are left are unknown. With
+  // `isApplied`, the first one stands for the list of `apply`, which is read by its indexes and not by its iterator.
+  const expandSpreads = (args, isApplied = false) => {
     const expanded = [];
     const pending = [...args].reverse();
     let names = 0;
+    let isIndexed = isApplied;
     while (pending.length > 0) {
       const arg = pending.pop();
       let elements = null;
-      if (isSpread(arg)) {
+      if (isSpread(arg) && (isIndexed || !mayReplaceArrayIterator())) {
         const list = arg.replace(/^\s*\.\.\./, "");
         const name = /^[\s(]*([\p{ID_Start}$_][\p{ID_Continue}$]*)[\s)]*$/u.exec(list)?.[1];
         // Arrays that spread each other, or the same array many times, have no end or too many elements.
         elements = name === undefined ? arrayElements(list) : names++ < MAX_ALIAS_PROOF_DEPTH ? namedElements(name) : null;
       }
+      isIndexed = false;
       if (elements === null) expanded.push(arg);
       else for (let k = elements.length - 1; k >= 0; k--) pending.push(elements[k]);
     }
@@ -537,7 +549,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   // The arguments that `apply` takes from `list` at `at`: none without a list.
   const listedArguments = (at, list = "") =>
     /^\s*(?:(?:null|undefined|void\s+0)\s*)?$/.test(list) && !(list.includes("undefined") && isShadowed("undefined", at))
-      ? [] : expandSpreads([`...${list}`]);
+      ? [] : expandSpreads([`...${list}`], true);
 
   const isMemberPath = text => /^[\p{ID_Continue}$]+(?:\s*(?:\?\.|\.)\s*[\p{ID_Continue}$]+)*$/u.test(text);
 
@@ -562,12 +574,29 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return true;
   };
 
+  // Whether `delete` removes the member that ends at `end`, which can be in parentheses.
+  const isDeleted = end => {
+    let start = referenceStart(end);
+    if (start < 0) return false;
+    const skipSpaces = pos => {
+      while (/\s/.test(executable[pos] ?? "")) pos++;
+      return pos;
+    };
+    while (parenClose.get(endBefore(start) - 1) === skipSpaces(end)) {
+      start = endBefore(start) - 1;
+      end = parenClose.get(start) + 1;
+    }
+    // Not a method called `delete`, and not a member of the member.
+    return /(?<![\p{ID_Continue}$#]|\.\s?)delete\s*$/u.test(textBefore(start)) &&
+      !/^\s*(?:\?\.(?!\d)|[.([\x60])/.test(executable.slice(end, end + 256));
+  };
+
   // Whether `Reflect` at `at` is the built-in one: a global that the script only reads members of.
   let reflectCache = null;
   const isBuiltInReflect = at => {
     reflectCache ??= mentionsOf("Reflect").every(({ end }) => {
       const member = /^\s*(?:(?:\?\.|\.)\s*[\p{ID_Continue}$]+|(?:\?\.\s*)?\[[^[\]]*\])/u.exec(executable.slice(end, end + 256));
-      return member !== null && !mayBeAssigned(end + member[0].length);
+      return member !== null && !mayBeAssigned(end + member[0].length) && !isDeleted(end + member[0].length);
     });
     return reflectCache && (!isSpacedMemberName(executable, at) || namesGlobalObject(nameBefore(executable.lastIndexOf(".", at))?.value ?? ""));
   };
@@ -672,7 +701,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   };
 
   // Every target that an assignment or a loop gives a value: `end` is where it ends, without parentheses around it, and
-  // `valueAt` where its value starts, or -1 in a pattern or a loop, where the value is not known.
+  // `valueAt` where its value starts, or -1 in a pattern or a loop, where the value is not known. `sourceAt` is where the
+  // value of the whole pattern starts, or -1 in a loop.
   let targetCache = null;
   const assignmentTargets = () => {
     if (targetCache) return targetCache;
@@ -696,13 +726,14 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       if (start === undefined) continue;
       // Outside of the head of a loop, `in` is an operator.
       if (m[0] === "in" && !/(?<![\p{ID_Continue}$.])for\s*\((?:[\p{ID_Continue}$.\s]|\[\s*(?:['"\x60]\s*['"\x60]|[\p{ID_Continue}$]+)\s*\])*$/u.test(textBefore(start))) continue;
-      const pending = [{ from: start, to: end, valueAt: isLoop ? -1 : m.index + m[0].length }];
+      const sourceAt = isLoop ? -1 : m.index + m[0].length;
+      const pending = [{ from: start, to: end, valueAt: sourceAt }];
       while (pending.length > 0) {
         const { from, to, valueAt } = pending.pop();
         const { lo, hi } = stripOuterParensSpan(executable, from, to, parenClose);
         const isObject = braceClose.get(lo) === hi - 1;
         if (!isObject && (bracketClose.get(lo) !== hi - 1 || isMemberBracket(lo))) {
-          if (hi > lo) targetCache.push({ end: hi, valueAt, isGrouped: lo > from && parenOpen.has(to - 1) });
+          if (hi > lo) targetCache.push({ end: hi, valueAt, sourceAt, isGrouped: lo > from && parenOpen.has(to - 1) });
           continue;
         }
         let at = lo + 1;
@@ -896,7 +927,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
           const inFor = /(?<![\p{ID_Continue}$.])for(?:\s+await)?\s*\(\s*$/u.test(textBefore(at));
           for (const b of collectDeclaredBindings(executable, nameAt, inFor)) {
             const isPlain = !inFor && !b.inPattern && /^\s*=(?![=>])/.test(executable.slice(b.pos + b.name.length));
-            declarationCache.push({ name: b.name, at, kind, inFor, isPlain });
+            declarationCache.push({ name: b.name, at, nameAt: b.pos, kind, inFor, isPlain });
           }
         } else if (isDeclarationPosition(executable, at)) {
           const declared = /^\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)/u.exec(executable.slice(nameAt, nameAt + 256))?.[1];
@@ -1165,6 +1196,29 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return [...(memberWriteCache.get(name) ?? []), ...(memberWriteCache.get(undefined) ?? [])];
   };
 
+  // Every write to a variable, by its name, with where the name is.
+  let variableWriteCache = null;
+  const variableWrites = name => {
+    if (!variableWriteCache) {
+      variableWriteCache = new Map();
+      for (const write of assignmentTargets()) {
+        if (memberAccessAt(write.end) >= 0) continue;
+        const { at, value } = nameBefore(write.end) ?? {};
+        if (variableWriteCache.has(value)) variableWriteCache.get(value).push({ ...write, at });
+        else variableWriteCache.set(value, [{ ...write, at }]);
+      }
+    }
+    return variableWriteCache.get(name) ?? [];
+  };
+
+  // Whether a declaration takes `name` at `at` out of `source`, an object that only other scripts set: `const { name } =
+  // lib`. It is then the same value as `lib.name`, which does not count as the global object.
+  const isTakenFromLibrary = (name, at, source) => {
+    const object = isMemberPath(source) ? /^[\p{ID_Continue}$]+/u.exec(source)[0] : "";
+    return object !== "" && declarationsOf(name).some(({ nameAt }) => nameAt === at) &&
+      declarationsOf(object).length === 0 && variableWrites(object).length === 0 && !isParameterAt(object, at, true);
+  };
+
   // Whether the object that gets a property at `pos` may be the global object, as `isGlobal` tells. The answers can depend
   // on each other, so all of them start as false and are looked at again until none changes. Answers that take too long
   // to settle count as the global object.
@@ -1203,7 +1257,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     } else if (!call.hasSpread && [second, ...others].every(isPlainObject)) {
       if (!mentionsOf(name).some(({ at }) => secondAt <= at && at < call.close)) return false;
     }
-    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? ""));
+    // `Reflect.set` writes to its fourth argument if it has one. A list that is not known can hold that too.
+    const receiver = method === "set" ? call.args.slice(0, 4).find(isSpread) ?? call.args[3] : undefined;
+    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "") || (receiver !== undefined && mayBeGlobal(receiver)));
   });
 
   // Whether an expression is an object literal whose keys are all known.
@@ -1239,10 +1295,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     // Names queued while iterating are visited too.
     for (const [name, depth] of depths) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
-      const assignRe = new RegExp(String.raw`(?<!${IDENT_CONT}|\.\s*)${name.replace(/\$/g, "\\$")}\s*(?:\|\||&&|\?\?)?=(?![=>])`, "gu");
-      for (const m of executable.matchAll(assignRe)) {
-        const start = m.index + m[0].length;
-        if (isGlobal(executable.slice(start, expressionEnd(executable, start)), depth + 1)) return true;
+      for (const { at, valueAt, sourceAt } of variableWrites(name)) {
+        const source = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
+        // A pattern or a loop gives a value that is not known.
+        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source)) || isGlobal(source, depth + 1)) return true;
       }
       if (mayBeGlobalVariable(name)) {
         // `window.name = …` sets the variable too.
