@@ -81,7 +81,8 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 _NOTE_CHAR = r"[^<>()\[\]（）［］$]"
 _NOTE_TEXT = rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|{_NOTE_CHAR}|[(\[（［]{_NOTE_CHAR}*[)\]）］]))*+"
 _NOTE = rf"[(\[（［]{_NOTE_TEXT}[)\]）］]"
-_NOTE_MARK = r"[*†‡¹²³]|<sup\b[^<>]*>(?:\s|<[^<>]*>)*(?:\d+|[a-z])\b"
+# 入れ子の sup は、番号に最も近いものだけを注記の始まりとする（読み方が分岐すると、指数的に後戻りする）。
+_NOTE_MARK = r"[*†‡¹²³]|<sup\b[^<>]*>(?:\s|<(?!sup\b)[^<>]*>)*(?:\d+|[a-z])\b"
 _UNIT_LEAD = (
     rf"(?:(?!{_BLOCK_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 )
@@ -100,15 +101,18 @@ _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 # 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
 _DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
 # 単位の後ろに、括弧なしで続く短い条件（"per container with 1 GB RAM"・"per image at high quality"・"per session up to 20 min"）。
-# 説明文の語や文の区切りを含まず、語数に上限を設ける。
+# 説明文の語や文の区切りを含まず、1 つの条件の語数に上限を設ける。
 _COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
 _COND_SEP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
-_COND_TOKEN = rf"(?:up{_UNIT_SP}to\b|(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+)"
-_UNIT_CONDITION = rf"{_COND_INTRO}(?:{_COND_SEP}{_COND_TOKEN}){{1,6}}"
+_COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
+# 条件を始める語。後ろに語が続かないもの（"18 and over" の over など）は、条件の中の語とする。
+_COND_START = rf"{_COND_INTRO}(?={_COND_SEP}(?:{_COND_INTRO}|{_COND_WORD}))"
+_COND_TOKEN = rf"(?!{_COND_START}){_COND_WORD}"
+_UNIT_CONDITION = rf"(?:{_COND_START}{_COND_SEP})+{_COND_TOKEN}(?:{_COND_SEP}{_COND_TOKEN}){{0,5}}+"
 _UNIT_QUALIFIER = rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
 _UNIT_SUFFIX = (
     rf"{_UNIT_QUALIFIER}*+"
-    rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+)?"
+    rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+){{0,6}}"
     rf"(?:(?!{_BLOCK_TAG})(?:[.;。]|&#?\w+;|<[^<>]*>|\s))*"
 )
 _UNIT_BLOCK = (
