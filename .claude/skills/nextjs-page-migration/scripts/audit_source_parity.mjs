@@ -372,18 +372,19 @@ function expressionEnd(src, start, budget = null) {
 }
 
 // Operators that choose the value of an expression, those that only look like them, and brackets.
-const VALUE_OPERATOR_RE = /=>|[=!]==?|[<>]=|=|\|\||&&|\?\?|\?\.(?!\d)|[?:,()[\]{}]/g;
+const VALUE_OPERATOR_RE = /=>|(?:[-+*/%&|^]|<<|>>>?)=(?!=)|[=!]==?|[<>]=|=|\|\||&&|\?\?|\?\.(?!\d)|[?:,()[\]{}]/g;
 
 /**
  * The operands that may be the value of an expression: through groups, comma lists, assignments, conditionals, `await`
- * and logical operators. The left side of `&&` is left out, since only a falsy one is the value. Returns null when
- * the value comes from elsewhere (`yield`) or the groups are too deep to follow.
+ * and logical operators. The left side of `&&` is left out, since only a falsy one is the value. `isAwaited` tells the
+ * operands that `await` is applied to. Returns null when the value comes from elsewhere (`yield`) or the groups are
+ * too deep to follow.
  */
-function resultOperands(expression) {
+function resultOperands(expression, isAwaited = false) {
   const operands = [];
-  const pending = [{ expression, level: 0 }];
+  const pending = [{ expression, isAwaited, level: 0 }];
   while (pending.length > 0) {
-    const { expression: group, level } = pending.pop();
+    const { expression: group, isAwaited, level } = pending.pop();
     if (level > MAX_ALIAS_PROOF_DEPTH) return null;
     const { lo, hi } = stripOuterParensSpan(group);
     const text = group.slice(lo, hi);
@@ -392,10 +393,18 @@ function resultOperands(expression) {
     let branch = [];
     let start = 0;
     let depth = 0;
+    // The conditionals that are open on the right side of `+=` and the like, or -1 outside of one. Such an assignment
+    // gives a number or a string, so that side is left in its operand.
+    let computed = -1;
     for (const { 0: operator, index } of text.matchAll(VALUE_OPERATOR_RE)) {
       if (/[([{]/.test(operator)) depth++;
       else if (/[)\]}]/.test(operator)) depth--;
-      if (depth > 0 || !/^(?:=|\|\||&&|\?\??|[:,])$/.test(operator)) continue;
+      if (depth > 0) continue;
+      if (/^(?:[-+*/%&|^]|<<|>>>?)=$/.test(operator)) computed = Math.max(computed, 0);
+      else if (computed >= 0 && operator === "?") computed++;
+      else if (computed >= 0 && operator === ":") computed--;
+      else if (operator === ",") computed = -1;
+      if (computed >= 0 || !/^(?:=|\|\||&&|\?\??|[:,])$/.test(operator)) continue;
       if (/^(?:\|\||\?\?|:)$/.test(operator)) branch.push(text.slice(start, index));
       if (operator === ":") found.push(...branch);
       if (operator === ",") found = [];
@@ -407,8 +416,9 @@ function resultOperands(expression) {
       if (/^yield(?![\p{ID_Continue}$])/u.test(operand)) return null;
       const awaited = /^await(?![\p{ID_Continue}$])([\s\S]*)$/u.exec(operand)?.[1];
       const isGroup = stripOuterParensSpan(operand).lo > 0;
-      if (awaited !== undefined || isGroup) pending.push({ expression: awaited ?? operand, level: level + 1 });
-      else operands.push(operand);
+      if (awaited !== undefined || isGroup) {
+        pending.push({ expression: awaited ?? operand, isAwaited: isAwaited || awaited !== undefined, level: level + 1 });
+      } else operands.push({ operand, isAwaited });
     }
   }
   return operands;
@@ -465,6 +475,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const { lo, hi } = stripOuterParensSpan(executable, from, to, parenClose);
     return /^(['"\x60])\s*\1$/.test(executable.slice(lo, hi)) ? decodeStaticStringKey(rawSource.slice(lo, hi)) : undefined;
   };
+
+  // Whether a line ends in a span, also inside of a comment.
+  const hasLineBreak = (from, to) => /[\r\n\u2028\u2029]/.test(rawSource.slice(from, to));
 
   // The name that ends at `pos`: plain, quoted or a computed key, whose `value` is undefined when it is not known.
   const nameBefore = pos => {
@@ -873,6 +886,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
    * How a function can be called: `names` it is defined under, `hasUnknownName` when one of them is a computed key that
    * is not known, `escapes` where its value goes somewhere else than into a call of it, and `isInvoked` for the call of
    * the function literal itself. `definition` is where it gets its name, and `valueAt` where it is written as a value.
+   * A call of it gives a promise of what it returns (`isAsync`) or an iterator (`isGenerator`).
    */
   const describeCache = new Map();
   const describeFunction = fn => {
@@ -887,6 +901,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     let definition = null;
     let valueAt = fn.start;
     const escapes = [];
+    let isGenerator = false;
+    let isAsync = false;
+    // A line break after `async` makes it a name of its own.
+    const isAsyncAt = (asyncAt, end) => asyncAt >= 0 && !hasLineBreak(asyncAt, end);
     const addName = (name, isMember, isAssigned = false) => {
       definition = { name: name.value, at: name.at, isMember, isAssigned };
       if (name.value !== undefined) names.add(name.value);
@@ -900,9 +918,14 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const name = nameBefore(open);
       if (name) addName(name, true);
       else escapes.push(fn.start);
+      const nameAt = name?.at ?? open;
+      isGenerator = /\*\s*$/.test(textBefore(nameAt));
+      isAsync = isAsyncAt(startBefore(nameAt, /(?<![\p{ID_Continue}$.])async\s*$/u), nameAt);
     } else {
       let start = keyword ? startBefore(open, KEYWORD_HEAD_RE) : fn.start;
       const asyncAt = startBefore(start, /(?<![\p{ID_Continue}$.])async\s*$/u);
+      isGenerator = keyword !== null && /^function\s*\*/.test(executable.slice(start, open));
+      isAsync = isAsyncAt(asyncAt, start);
       if (asyncAt >= 0) start = asyncAt;
       if (keyword?.[1]) names.add(keyword[1]);
       isInvoked = call => {
@@ -939,7 +962,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         }
       }
     }
-    const description = { names, hasUnknownName, escapes, isInvoked, definition, valueAt };
+    const description = { names, hasUnknownName, escapes, isInvoked, definition, valueAt, isAsync, isGenerator };
     describeCache.set(fn, description);
     return description;
   };
@@ -1083,7 +1106,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
           names = [target.value, ...(isOwn ? owners : [])].filter(name => name !== undefined);
         }
       }
-      storeCache.push({ at: m.index, start: m.index + m[0].length, end: -1, names });
+      const start = m.index + m[0].length;
+      // A line break after `return` or `yield` ends it without a value.
+      const isEmpty = names === null && hasLineBreak(start, start + executable.slice(start).search(/\S|$/));
+      storeCache.push({ at: m.index, start, end: isEmpty ? start : -1, names });
     }
     return storeCache;
   };
@@ -1211,20 +1237,23 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return args;
   };
 
-  // The values that may reach the parameter `name` of `fn`.
+  // The values that may reach the parameter `name` of `fn`: those `given` in a call of it, and those `relayed` by other
+  // code, which may take them out of a promise first, as `then` does.
   const argumentsFor = (fn, name) => {
     const index = parameters(fn).findIndex(param => collectDeclaredBindings(param, 0, false, false).some(b => b.name === name));
-    if (index < 0) return [];
+    if (index < 0) return { given: [], relayed: [] };
     const { names, hasUnknownName, isInvoked } = describeFunction(fn);
     const escapes = traceEscapes(fn);
     // `bind` may fill the first parameters, which moves the arguments of a later call.
     const isShifted = escapes.length > 0 && callReadings().some(call =>
       names.has(call.computedOn) || (call.invoker === "bind" && (names.has(call.name) || isInvoked(call))));
-    const values = escapes.flatMap(argumentsBeside);
+    const given = [];
+    const relayed = escapes.flatMap(argumentsBeside);
     for (const call of callReadings()) {
       // The unknown key may be `call` or `apply`, which move the arguments.
-      if (names.has(call.computedOn)) values.push(...call.args);
+      if (names.has(call.computedOn)) given.push(...call.args);
       const isDirect = names.has(call.name) || isInvoked(call);
+      const values = isDirect ? given : relayed;
       // A method whose name is not known may be the one that any member call runs.
       if (!isDirect && !(hasUnknownName && call.isMember) && (escapes.length === 0 || !isUnresolvedCall(call))) continue;
       const spread = call.args.findIndex(isSpread);
@@ -1234,7 +1263,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       // A parameter without an argument has no value.
       if (isDirect && spread < 0 && call.args.length <= index) values.push("");
     }
-    return values;
+    return { given, relayed };
   };
 
   // The dot or opening bracket of the member whose name ends at `end`, or -1 for another expression.
@@ -1433,16 +1462,17 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return calledCache.get(text);
   };
 
-  // Where the values start that a function returns.
+  // Where the values start and end that a function returns.
   let returnCache = null;
   const returnsOf = fn => {
     if (!returnCache) {
       returnCache = new Map();
-      for (const { at, start } of stores()) {
-        if (!executable.startsWith("return", at)) continue;
-        const owner = functionAround(at);
-        if (returnCache.has(owner)) returnCache.get(owner).push(start);
-        else returnCache.set(owner, [start]);
+      for (const store of stores()) {
+        if (!executable.startsWith("return", store.at)) continue;
+        if (store.end < 0) store.end = expressionEnd(executable, store.start);
+        const owner = functionAround(store.at);
+        if (returnCache.has(owner)) returnCache.get(owner).push(store);
+        else returnCache.set(owner, [store]);
       }
     }
     return returnCache.get(fn) ?? [];
@@ -1455,10 +1485,18 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
    * using `onMethod`.
    */
   const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal) => {
-    const depths = new Map();
+    // The names to look at the values of, and the functions to look at what they return. `await` also gives what a
+    // promise holds, so a source that was only queued without it is queued again.
+    const queue = [];
+    const queued = new Map();
+    const enqueue = (source, depth, isAwaited) => {
+      if (queued.get(source) ?? !isAwaited ? queued.has(source) : false) return;
+      queued.set(source, isAwaited);
+      queue.push({ source, depth, isAwaited });
+    };
     // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
     // of the script to look at the values it returns.
-    const isGlobal = (text, depth, at = -1) => {
+    const isGlobal = (text, depth, at = -1, isAwaited = false) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
       if (isSpread(value) || value === ARRAY_HOLE) return true;

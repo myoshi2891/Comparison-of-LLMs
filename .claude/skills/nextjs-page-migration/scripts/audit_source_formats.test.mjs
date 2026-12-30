@@ -7454,6 +7454,18 @@ test("follows every operand that an expression may have as its value", () => {
 		"x = y = root",
 		"x ||= root",
 		"root ||= x",
+		"x &&= root",
+		"x ??= root",
+		"x = y ||= root",
+		// 算術の複合代入の後ろや、別の枝にある値。
+		"(x += 1, root)",
+		"(x += ok ? 1 : 2, root)",
+		"ok ? x += 1 : root",
+		"ok ? x += a ? 1 : 2 : root",
+		"(x -= 1) || root",
+		"x <= 1 || root",
+		"x >= 1 || root",
+		"x++ == 1 || root",
 		"ok ? x = root : c",
 		"await root",
 		"await (root || {})",
@@ -7494,6 +7506,17 @@ test("follows every operand that an expression may have as its value", () => {
 		"a === root",
 		"a !== root",
 		"a >= root",
+		// 算術とビット演算の複合代入の結果は、数値か文字列。
+		...["+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>"].flatMap(operator => [
+			`x ${operator}= root`,
+			`x ${operator}= ok || root`,
+		]),
+		"x += y = root",
+		"y = x += root",
+		"x += a ? root : b",
+		"ok ? x += a ? b : root : maker",
+		"(x += root)",
+		"x++ == root",
 		"ok ? [root || {}] : { a: root }",
 		"ok ? function (x) { return x || root; } : maker",
 		"w || maker",
@@ -7631,6 +7654,15 @@ test("follows a call into what a function of the script returns", () => {
 	]) {
 		assert.equal(tracedVerdict(`${own} ${body}`), false, `not global: ${body}`);
 	}
+	// return の直後で改行すると、コメントの中の改行でも、値を返さずに文が終わる。
+	for (const gap of ["\n", "\r\n", "\u2028", " /* a\n */ ", " // a\n", " /* a */ \n"]) {
+		const find = `function find() { return${gap}window; }`;
+		assert.equal(tracedVerdict(`${own} ${find} f(find());`), false, `no value: ${JSON.stringify(find)}`);
+		assert.equal(tracedVerdict(`const o = { run() { this.eval(code); } }; ${find.replace("window", "maker")} o.run.call(find());`), true, `no receiver: ${JSON.stringify(find)}`);
+	}
+	for (const value of ["/* a */ window", "(\nwindow)", "(/* a\n */ window)", "ok ||\nwindow", "ok\n|| window"]) {
+		assert.equal(tracedVerdict(`${f} function find() { return ${value}; } f(find());`), true, `returned: ${JSON.stringify(value)}`);
+	}
 	// 値のない return は、sloppy な関数の this を window にする。
 	const run = "const o = { run() { this.eval(code); } };";
 	assert.equal(tracedVerdict(`${run} function find() { if (ok) return; return {}; } o.run.call(find());`), true, "no receiver");
@@ -7642,6 +7674,81 @@ test("follows a call into what a function of the script returns", () => {
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "{}")} ${write}`), 0, "short chain to another object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(200, "{}")} ${write}`), 1, "long chain");
+});
+
+test("follows what an async function returns only through await, and never what a generator returns", () => {
+	const f = "function f(w) { w.eval(code); }";
+	const get = "async function getRoot() { return window; }";
+	const inAsync = body => `async function go() { ${body} }`;
+	for (const body of [
+		`${get} ${inAsync("f(await getRoot());")}`,
+		`${get} ${inAsync("(await getRoot()).eval(code);")}`,
+		`${get} ${inAsync("f((await getRoot()).self);")}`,
+		`${get} ${inAsync("f(await (ok ? {} : getRoot()));")}`,
+		`${get} ${inAsync("f(await getRoot.call(null));")}`,
+		"async function 取得() { return window; } async function go() { f(await 取得()); }",
+		`const getRoot = async function () { return window; }; ${inAsync("f(await getRoot());")}`,
+		`const getRoot = async () => { return window; }; ${inAsync("f(await getRoot());")}`,
+		`const o = { async getRoot() { return window; } }; ${inAsync("f(await o.getRoot());")}`,
+		// promise を変数・引数・別の関数の戻り値に入れてから await する。
+		`${get} ${inAsync("const p = getRoot(); f(await p);")}`,
+		`${get} ${inAsync("const p = getRoot(); use(p); const q = p; const w = await q; w.eval(code);")}`,
+		`${get} async function go(p) { f(await p); } go(getRoot());`,
+		`${get} function make() { return getRoot(); } ${inAsync("f(await make());")}`,
+		`${get} async function make() { return getRoot(); } ${inAsync("f(await make());")}`,
+		// 同じ名前を、await なしでも await ありでも使う。
+		`${get} ${inAsync("let p = getRoot(); p = (p, await p); f(p);")}`,
+		// 外部のコードは、promise の中身を関数に渡し得る。
+		`${get} Promise.resolve(getRoot()).then(function (w) { w.eval(code); });`,
+		`${get} Promise.resolve(getRoot()).then(f);`,
+		`${get} new Promise(resolve => { resolve(getRoot()); }).then(function (w) { w.eval(code); });`,
+		// async の直後で改行すると、普通の関数になる。
+		"async\nfunction getRoot() { return window; } f(getRoot());",
+		"async /* a\n */ function getRoot() { return window; } f(getRoot());",
+		"class A { static async\ngetRoot() { return window; } } f(A.getRoot());",
+		"const o = { async() { return window; } }; f(o.async());",
+		"const o = { get() { return window; }, async other() {} }; f(o.get());",
+		// 普通の関数の戻り値は、await の有無によらずたどる。
+		`function getRoot() { return window; } f(getRoot()); ${inAsync("await getRoot();")}`,
+		`function getRoot() { return window; } ${inAsync("f(await getRoot());")}`,
+	]) {
+		assert.equal(tracedVerdict(`${f} ${body}`), true, `may be global: ${body}`);
+	}
+	const own = "function f(parser) { parser.eval('1'); }";
+	for (const body of [
+		`${get} f(getRoot());`,
+		`${get} f(getRoot.call(null));`,
+		`${get} f(getRoot().self);`,
+		`${get} const p = getRoot(); f(p);`,
+		`${get} ${inAsync("f(await getRoot().self);")}`,
+		`${get} function make() { return getRoot(); } f(make());`,
+		`${get} ${inAsync("await getRoot(); f(getRoot());")}`,
+		"async function 取得() { return window; } f(取得());",
+		"const getRoot = async function () { return window; }; f(getRoot());",
+		"const getRoot = async () => { return window; }; f(getRoot());",
+		"const getRoot = async x => { return window; }; f(getRoot());",
+		"const o = { async getRoot() { return window; } }; f(o.getRoot());",
+		"const o = { async 'getRoot'() { return window; } }; f(o.getRoot());",
+		"class A { static async getRoot() { return window; } } f(A.getRoot());",
+		`async function getRoot() { return {}; } ${inAsync("f(await getRoot());")}`,
+		// ジェネレーターの呼び出しは、await しても反復子のまま。
+		...["function* getRoot()", "function *getRoot()", "async function* getRoot()"].flatMap(head => [
+			`${head} { return window; } f(getRoot());`,
+			`${head} { return window; } ${inAsync("f(await getRoot());")}`,
+		]),
+		"const getRoot = function* () { return window; }; f(getRoot());",
+		...["*getRoot()", "* getRoot()", "async *getRoot()", "*[k]()"].flatMap(head => [
+			`const o = { ${head} { return window; } }; f(o.getRoot());`,
+			`const o = { ${head} { return window; } }; ${inAsync("f(await o.getRoot());")}`,
+		]),
+	]) {
+		assert.equal(tracedVerdict(`${own} ${body}`), false, `not global: ${body}`);
+	}
+	// promise と反復子は値なので、this が window に変わることはない。
+	const run = "const o = { run() { this.eval(code); } };";
+	assert.equal(tracedVerdict(`${run} async function find() { return; } o.run.call(find());`), false, "promise receiver");
+	assert.equal(tracedVerdict(`${run} function* find() { return; } o.run.call(find());`), false, "iterator receiver");
+	assert.equal(tracedVerdict(`${run} async function find() { return; } ${inAsync("o.run.call(await find());")}`), true, "awaited receiver");
 });
 
 test("matches the elements of an argument list to the parameters one by one", () => {
