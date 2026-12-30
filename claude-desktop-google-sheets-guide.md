@@ -479,6 +479,11 @@ API レベルの操作が必要な場合の方法です。Claude 側は Pro、Ma
 
 上の JSON は**画面に入力する項目の一覧**で、設定ファイルではありません。クライアントシークレットは、シートやチャットに貼り付けないでください。提供段階や条件は変わりうるため、公式ページを確認してください。
 
+**Team / Enterprise の場合**は、手順4の追加を Owner が **Organization settings → Connectors** で行います。Owner が追加しただけでは、メンバーはまだ使えません。続けて、**使う人がそれぞれ**次の操作をします。
+
+1. 自分の Claude で[コネクタの一覧](https://claude.ai/customize/connectors)を開き、Owner が追加した **Sheets** を探します。
+2. **Connect** を押し、自分の Google アカウントで認証します。
+
 ---
 
 ## 10. 著名な開発者・研究者に学ぶ補足ベストプラクティス
@@ -542,6 +547,7 @@ API レベルの操作が必要な場合の方法です。Claude 側は Pro、Ma
 | 内蔵ブラウザの使い方と安全上の注意 | https://support.claude.com/en/articles/16607400-use-the-built-in-browser-in-claude-cowork |
 | 発表記事(2026年10月、ベータ公開) | https://claude.com/resources/articles/claude-now-works-in-google-docs-sheets-and-slides |
 | Google 公式 Sheets MCP サーバーの設定 | https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server |
+| カスタムコネクタの追加と、メンバーごとの接続 | https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp |
 | Google Workspace の MCP サーバー一覧 | https://developers.google.com/workspace/guides/configure-mcp-servers |
 
 ### 開発者・研究者の発信

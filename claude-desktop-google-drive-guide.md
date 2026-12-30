@@ -146,14 +146,14 @@ Google Drive で、私が直近1週間に更新したファイルを5件、
 
 | 操作 | 推奨 | 理由 |
 |---|---|---|
-| 検索・読み取り | 最初は Needs approval、慣れたら Always allow | 何を読むのか把握するため |
+| 検索・読み取り | **Always ask**。ない場合は Needs approval + Manual モード | 何を読むのか、読む前に把握するため |
 | 作成・アップロード | **Always ask**。ない場合は Needs approval + Manual モード | 不要なファイルの増加を防ぐ |
 | 共有 | Always ask または Blocked | 情報漏えいに直結する |
 | 移動・ゴミ箱 | Always ask または Blocked | 業務への影響が大きい |
 
-**「Needs approval」だけでは、毎回の確認になりません。** 作成やアップロードの前に必ず確認したい場合は、次のどちらかにします。
+**「Needs approval」だけでは、毎回の確認になりません。** 読み取りや作成、アップロードの前に必ず確認したい場合は、次のどちらかにします。
 
-1. **Tool permissions** で、作成・アップロードのツールを **Always ask** にします。どのモードでも確認されます。
+1. **Tool permissions** で、検索・読み取りと作成・アップロードのツールを **Always ask** にします。どのモードでも確認されます。
 2. Always ask が表示されない場合は、**Needs approval** にしたうえで、メッセージ欄のモードを **Manual** にします。Auto モードのままだと、安全チェックが止めない限り、確認なしで実行されます。
 
 モードは会話ごとに確認してください。Pro / Max / Ultra / Team の新しい会話は、通常 Auto で始まります。

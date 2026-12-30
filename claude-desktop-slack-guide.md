@@ -423,18 +423,18 @@ flowchart TD
     C --> D["Ownerが管理画面にコードを入力して接続"]
     D --> P{"利用クレジットを購入する手順<br/>(Buy usage credits)が表示されたか"}
     P -->|"いいえ"| E["Ownerが起動画面で利用額の上限を設定"]
-    E --> F["Ownerが「Let members know they can now tag Claude」をオフにしてから、<br/>公開チャンネルを1つ以上選び、Launch Claude Tag を押す"]
+    E --> F["Ownerが「Let members know they can now tag Claude」をオフにしてから、<br/>試用のための公開チャンネルを作るか選び、<br/>そのチャンネルだけを選択して Launch Claude Tag を押す<br/>(Claudeはすぐにそのチャンネルへ参加)"]
     P -->|"はい"| B1{"ここでクレジットを購入するか"}
     B1 -->|"購入する"| B2["Ownerが金額を入力して Buy now を押す"]
     B1 -->|"Skip を押す"| F2
-    B2 --> F2["Ownerが「Let members know they can now tag Claude」をオフにしてから、<br/>公開チャンネルを1つ以上選び、Launch Claude Tag を押す<br/>(起動画面に上限の欄はない)"]
+    B2 --> F2["Ownerが「Let members know they can now tag Claude」をオフにしてから、<br/>試用のための公開チャンネルを作るか選び、<br/>そのチャンネルだけを選択して Launch Claude Tag を押す<br/>(Claudeはすぐにそのチャンネルへ参加)<br/>(起動画面に上限の欄はない)"]
     F2 --> E2["起動後すぐに、Ownerが利用設定の画面で上限を設定"]
     F --> C2{"購入をSkipしたか、<br/>Teamプランで残高がないか"}
     E2 --> C2
     C2 -->|"はい"| B3["Ownerが利用クレジットを購入<br/>(claude.ai/admin-settings/usage)"]
-    B3 --> G["非公開のテスト用チャンネルで /invite @Claude を実行<br/>(Claudeが参加済みなら不要)"]
+    B3 --> G["非公開のテスト用チャンネルも使う場合は、そこで /invite @Claude を実行<br/>(Claudeが参加済みなら不要)"]
     C2 -->|"いいえ"| G
-    G --> H["そのチャンネルで試す"]
+    G --> H["テスト用チャンネルで試す"]
     H --> I["Ownerが最初の外部ツール(コネクタ)を<br/>テスト用チャンネルだけに限定して保存"]
     I --> J["対象チャンネルを広げる"]
 ```
@@ -444,7 +444,8 @@ flowchart TD
 - **`@Claude connect` を実行できるのは、Slackワークスペースの管理者だけです。** ClaudeのOwnerと別の人の場合は、管理者が受け取ったコードをOwnerに渡します。コードは15分で期限が切れるため、2人が同時に作業できる時間を決めておきます。
 - **コードは、試用範囲に含めるテスト用チャンネルで取得します。** この手順で使ったチャンネルには、Claudeが参加します。起動すると、Claudeが参加しているチャンネルでは、メンバーが `@Claude` に依頼できるようになります。
 - **起動の前に「Let members know they can now tag Claude」をオフにします。** 初期設定はオンで、そのまま起動すると、ワークスペースの全員にClaudeから案内のDMが届きます。案内は、対象を広げるときに、管理画面の **Notify members now** から送れます。Enterprise Grid全体を接続した場合、この項目は表示されず、DMも届きません。
-- **Launch Claude Tagを押すまで、Claudeはメンションに応答しません。** 公開チャンネルの一覧が表示されない場合は、そのまま起動し、あとからチャンネルで `/invite @Claude` を実行します。
+- **起動画面では、試用のための公開チャンネルだけを選びます。** 先にSlackで試用向けの公開チャンネルを作るか、既存のものから1つ決めておきます。一覧が表示された場合は、1つ以上選ばないと起動できません。選んだチャンネルには、起動と同時にClaudeが参加し、そこにいる人がすぐに依頼できるようになります。関係のないチャンネルは選ばないでください。
+- **Launch Claude Tagを押すまで、Claudeはメンションに応答しません。** 公開チャンネルの一覧が表示されない場合は、そのまま起動し、あとから試用のためのチャンネルで `/invite @Claude` を実行します。
 - **Teamプランでは、利用クレジットを購入するまで、Claudeはチャンネルの依頼に応答しません。** 途中で「Buy usage credits」の手順が表示されたら、Ownerが金額を入力して **Buy now** を押します。登録済みの支払い方法に請求されます。
 - **Skip** を押すと、購入せずに先へ進めます。その場合は、チャンネルで試す前に、Ownerが `claude.ai/admin-settings/usage` で購入してください。
 - 「Buy usage credits」の手順が表示されるのは、Teamか、セルフサービスのEnterpriseで、米ドルのカード払い、かつクレジットの残高がない組織だけです。表示されなかったTeamの組織も、残高があることを同じ画面で確認してください。
