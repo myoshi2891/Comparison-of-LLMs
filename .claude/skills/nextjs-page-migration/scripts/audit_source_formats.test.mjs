@@ -7509,6 +7509,141 @@ test("follows every operand that an expression may have as its value", () => {
 	for (const length of [40, 2500]) assert.equal(tracedVerdict(nested(length, "maker")), true, `${length} groups are too deep`);
 });
 
+test("reads the global object through its own names on an alias of it", () => {
+	const root = "const root = window;";
+	const f = "function f(w) { w.eval(code); }";
+	for (const value of [
+		"root.window",
+		"root.self",
+		"root.globalThis",
+		"root?.window",
+		"root . window",
+		'root["window"]',
+		"root['s\\u0065lf']",
+		"root.self.window",
+		"window.window",
+		"self.window",
+		"(root).self",
+		"(ok ? {} : root).window",
+		"root.parser || root.window",
+		"await root.self",
+		"this.window",
+	]) {
+		assert.equal(tracedVerdict(`${root} ${f} async function go() { f(${value}); }`), true, `may be global: ${value}`);
+	}
+	for (const body of [
+		`${root} const w = root.window; w.eval(code);`,
+		`${root} const w = (root).window; w.eval(code);`,
+		`${root} const a = root.self; const b = a.window; b.eval(code);`,
+		`${root} (root.window).eval(code);`,
+		`${f} (function (g) { f(g.window); })(window);`,
+		`var x; ${root} root.self.x = root.window; x.eval(code);`,
+		"const o = { run() { const w = this.window; w.eval(code); } }; o.run.call(window);",
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	const own = "function f(parser) { parser.eval('1'); }";
+	for (const value of [
+		"root.parser",
+		"root.window.parser",
+		'root["parser"]',
+		"root.windows",
+		"lib.window",
+		"lib.self.window",
+		"root.parser.window",
+		"root.window.length + 1",
+		"n !== root.self",
+		"window.top !== window.self",
+		"[root.window]",
+		"root && lib.window",
+	]) {
+		assert.equal(tracedVerdict(`${root} ${own} f(${value});`), false, `not global: ${value}`);
+	}
+	for (const body of [
+		"const o = { run() { const w = this.window; w.eval('1'); } }; o.run();",
+		// 互いのメンバーを入れ合う変数。
+		"let a = lib, b = a.window; a = b.window; a.eval('1');",
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+});
+
+test("follows a call into what a function of the script returns", () => {
+	const f = "function f(w) { w.eval(code); }";
+	const get = "function getRoot() { return window; }";
+	for (const body of [
+		`${get} f(getRoot());`,
+		// 別の場所で window を渡していても、見つけ方は変わらない。
+		`${get} f(getRoot()); use(window);`,
+		"f(window);",
+		"const root = window; function getRoot() { return root; } f(getRoot());",
+		"function getRoot() { if (ok) { return {}; } return lib.x || window; } f(getRoot());",
+		"function getRoot() { return this; } f(getRoot());",
+		"const getRoot = function () { return window; }; f(getRoot());",
+		"const getRoot = () => { return window; }; f(getRoot());",
+		"const o = { getRoot() { return window; } }; f(o.getRoot());",
+		"const o = { getRoot() { return window; } }; f(o?.getRoot?.());",
+		"const o = { [k]() { return window; } }; f(o.getRoot());",
+		`${get} f(getRoot.call(null));`,
+		`${get} f(getRoot.bind(null)());`,
+		`${get} f(Reflect.apply(getRoot, null, []));`,
+		"const root = window; f((function () { return root; })());",
+		"function o() {} o.call = function () { return window; }; f(o.call());",
+		`${get} f(ok ? {} : getRoot(1, 2));`,
+		`${get} f(getRoot().self);`,
+		`${get} const w = getRoot(); w.eval(code);`,
+		`${get} function outer() { return getRoot(); } f(outer());`,
+		"function same(x) { return x; } f(same(window));",
+		// 値として渡された関数は、名前の分からない呼び出しで動き得る。
+		`${get} const g = getRoot; f(g());`,
+		"const o = { getRoot() { return window; } }; for (const g of Object.values(o)) f(g());",
+		`${get} function go(make) { f(make()); } go(getRoot);`,
+		"const o = { go() { f(o.me.call(this)); }, me() { return this; } }; o.go.call(window);",
+		// window[k] に入れた関数が、名前だけの呼び出しで動く。書き込み先が window だと後から分かる場合も同じ。
+		"y.x = window; p.w = window; x[k] = get; var z = pick(); window.y = window; z.x = pick(); function get() { return window; } x.p = pick(); w.eval(code);",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${body}`), true, `may be global: ${body}`);
+	}
+	const own = "function f(parser) { parser.eval('1'); }";
+	for (const body of [
+		"function make() { return {}; } f(make());",
+		"function make() { return; } f(make()); use(window);",
+		"function make() { use(window); return { root: window }; } f(make());",
+		"function make() { return { a: 1 }; } f(make(window));",
+		"function make() { return lib.create(window); } f(make());",
+		`${get} f(lib.make());`,
+		`${get} f(make(getRoot()));`,
+		`${get} f(getRoot.bind(null));`,
+		`${get} f(getRoot().parser);`,
+		`${get} f([getRoot()]);`,
+		`${get} f(getRoot() === n);`,
+		`${get} f(n + getRoot());`,
+		`${get} f(new Parser());`,
+		// 内側の関数が返す値は、外側の関数の値ではない。
+		"function make() { function inner() { return window; } return {}; } f(make());",
+		"function make() { rows.forEach(function () { return window; }); return maker; } f(make());",
+		// ジェネレーターの yield の値は、呼び出しの値ではない。
+		"function* make() { yield window; } f(make());",
+		"const o = { me() { return this; } }; f(o.me());",
+		// 自分や互いを呼ぶ関数。
+		"function make(n) { return n ? make(n - 1) : {}; } f(make(3));",
+		"function a() { return ok ? b() : {}; } function b() { return a(); } f(a());",
+	]) {
+		assert.equal(tracedVerdict(`${own} ${body}`), false, `not global: ${body}`);
+	}
+	// 値のない return は、sloppy な関数の this を window にする。
+	const run = "const o = { run() { this.eval(code); } };";
+	assert.equal(tracedVerdict(`${run} function find() { if (ok) return; return {}; } o.run.call(find());`), true, "no receiver");
+	assert.equal(tracedVerdict(`${run} function find() { return {}; } o.run.call(find());`), false, "own receiver");
+	// 呼び出しの連なりが長すぎる場合は、途中で打ち切って未解決とする。
+	const chain = (length, first) =>
+		Array.from({ length: length + 1 }, (_, i) => `function a${i}() { return ${i ? `a${i - 1}()` : first}; }`).join(" ") + ` const w = a${length}(); w.eval('1');`;
+	const write = "g.createElement = null;";
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "{}")} ${write}`), 0, "short chain to another object");
+	assert.equal(laterNoteStatus(`let g = {}; ${chain(200, "{}")} ${write}`), 1, "long chain");
+});
+
 test("matches the elements of an argument list to the parameters one by one", () => {
 	const use = "window[key](0, 0);";
 	const own = "parser.eval('1');";

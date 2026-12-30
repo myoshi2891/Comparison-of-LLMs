@@ -434,9 +434,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     while (pos > 0 && /\s/.test(executable[pos - 1])) pos--;
     return pos;
   };
-  // End of the object whose member is read at `accessAt` (its dot or opening bracket).
+  // End of the object whose member is read at `accessAt` (its dot or opening bracket), or of what is called there.
   const receiverEnd = accessAt => {
     const end = endBefore(accessAt);
+    if (executable.startsWith("?.", end - 2)) return endBefore(end - 2);
     return executable[end - 1] === "?" ? endBefore(end - 1) : end;
   };
   // The source with each run of whitespace as one character, so that a long comment, which is masked to spaces, does
@@ -953,7 +954,21 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return !isFunctionValue(executable.slice(lo, hi));
   };
 
+  // Whether a call may run `fn`: by its name, where it is written, or as a function that was passed around as a value.
+  const mayRunFunction = (call, fn) => {
+    const { names, hasUnknownName, escapes, isInvoked, definition } = describeFunction(fn);
+    return names.has(call.name) || isInvoked(call) || (hasUnknownName && call.isMember) ||
+      ((escapes.length > 0 || definition?.isMember) && isUnresolvedCall(call));
+  };
+
   const parameterNames = param => collectDeclaredBindings(param, 0, false, false).map(b => b.name);
+
+  // The innermost function with `pos` in its body, or null.
+  const functionAround = pos => {
+    let owner = null;
+    for (const fn of scopes) if (fn.body <= pos && pos < fn.end && fn.body > (owner?.body ?? -1)) owner = fn;
+    return owner;
+  };
 
   // The innermost `{` around `pos`, or -1.
   const braceAround = pos => {
@@ -1080,8 +1095,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
   const flowCache = new Map();
   const flowFrom = pos => {
     if (flowCache.has(pos)) return flowCache.get(pos);
-    let owner = null;
-    for (const fn of scopes) if (fn.body <= pos && pos < fn.end && fn.body > (owner?.body ?? -1)) owner = fn;
+    const owner = functionAround(pos);
     const from = owner?.body ?? -1;
     const names = new Set();
     const places = [];
@@ -1100,10 +1114,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     for (const call of around) {
       const index = splitTopLevelCommas(executable.slice(call.open + 1, pos)).length - (/^(?:call|bind)$/.test(call.invoker) ? 2 : 1);
       for (const fn of scopes) {
-        const { names: called, hasUnknownName, escapes, isInvoked, definition } = describeFunction(fn);
-        const mayRun = called.has(call.name) || isInvoked(call) || (hasUnknownName && call.isMember) ||
-          ((escapes.length > 0 || definition?.isMember) && isUnresolvedCall(call));
-        if (!mayRun) continue;
+        if (!mayRunFunction(call, fn)) continue;
         const all = parameters(fn);
         const isKnown = !call.hasSpread && call.invoker !== "apply";
         const taken = isKnown ? [all[index] ?? (isSpread(all.at(-1)) ? all.at(-1) : "")] : all;
@@ -1330,7 +1341,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
           if (!owner.answer) continue;
           isChanged = true;
           // Where values go was looked at with the old answer.
-          for (const cache of [flowCache, traceCache, unknownValueCache]) cache.clear();
+          for (const cache of [flowCache, traceCache, unknownValueCache, calledCache]) cache.clear();
         }
       }
       for (const owner of owners.values()) owner.isSettled = true;
@@ -1391,14 +1402,62 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       !splitTopLevelCommas(value.slice(1, -1)).some(member => /^\s*(?:\.\.\.|\[)/.test(member));
   };
 
+  // The object that `text` reads one of the global object's own names from: `root` in `root.window`, or undefined for any
+  // other expression. String contents are masked, so quoted keys of the same length are not told apart.
+  let selfCache = null;
+  const selfOwner = text => {
+    if (!selfCache) {
+      selfCache = new Map();
+      // `referenceStart` tells groups from calls.
+      calls();
+      for (const mention of ["window", "self", "globalThis"].flatMap(mentionsOf)) {
+        const end = mentionEnd(mention);
+        const accessAt = memberAccessAt(end);
+        const start = accessAt < 0 ? -1 : referenceStart(end);
+        if (start >= 0) selfCache.set(executable.slice(start, end), executable.slice(start, receiverEnd(accessAt)));
+      }
+    }
+    return selfCache.get(text);
+  };
+
+  // The functions of the script that may run when `text` is a call. `bind` only makes another function.
+  const calledCache = new Map();
+  const calledFunctions = text => {
+    if (!text.endsWith(")")) return [];
+    if (!calledCache.has(text)) {
+      const called = Array.from(calls().values())
+        .filter(({ close }) => executable.startsWith(text, close + 1 - text.length) && referenceStart(close + 1) === close + 1 - text.length)
+        .flatMap(call => call.asMethod ? [call, call.asMethod] : [call]);
+      calledCache.set(text, scopes.filter(fn => called.some(call => call.invoker !== "bind" && mayRunFunction(call, fn))));
+    }
+    return calledCache.get(text);
+  };
+
+  // Where the values start that a function returns.
+  let returnCache = null;
+  const returnsOf = fn => {
+    if (!returnCache) {
+      returnCache = new Map();
+      for (const { at, start } of stores()) {
+        if (!executable.startsWith("return", at)) continue;
+        const owner = functionAround(at);
+        if (returnCache.has(owner)) returnCache.get(owner).push(start);
+        else returnCache.set(owner, [start]);
+      }
+    }
+    return returnCache.get(fn) ?? [];
+  };
+
   /**
-   * Whether an expression may be the global object: by name, or through assignments and arguments. With `thisAt`, it is
-   * the receiver of a call there, and no value counts too, since it gives a sloppy function the global object. With
-   * `exprAt`, `this` in the expression is resolved against its owning method using `onMethod`.
+   * Whether an expression may be the global object: by name, or through assignments, arguments and the functions of the
+   * script that it calls. With `thisAt`, it is the receiver of a call there, and no value counts too, since it gives a
+   * sloppy function the global object. With `exprAt`, `this` in the expression is resolved against its owning method
+   * using `onMethod`.
    */
   const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal) => {
     const depths = new Map();
-    // True for the global object itself. Another plain name is queued to look at the values it is given.
+    // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
+    // of the script to look at the values it returns.
     const isGlobal = (text, depth, at = -1) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
@@ -1411,13 +1470,20 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
       if (thisAt >= 0 && operands?.some(isMissing)) return true;
       const names = operands?.filter(operand => /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) ?? [];
-      for (const name of names) if (name !== "this" && !depths.has(name)) depths.set(name, depth);
+      const called = operands?.flatMap(calledFunctions) ?? [];
+      for (const source of [...names, ...called]) if (source !== "this" && !depths.has(source)) depths.set(source, depth);
+      const holders = operands?.map(selfOwner).filter(holder => holder !== undefined) ?? [];
+      if (holders.some(holder => isGlobal(holder, depth, at))) return true;
       return operands === null || (names.includes("this") && (at < 0 || isGlobalThis(at, onMethod)));
     };
     if (isGlobal(expression, 0, exprAt)) return true;
-    // Names queued while iterating are visited too.
+    // Names and functions queued while iterating are visited too.
     for (const [name, depth] of depths) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      if (typeof name !== "string") {
+        if (returnsOf(name).some(start => isGlobal(executable.slice(start, expressionEnd(executable, start)), depth + 1, start))) return true;
+        continue;
+      }
       for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(name)) {
         const source = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
