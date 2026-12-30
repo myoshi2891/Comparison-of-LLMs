@@ -454,6 +454,15 @@ class TestOpenAI:
             "<p>{name} input $9.00</p><p>{name} output: $1.05 Priority: $.</p>",
             "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch: $</td><td>5.05</td></tr></table>"
             "<p>{name} output $19.00</p>",
+            # 区分名のコロンの後ろで段落やセルが終われば、後ろの金額は区分名のものとは限らない。
+            "<div>{name}</div><div>Input: $1.05 / 1M tokens Batch:</div><div>USD $0.55</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05 Batch:</div><div>$0.55</div>",
+            "<table><tr><td>{name}</td><td>Input: $1.05 Flex:</td><td>$0.55</td></tr></table><p>{name} output $19.00</p>",
+            # 括弧の中が金額と標準の単位だけでなければ、次の欄の金額ではない。
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 cached)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 / 1K tokens)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($TBD)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input: (USD $)</p>",
             # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
             "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
@@ -750,6 +759,12 @@ class TestOpenAI:
             # 区分の金額で、$ と数字の間にタグや空白がある並び。
             "<p>{name} input: $3.10 / 1M tokens Batch: USD <b>$</b>&nbsp;1.55</p><p>{name} output: $15.10 Flex: $.75</p>",
             "<p>{name} input: $3.10 / 1M tokens Batch input: $<b>1.55</b></p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Batch:&nbsp;<b>USD</b> $1.55</p><p>{name} output: $15.10</p>",
+            # 次の欄の金額が、括弧で囲まれている並び。
+            "<p>{name} output: $15.10 / 1M tokens Input ($3.10)</p><p>{name} input: $3.10 / 1M tokens Output: ($.75)</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input USD: (USD $<b>3.10</b> )</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Output (text) ( $1,015.10 / 1M tokens)</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input: (text) ($0.31 per million)</p><p>{name} output: $15.10</p>",
             # 新しい単位の名前で始まる説明文も、価格の単位ではない。
             "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
             "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
@@ -802,7 +817,9 @@ class TestOpenAI:
             "unit-only-heading", "unit-only-heading-tags", "unit-only-heading-mtok", "unit-only-heading-label",
             "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
             "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",
-            "next-tier-tag-in-price", "next-tier-input-tag-in-price",
+            "next-tier-tag-in-price", "next-tier-input-tag-in-price", "next-tier-inline-tag",
+            "next-input-parenthesized", "next-input-parenthesized-currency", "next-output-parenthesized-unit",
+            "next-cached-parenthesized-note",
             "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
             "later-block-prose-hyphen", "later-block-prose-note", "later-block-noted-label",
             "standard-unit-note", "standard-unit-note-split-divs",

@@ -113,7 +113,7 @@ _NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|{_BLOCK_TAG}|\b(?:output|cached?)
 _IS_STANDARD = (
     rf"(?!{_UNIT_LEAD}(?:{_OTHER_UNIT})|{_UNIT_BLOCK})"
     rf"(?!{_NEXT_FIELD_GAP}{_TIER}"
-    rf"(?!{_INLINE_SP}(?::{_SP}{_CURRENCY}|(?:input|output)\b{_NEXT_PRICE_GAP})\${_INLINE_SP}\.?\d))"
+    rf"(?!{_INLINE_SP}(?::{_INLINE_SP}{_CURRENCY}|(?:input|output)\b{_NEXT_PRICE_GAP})\${_INLINE_SP}\.?\d))"
 )
 
 
@@ -123,12 +123,15 @@ def _not_priced_as(label: str) -> str:
     "$… / 1M tokens Input: $…" のように、後ろに自分の金額が続くラベルは、次の欄のものなので除かない。
     金額は、"$<b>15.10</b>" のように $ と数字の間にタグや空白があっても、"USD $15.10" のように通貨の表記が付いていてもよい。
     ラベルの注記は、"Input (text): $…" のようにコロンの前にあっても、"Input: (text) $…" のように後ろにあってもよい。
+    "Input ($3.10)" のように括弧で囲んだ金額は、括弧の中が金額と標準の単位だけのものに限る。
+    "$3.10 / 1M input ($0.31 cached)" の括弧の中は、別の欄の金額なので含めない。
     """
     return (
         rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
         rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
         rf"(?::{_SP}{_CURRENCY}(?:\([^()$]*\){_SP}{_CURRENCY})?)?"
-        rf"\${_INLINE_SP}\.?\d))"
+        rf"(?:\${_INLINE_SP}\.?\d|\({_INLINE_SP}{_CURRENCY}\${_INLINE_SP}\.?\d[\d.,]*{_INLINE_SP}"
+        rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?)?\))))"
     )
 
 
