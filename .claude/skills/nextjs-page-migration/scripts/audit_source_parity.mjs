@@ -429,7 +429,7 @@ const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.t
  * Traces by name where the global object may flow, to tell `w.eval` on it from the `eval` of another object. Names are
  * compared without their scope, so equal names in different functions share their values.
  */
-function createGlobalObjectTracer(executable, rawSource, scopes) {
+function createGlobalObjectTracer(executable, rawSource, scopes, isModule = false) {
   const endBefore = pos => {
     while (pos > 0 && /\s/.test(executable[pos - 1])) pos--;
     return pos;
@@ -896,7 +896,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
 
   // Whether a call may run a function that was passed around as a value.
   const isUnresolvedCall = call => {
-    if (call.name !== "") return mayHoldUnknownFunction(call.name);
+    if (call.name !== "") return mayHoldUnknownFunction(call.name) || mayRunReplacement(call);
     if (executable[call.end - 1] === "}") return false;
     const group = executable[call.end - 1] === ")" ? parenOpen.get(call.end - 1) : undefined;
     if (group === undefined || calls().has(group)) return true;
@@ -1112,7 +1112,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   const runsOwnFunction = call => {
     if (call.name === "" || mayHoldUnknownFunction(call.name)) return false;
     const definitions = scopes.map(fn => describeFunction(fn).definition).filter(definition => definition?.name === call.name);
-    if (!call.isMember) return definitions.some(({ at, isMember }) => !isMember && isInBlockOf(at, call.open));
+    if (!call.isMember) return !mayBeReplaced(call.name) && definitions.some(({ at, isMember }) => !isMember && isInBlockOf(at, call.open));
     // The plain name before the dot of the member at `at`.
     const ownerOf = at => {
       const end = receiverEnd(executable.lastIndexOf(".", at));
@@ -1121,7 +1121,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     };
     const object = ownerOf(call.start);
     const store = object === "" ? undefined : stores().find(({ names }) => names?.[0] === object);
-    if (!store) return false;
+    if (!store || mayBeReplaced(object)) return false;
     const declaredAt = endBefore(store.at) - object.length;
     if (!DECLARED_NAME_RE.test(textBefore(declaredAt)) || !isInBlockOf(declaredAt, call.open)) return false;
     const value = executable.slice(store.start, expressionEnd(executable, store.start)).trim();
@@ -1244,7 +1244,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       const before = textBefore(start);
       const after = executable.slice(pathEnd, pathEnd + 256);
       if (written.has(pathEnd)) depth = 0;
-      else if (isTakenApart(start) || /^\s*(?:(?:\?\.\s*)?[(\x60]|&&|[=!]=)/.test(after) || /(?:!|(?<![\p{ID_Continue}$.])if\s*\()\s*$/u.test(before) ||
+      else if (isTakenApart(start) || /^\s*(?:(?:\?\.\s*)?[(\x60]|&&|[=!]=)/.test(after) || /(?:!|[=!]=|(?<![\p{ID_Continue}$.])if\s*\()\s*$/u.test(before) ||
         (/^\s*:/.test(after) && /[{,]\s*$/.test(before)) || /(?<![\p{ID_Continue}$.])import\s[^;()'"\x60]*$/u.test(before)) continue;
       least = Math.min(least, depth);
     }
@@ -1278,7 +1278,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
         for (const owner of owners.values()) {
           if (owner.isSettled || owner.answer) continue;
           owner.answer = pass >= MAX_ALIAS_PROOF_DEPTH || owner.isGlobal();
-          isChanged ||= owner.answer;
+          if (!owner.answer) continue;
+          isChanged = true;
+          // Where values go was looked at with the old answer.
+          for (const cache of [flowCache, traceCache, unknownValueCache]) cache.clear();
         }
       }
       for (const owner of owners.values()) owner.isSettled = true;
@@ -1287,12 +1290,17 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return owners.get(pos).answer;
   };
 
-  // Whether a call may set the property `name` of the global object to a value that is not looked at.
-  const mayDefineGlobal = name => Array.from(calls().values()).some(call => {
+  // The calls that set properties of an object they are given, with their `method`.
+  let definingCache = null;
+  const definingCalls = () => definingCache ??= Array.from(calls().values()).flatMap(call => {
     const accessAt = memberAccessAt(call.end);
     const method = accessAt < 0 ? undefined : nameBefore(call.end).value;
-    if (!/^(?:assign|defineProperty|defineProperties)$/.test(method) &&
-      !(method === "set" && /(?<![\p{ID_Continue}$])Reflect$/u.test(textBefore(receiverEnd(accessAt))))) return false;
+    return /^(?:assign|defineProperty|defineProperties)$/.test(method) ||
+      (method === "set" && /(?<![\p{ID_Continue}$])Reflect$/u.test(textBefore(receiverEnd(accessAt)))) ? [{ call, method }] : [];
+  });
+
+  // Whether a call may set the property `name` of the global object to a value that is not looked at.
+  const mayDefineGlobal = name => definingCalls().some(({ call, method }) => {
     const [, second = "", ...others] = splitTopLevelCommas(executable.slice(call.open + 1, call.close));
     const secondAt = executable.indexOf(",", call.open + 1 + (call.args[0]?.length ?? 0)) + 1;
     if (/^(?:set|defineProperty)$/.test(method)) {
@@ -1305,6 +1313,27 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     const receiver = method === "set" ? call.args.slice(0, 4).find(isSpread) ?? call.args[3] : undefined;
     return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "") || (receiver !== undefined && mayBeGlobal(receiver)));
   });
+
+  // Whether the property `name` of the global object may get a value without an assignment to that name:
+  // `Reflect.set(window, …)` and `window[key] = …`.
+  const unknownValueCache = new Map();
+  const mayGetUnknownValue = name => {
+    if (!unknownValueCache.has(name)) {
+      unknownValueCache.set(name, mayDefineGlobal(name) ||
+        memberWrites(undefined).some(({ accessAt }) => isGlobalOwner(accessAt, () => readsFromGlobal(accessAt))));
+    }
+    return unknownValueCache.get(name);
+  };
+
+  // Whether a variable may hold another value than the script gives it by its name. The variables of a module and those
+  // of `let`, `const` and `class` are no properties of the global object.
+  const mayBeReplaced = name => mayBeGlobalVariable(name) && mayGetUnknownValue(name) &&
+    !(isModule && declarationsOf(name).some(({ at }) => braceAround(at) < 0));
+
+  // Whether a call may run a function that the global object got that way: `run(…)` or `window.run(…)`.
+  const mayRunReplacement = call => call.isMember
+    ? namesGlobalObject(nameBefore(receiverEnd(executable.lastIndexOf(".", call.start)))?.value ?? "") && mayGetUnknownValue(call.name)
+    : mayBeReplaced(call.name);
 
   // Whether an expression is an object literal whose keys are all known.
   const isPlainObject = text => {
@@ -1378,7 +1407,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
   /** Whether a use of the method `name` may give it the global object. `onMethod` answers for the `this` of a method. */
   const hasUnprovenUse = (name, onMethod) => {
     // A function of the script with the same name is another value than the method.
-    const isOwnFunction = !mayHoldUnknownFunction(name) &&
+    const isOwnFunction = !mayHoldUnknownFunction(name) && !mayBeReplaced(name) &&
       new RegExp(String.raw`(?<![\p{ID_Continue}$.])(?:function(?:\s*\*)?|const|let|var)\s+${name.replace(/\$/g, "\\$")}(?!${IDENT_CONT})`, "u").test(executable);
     const isUnprovenUse = ({ at, end, quoted }) => {
       const after = executable.slice(end, end + 256);
@@ -1440,10 +1469,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
  * Where code can reach the global `eval`, by its name or by the string `'eval'` (`quoted`). Methods and object keys
  * called `eval` and members of other objects (`parser.eval(…)`) only share the name.
  */
-function evalReferences(executable, rawSource, scopes) {
+function evalReferences(executable, rawSource, scopes, isModule = false) {
   const references = [];
   if (!rawSource.includes("eval")) return references;
-  const tracer = createGlobalObjectTracer(executable, rawSource, scopes);
+  const tracer = createGlobalObjectTracer(executable, rawSource, scopes, isModule);
   // Whether the braces around `pos` are a pattern that takes its values from the global object: `{ eval: run } = window`.
   const destructuresGlobalObject = pos => {
     let depth = 0;
@@ -1490,8 +1519,8 @@ function evalReferences(executable, rawSource, scopes) {
  * (`window['eval']`, `Reflect.get(window, 'eval')`). A `const` can only be shadowed, by a `var` that a direct
  * eval adds to a function enclosing the reference but not the declaration.
  */
-function evalCanRebind({ executable, rawSource, kind, declIndex, declPath, refIndex, scopes, blockPathAt }) {
-  const references = evalReferences(executable, rawSource, scopes);
+function evalCanRebind({ executable, rawSource, kind, declIndex, declPath, refIndex, scopes, blockPathAt, isModule = false }) {
+  const references = evalReferences(executable, rawSource, scopes, isModule);
   if (kind === "const") {
     return references.some(({ index: at, quoted }) =>
       !quoted && scopes.some(f => f.start <= at && at < f.end && f.start <= refIndex && refIndex < f.end &&
@@ -5213,7 +5242,7 @@ function hasSyntheticDispatchInScope({
       if (!isBindingVisibleAt(execSlice, best.namePos, best.declPath, lo)) return undefined;
       if (evalCanRebind({
         executable, rawSource, kind: best.dm[1], declIndex: best.dm.index, declPath: best.declPath,
-        refIndex: lo, scopes: resolvedVarScopes, blockPathAt,
+        refIndex: lo, scopes: resolvedVarScopes, blockPathAt, isModule: !isClassic,
       })) return undefined;
       const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
       active.add(cacheKey);

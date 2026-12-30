@@ -7966,6 +7966,74 @@ test("takes a call for one of the script's own functions only when its name alwa
 	}
 });
 
+test("takes a function of the script for replaced when a write to the global object may set its name", () => {
+	const callback = "function (i, w) { w.eval(code); }";
+	const own = "function (parser) { parser.eval('1'); }";
+	const writes = [
+		"Reflect.set(window, 'each', lib.each);", "Reflect['set'](window, 'each', lib.each);", "Reflect.set({}, 'each', lib.each, window);", "Reflect.set(window, k, lib.each);",
+		"Object.defineProperty(window, 'each', { value: lib.each });", "Reflect.defineProperty(window, 'each', { get() { return lib.each; } });",
+		"Object.defineProperties(window, { each: { value: lib.each } });", "Object.assign(window, { each: lib.each });", "Object.assign(window, lib);",
+		"const g = window; Reflect.set(g, 'each', lib.each);", "(function (g) { Reflect.set(g, 'each', lib.each); })(window);", "(function (g) { g[k] = lib.each; })(window);",
+	];
+	// 置き換えた後の each は、並べて渡した window を2番目の仮引数に渡し得る。
+	for (const write of writes) {
+		for (const body of [
+			`function each(a) {} ${write} each(window, ${callback});`,
+			`each(window, ${callback}); ${write} function each(a) {}`,
+			`var each = function (a) {}; ${write} each(window, ${callback});`,
+			`var each = (a) => {}; ${write} (each)(window, ${callback});`,
+		]) {
+			assert.equal(tracedVerdict(body), true, `replaced: ${body}`);
+			assert.equal(tracedVerdict(body.replace("w.eval(code)", "n(w)")), false, `without eval: ${body}`);
+		}
+	}
+	const get = "Reflect.set(window, 'each', lib.get());";
+	for (const [body, unrelated] of [
+		// 別のスクリプトに預けた関数が、置き換えた each として動く。
+		...["each(window);", "each.call(null, window);", "window.each(window);", "self.window?.each(window);"]
+			.map(call => [`lib.add(function (w) { w.eval(code); }); function each(a) {} ${get} ${call}`, "'each'"]),
+		[`lib.add(function (w) { w.eval(code); }); ${get} window.each(window);`, "'each'"],
+		// 置き換えた each が、渡した関数を、window と並べて渡す関数へ渡す。
+		[`function reg(h) { lib.on(window, h); } lib.add(reg); function each(a) {} ${get} each(function (w) { w.eval(code); });`, "'each'"],
+		// オブジェクトの変数と、同じ名前のメソッド。
+		[`var o = { each(a) {} }; Object.assign(window, lib); o.each(window, ${callback});`, "window, lib"],
+		["const o = { run() { this.eval(code); } }; function run() {} Object.assign(window, o); run();", "window, o"],
+	]) {
+		assert.equal(tracedVerdict(body), true, `replaced: ${body}`);
+		const other = body.replace(unrelated, unrelated === "'each'" ? "'other'" : unrelated.replace("window", "{}"));
+		assert.equal(tracedVerdict(other), false, `not replaced: ${other}`);
+	}
+	// 値の行き先は、window に届くと分かった後で調べ直す。
+	const late = eval_ => `function reg(h) { lib.on(window, h); } lib.add(reg); function each(a) {}
+		function put(g, w) { g.x = 1; Reflect.set(g, 'each', lib.get()); x.eval('1'); ${eval_} } put(window, 1); each(put);`;
+	assert.equal(tracedVerdict(late("w.eval(code);")), true, "late answer");
+	assert.equal(tracedVerdict(late("")), false, "late answer without eval");
+	for (const body of [
+		// window の別のプロパティと、別のオブジェクトへの書き込み。
+		...["Reflect.set(window, 'other', lib.each);", "Reflect.set({}, 'each', lib.each);", "Object.assign({}, lib);", "Object.assign(window, { other: 1 });", "const p = {}; p[k] = lib.each;",
+			"new Map().set(window, 'each');"]
+			.map(write => `function each(root, cb) { cb({}); } ${write} each(window, ${own});`),
+		// let・const の変数と、関数の中の関数は、window のプロパティではない。
+		...["const each = (root, cb) => { cb({}); };", "let each = function (root, cb) { cb({}); };"].map(define => `${define} Object.assign(window, lib); each(window, ${own});`),
+		`function setup() { function each(root, cb) { cb({}); } each(window, ${own}); } Object.assign(window, lib); setup();`,
+		`const o = { each(root, cb) { cb({}); } }; Object.assign(window, lib); o.each(window, ${own});`,
+		// 別のオブジェクトの、同じ名前のメソッド。
+		`lib.add(${own}); ${get} lib.each(window);`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not replaced: ${body}`);
+	}
+	// モジュールの変数も、window のプロパティではない。宣言していない名前は、モジュールでも window から読む。
+	const inModule = body => hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${body} ${TRACER_USE}`, true);
+	assert.equal(inModule(`function each(root, cb) { cb({}); } ${get} each(window, ${own});`), false);
+	assert.equal(inModule(`lib.add(function (w) { w.eval(code); }); ${get} each(window);`), true);
+	assert.equal(inModule(`lib.add(function (w) { w.eval(code); }); { function each(a) {} } ${get} each(window);`), true);
+	// 書き込みや関数の多いスクリプトでも、調べる時間は増えすぎない。
+	const started = performance.now();
+	const many = (length, line) => Array.from({ length }, (_, k) => line(k)).join(" ");
+	assert.equal(tracedVerdict(`${many(80, k => `function f${k}(root, cb) { cb({}); } Object.assign(o${k}, lib); f${k}(window, ${own});`)}`), false);
+	assert.ok(performance.now() - started < 20_000, "many writes");
+});
+
 test("exempts eval on a method's this only when no call can give it the global object", () => {
 	const use = "window[key](0, 0);";
 	const o = "const o = { a: 1, run() { this.eval(code); } };";
@@ -8160,6 +8228,7 @@ test("takes the members of another script's object for its own only when this sc
 		// オブジェクトを、別の名前や関数へ渡す。
 		...["Object.assign(lib, { w: window });", "Reflect.set(lib, 'w', window);", "setup(lib);", "const l = lib; l.w = window;", "(n || lib).w = window;",
 			"const get = () => lib; get().w = window;", "l = { a } = lib;", "with (lib) { w = window; }", "use(window.lib);", "use({ a: lib });", "use(n, lib);", "l = n ? lib : 1;",
+			"l = n === 1 ? lib : 1;", "l = n === lib ? lib : 1;", "n == (l = lib);", "n === use(lib);", "l ||= lib;",
 			"import n from 'x'\nl = lib;"]
 			.map(pass => `${pass} ${read}`),
 		// 取り出す元のオブジェクトが、メンバーの中にある。
@@ -8177,6 +8246,7 @@ test("takes the members of another script's object for its own only when this sc
 		// 読むだけ、呼び出すだけ、調べるだけの使い方。
 		...["const { a } = lib;", "const a = 1, { b: { c } } = lib;", "const v = lib.version; use(lib['a'], lib?.b, lib.b.c);", "lib.init({ a: 1 });", "lib(1); lib?.(2); lib`x`;",
 			"if (lib) n();", "if (window.lib) n();", "if (!lib) n();", "if (typeof lib === 'object') n();", "lib && n();", "if (lib == null || lib !== n) n();",
+			"if (null == lib || n !== lib) n();", "const v = undefined === lib;", "if (undefined != window.lib) n();",
 			"use({ lib: true });", "delete lib.w;"]
 			.map(use => `${use} ${read}`),
 		...["import lib from 'x';", "import * as lib from 'x';", "import n, { lib } from 'x';"].map(load => `${load} ${read}`),
