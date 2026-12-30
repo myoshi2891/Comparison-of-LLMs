@@ -838,7 +838,7 @@ class TestOpenAI:
             "<div>Input $3.10 {name}</div><div>Per image with HD quality with alpha. Limits apply.</div>"
             "<div>Output $15.10 {name}</div><div>Per container with 1 GB RAM with 2 CPUs ($0.03)</div>",
             "<div>{name}</div><div>Input: $3.10</div>"
-            "<div>Per session with volume discounts our enterprise customers can also negotiate with sales</div>"
+            "<div>Per session with volume discounts our enterprise customers also negotiate directly</div>"
             "<div>{name} output: $15.10</div>",
             # 注記の後ろに自分の金額がある単位は、次の欄のラベル。
             "<div>{name}</div><div>Input: $3.10</div><div>Per image (HD): $0.04</div>"

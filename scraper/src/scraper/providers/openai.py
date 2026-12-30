@@ -106,7 +106,7 @@ _COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
 _COND_SEP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
 _COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
 # 条件を始める語。後ろに語が続かないもの（"18 and over" の over など）は、条件の中の語とする。
-_COND_START = rf"{_COND_INTRO}(?={_COND_SEP}(?:{_COND_INTRO}|{_COND_WORD}))"
+_COND_START = rf"{_COND_INTRO}(?={_COND_SEP}{_COND_WORD})"
 _COND_TOKEN = rf"(?!{_COND_START}){_COND_WORD}"
 _UNIT_CONDITION = rf"(?:{_COND_START}{_COND_SEP})+{_COND_TOKEN}(?:{_COND_SEP}{_COND_TOKEN}){{0,5}}+"
 _UNIT_QUALIFIER = rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
