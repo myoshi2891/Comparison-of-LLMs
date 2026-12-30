@@ -549,6 +549,11 @@ class TestOpenAI:
             "<div>{name}</div><h3>1K tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<div>{name}</div><h3>128M tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<p>{name} input: $2.10</p><div>{name}</div><h3>1M tokens free</h3><div>Output: $10.10</div>",
+            # 通貨の表記で始まっても、同じ見出しの中に金額が続かなければ、別の節。
+            "<div>{name}</div><h3>USD pricing guide</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>US regions</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>USD</h3><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>EUR $</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             # 表示されない部分の価格。
             "<div>{name}</div><template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
             "<div>{name}</div><template><template></template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
@@ -736,6 +741,9 @@ class TestOpenAI:
             # 欄の見出しに cost が付いている並び。
             "<h3>{name}</h3><h4>Input cost</h4><div>$3.10</div><h3>{name}</h3><h4>Output <b>costs</b></h4><div>$15.10</div>",
             "<h3>{name}</h3><h4>Cost per 1M tokens</h4><div>Input: $3.10</div><h3>{name}</h3><h4>Cost</h4><div>Output: $15.10</div>",
+            # 見出しの金額に、通貨の表記が付いている並び。
+            "<h3>{name}</h3><h4>Input USD $3.10</h4><h3>{name}</h3><h4>Output <b>USD</b>&nbsp;<i>$15.10</i></h4>",
+            "<h3>{name}</h3><h4>Input cost US$3.10</h4><h3>{name}</h3><h4>Output</h4><h5>USD $15.10</h5>",
             # 単位で始まる見出しでも、ほかの語が続けば、価格の単位ではない。
             "<h3>{name}</h3><div>Input: $3.10</div><h4>Per image pricing</h4>"
             "<h3>{name}</h3><div>Output: $15.10</div><h4>Per hour pricing is separate</h4>",
@@ -813,7 +821,7 @@ class TestOpenAI:
             "later-block-tier", "later-block-tier-split-divs",
             "later-block-unit", "later-block-unit-reverse", "model-heading", "field-heading", "price-heading",
             "price-in-heading", "next-field-split-divs",
-            "cost-heading", "cost-only-heading", "later-heading-unit", "standard-unit-heading",
+            "cost-heading", "cost-only-heading", "currency-heading", "currency-heading-cost", "later-heading-unit", "standard-unit-heading",
             "unit-only-heading", "unit-only-heading-tags", "unit-only-heading-mtok", "unit-only-heading-label",
             "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
             "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",

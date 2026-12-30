@@ -33,11 +33,11 @@ _HEADING_SP = r"(?:\s|&nbsp;|<(?!/h[1-6])[^<>]*>)*"
 _UNIT_HEADING = (
     rf"(?:(?:(?:1|one\b){_HEADING_SP})?m(?:illion)?|1,?000,?000){_HEADING_SP}tok(?:en)?s?{_HEADING_SP}</h[1-6]"
 )
-# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Input cost"・"Price per 1M tokens"・"$3.10"）と、
+# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Input cost"・"Price per 1M tokens"・"$3.10"・"Input USD $3.10"）と、
 # 標準の単位だけの見出し（"1M tokens"）は同じレコードの欄。
 _FIELD_HEADING = (
     rf"(?:\b(?:cached|input|output|costs?|prices?|pricing|tokens?)\b{_SP})*"
-    rf"(?:</h[1-6]|\bper\b|[:$(/]|{_UNIT_HEADING})"
+    rf"(?:</h[1-6]|\bper\b|[:$(/]|\busd?\b{_HEADING_SP}\$|{_UNIT_HEADING})"
 )
 # レコードの終端。ここを越えた価格は別レコードのもの。
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
