@@ -319,11 +319,25 @@ flowchart TD
     B --> C["Scheduledで新規タスクを作る"]
     C --> D["PermissionsをManualに変更"]
     D --> E["投稿と編集のツールをAlways askかBlockedにする"]
-    E --> F["一度実行してHistoryで結果を確認"]
+    E --> R["読み取りのツールを、確認なしで動くようにする<br/>(下の「読み取りの承認」を参照)"]
+    R --> F["一度実行してHistoryで結果を確認"]
     F --> G{"期待どおり?"}
     G -->|"はい"| H["定期実行を続ける"]
     G -->|"いいえ"| B
 ```
+
+### 読み取りの承認
+
+Step 3で、Slackの読み取りを「承認が必要」にしている場合は注意してください。Manualモードの定期タスクは、読み取りの前に承認を求めます。無人の時間に動くと、**承認待ちのまま止まるか、Slackを使わずに終わる**ことがあります。
+
+無人で読み取らせるには、次のように設定します。
+
+1. タスクを一度手動で実行します。
+2. Slackの検索や閲覧の承認を求められたら、**Allow for all scheduled runs** を選びます。そのタスクでは、以後そのツールが確認なしで使われます。
+3. Historyで、Slackの投稿を読んだうえで結果が出ているか確認します。
+
+- 選ぶのは**読み取りのツールだけ**です。投稿や編集のツールでは選ばないでください。
+- 組織がそのツールに承認を必須にしている場合、**Allow for all scheduled runs は使えません**。無人では読み取れないため、承認できる時間に実行するか、Ownerに設定を相談してください。
 
 ### 朝のダイジェスト例
 
@@ -345,7 +359,7 @@ Slackへの投稿、返信、リアクションはしないでください。
 | **Autoモード** | 新規タスクは、組織が許可していれば通常Autoで始まります。「Needs approval」にしたツールも、安全チェックが止めない限り確認なしで使われます |
 | 確実に承認を求める | コネクタの権限を「Always ask」にすると、どのモードでも確認されます(項目がない場合はManualと「Needs approval」を使います) |
 | Manualモード | Slackの検索ツールなど、最初から「常に許可」のものがあります |
-| Allow for all scheduled runs | 選ぶと、そのタスクは以後そのツールを確認なしで使えます。投稿系では選ばないでください |
+| Allow for all scheduled runs | 選ぶと、そのタスクは以後そのツールを確認なしで使えます。読み取りだけに使い、投稿系では選ばないでください。組織が承認を必須にしているツールでは選べません |
 | 通知 | クラウド実行が正常終了しても、Claude Desktopには通知が出ません。Historyを確認してください |
 | 送信の自動化 | Anthropicは、メッセージ送信など取り消しにくい操作を定期実行しないよう注意しています |
 
@@ -410,10 +424,16 @@ flowchart TD
     D --> P{"利用クレジットを購入する手順<br/>(Buy usage credits)が表示されたか"}
     P -->|"いいえ"| E["Ownerが起動画面で利用額の上限を設定"]
     E --> F["Ownerが公開チャンネルを1つ以上選び、Launch Claude Tag を押す"]
-    P -->|"はい"| F2["Ownerが公開チャンネルを1つ以上選び、Launch Claude Tag を押す<br/>(起動画面に上限の欄はない)"]
+    P -->|"はい"| B1{"ここでクレジットを購入するか"}
+    B1 -->|"購入する"| B2["Ownerが金額を入力して Buy now を押す"]
+    B1 -->|"Skip を押す"| F2
+    B2 --> F2["Ownerが公開チャンネルを1つ以上選び、Launch Claude Tag を押す<br/>(起動画面に上限の欄はない)"]
     F2 --> E2["起動後すぐに、Ownerが利用設定の画面で上限を設定"]
-    F --> G["非公開のテスト用チャンネルで /invite @Claude を実行"]
-    E2 --> G
+    F --> C2{"購入をSkipしたか、<br/>Teamプランで残高がないか"}
+    E2 --> C2
+    C2 -->|"はい"| B3["Ownerが利用クレジットを購入<br/>(claude.ai/admin-settings/usage)"]
+    B3 --> G["非公開のテスト用チャンネルで /invite @Claude を実行"]
+    C2 -->|"いいえ"| G
     G --> H["そのチャンネルで試す"]
     H --> I["必要な外部ツールだけを接続"]
     I --> J["対象チャンネルを広げる"]
@@ -423,6 +443,9 @@ flowchart TD
 
 - **`@Claude connect` を実行できるのは、Slackワークスペースの管理者だけです。** ClaudeのOwnerと別の人の場合は、管理者が受け取ったコードをOwnerに渡します。コードは15分で期限が切れるため、2人が同時に作業できる時間を決めておきます。
 - **Launch Claude Tagを押すまで、Claudeはメンションに応答しません。** 公開チャンネルの一覧が表示されない場合は、そのまま起動し、あとからチャンネルで `/invite @Claude` を実行します。
+- **Teamプランでは、利用クレジットを購入するまで、Claudeはチャンネルの依頼に応答しません。** 途中で「Buy usage credits」の手順が表示されたら、Ownerが金額を入力して **Buy now** を押します。登録済みの支払い方法に請求されます。
+- **Skip** を押すと、購入せずに先へ進めます。その場合は、チャンネルで試す前に、Ownerが `claude.ai/admin-settings/usage` で購入してください。
+- 「Buy usage credits」の手順が表示されるのは、Teamか、セルフサービスのEnterpriseで、米ドルのカード払い、かつクレジットの残高がない組織だけです。表示されなかったTeamの組織も、残高があることを同じ画面で確認してください。
 - **利用額の上限を設定する場所は、セットアップの内容で変わります。** 途中で利用クレジットを購入する手順(Buy usage credits)があった場合、起動画面に上限の欄は表示されません。起動後に、Ownerが `claude.ai/admin-settings/usage/claude-tag` で設定します。
 - 非公開チャンネルは起動時の一覧では選べません。起動後に、そのチャンネルで `/invite @Claude` を実行します。
 
@@ -554,6 +577,7 @@ flowchart TD
 | Claude Tag概要 | https://claude.com/docs/claude-tag/overview |
 | Claude Tagの良い習慣 | https://claude.com/docs/claude-tag/users/good-habits.md |
 | Claude Tagのセットアップ | https://claude.com/docs/claude-tag/admins/setup-overview |
+| Claude Tagの利用額の上限とクレジット | https://claude.com/docs/claude-tag/admins/set-spend-limit.md |
 | Claude Tagのセキュリティ | https://claude.com/docs/claude-tag/concepts/security-and-data |
 
 ### 本書で確定できなかったこと

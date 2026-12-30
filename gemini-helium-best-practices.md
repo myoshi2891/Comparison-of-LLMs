@@ -401,7 +401,16 @@ history = [types.Content(role="user", parts=[types.Part(text="注文 A-1001 の�
 
 for _ in range(8):  # ループ回数に上限を設ける
     res = client.models.generate_content(model="gemini-helium", contents=history, config=config)
-    history.append(res.candidates[0].content)  # thought_signature を含めてそのまま保持
+    if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+        reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+        print(f"応答がありません(block_reason: {reason})")
+        break
+    candidate = res.candidates[0]
+    # MAX_TOKENS などで途中で切れた応答は、回答にも履歴にも使わない
+    if candidate.finish_reason != types.FinishReason.STOP:
+        print(f"応答は完結していません(finish_reason: {candidate.finish_reason})")
+        break
+    history.append(candidate.content)  # thought_signature を含めてそのまま保持
 
     if not res.function_calls:
         print(res.text)
@@ -461,9 +470,15 @@ res = client.models.generate_content(
         system_instruction="確認できない事項は「確認できませんでした」と明記してください。",
     ),
 )
+if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+    reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+    raise RuntimeError(f"応答がありません(block_reason: {reason})")
+candidate = res.candidates[0]
+if candidate.finish_reason != types.FinishReason.STOP:
+    raise RuntimeError(f"応答は完結していません(finish_reason: {candidate.finish_reason})")
 print(res.text)
 
-meta = res.candidates[0].grounding_metadata
+meta = candidate.grounding_metadata
 for chunk in (meta.grounding_chunks or []) if meta else []:
     if chunk.web:
         print(chunk.web.title, chunk.web.uri)
@@ -595,29 +610,35 @@ from google import genai
 
 client = genai.Client()
 
-plan = client.interactions.create(
+def completed(step: str, interaction):
+    """完了した応答だけを返す。上限で切れた incomplete や failed は、後の手順に渡さず止める。"""
+    if interaction.status != "completed" or not interaction.output_text:
+        raise RuntimeError(f"{step}の応答を使えません(status: {interaction.status}, id: {interaction.id})")
+    return interaction
+
+plan = completed("計画", client.interactions.create(
     model="gemini-4-neon",
     store=True,
     input="REST の注文サービスを gRPC へ移行する計画を、独立した3タスクに分けてください。",
-)
+))
 
 def propose(task_no: int) -> str:
     """計画のタスク1つについて、作業の提案を文章で返す(ファイルの編集やテストは行わない)。"""
-    result = client.interactions.create(
+    result = completed(f"タスク{task_no}の提案", client.interactions.create(
         model="gemini-helium",
         input=f"計画のタスク{task_no}だけについて、変更案とテスト案を提案してください。仮定と未検証点も書いてください。",
         previous_interaction_id=plan.id,
-    )
+    ))
     return result.output_text
 
 with ThreadPoolExecutor(max_workers=3) as pool:
-    proposals = list(pool.map(propose, [1, 2, 3]))
+    proposals = list(pool.map(propose, [1, 2, 3]))  # 1つでも完了しなければ、ここで例外になる
 
-review = client.interactions.create(
+review = completed("統合", client.interactions.create(
     model="gemini-4-neon",
     input="次の提案を統合し、矛盾と不足を指摘してください。\n\n" + "\n\n---\n\n".join(proposals),
     previous_interaction_id=plan.id,
-)
+))
 print(review.output_text)
 ```
 

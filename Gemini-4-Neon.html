@@ -84,7 +84,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </style>
 </head>
 <body>
-<div class="mobile-bar"><button id="menuBtn" type="button" aria-label="メニューを開く">☰ メニュー</button><span class="mb-title">Gemini 4 Neon ガイド</span></div>
+<div class="mobile-bar"><button id="menuBtn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="sidebar">☰ メニュー</button><span class="mb-title">Gemini 4 Neon ガイド</span></div>
 <div class="scrim" id="scrim"></div>
 <nav class="sidebar" id="sidebar" aria-label="ガイドのナビゲーション">
   <div class="brand"><span class="brand-k">Google DeepMind</span><span class="brand-t">Gemini 4 Neon</span><span class="brand-s">ベストプラクティスガイド</span></div>
@@ -309,7 +309,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ <strong>Gemini 4 Neon</strong>(<code>gemini-4-neon</code>)は、Google DeepMind が2026年11月18日に発表した Gemini 4 の中間モデルです。公式の説明は、「複雑なソフトウェアエンジニアリング、知識労働、科学のワークフローで、フロンティア級の知能と高速なエンドツーエンドのタスク完了」を掲げています。Gemini API の公式ドキュメントは、Neon を「高頻度で複雑なタスク向け」と位置づけ、Hydrogen と Carbon の間に置いています。</p>
 <p>📰 PyTorchKR が引用するモデルカードによると、Neon は Carbon を基に調整されたモデルで、知識の基準時点は2026年3月です。これより新しいライブラリのバージョンは、コンテキストで渡してください。</p>
 <h3>2.2 リリースの時系列</h3>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-0" role="img" aria-label="図 1"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 1: Gemini 4 のリリースの時系列"><div class="diagram-canvas" data-diagram-id="diag-0" role="img" aria-label="図 1"></div></div></div>
 
 <p>📰 PyTorchKR の整理では、Argon と Carbon はサイバー防御機関への先行提供を経て一般提供されましたが、Neon は発表当日に開発者・企業・購読者へ同時に公開されました。</p>
 <h3>2.3 基本仕様(公式ドキュメント)</h3>
@@ -419,7 +419,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </blockquote>
 <h3>3.2 選定フロー</h3>
 <p>✅ 公式の「モデル選択」は、<strong>日常のコーディングは小さいモデルを既定にし、足りない複雑な作業に Neon、最難関に Carbon</strong> という方針です。下の図は、その方針に Helium を反映したものです。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-1" role="img" aria-label="図 2"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 2: モデルの選定フロー"><div class="diagram-canvas" data-diagram-id="diag-1" role="img" aria-label="図 2"></div></div></div>
 
 <h3>3.3 Argon を使っている場合</h3>
 <p>✅ <code>gemini-4-argon</code> は非推奨です。2026年12月15日から、既存プロジェクトからのリクエストは <strong>Carbon に自動ルーティング</strong>され、<strong>Carbon の料金($4 / $20)</strong>で課金されます。新規プロジェクトは Argon を呼べません。公式は、<strong>Carbon に移すか、より速い応答のために Neon を使う</strong>よう案内しています。Carbon は複雑な作業で思考トークンを多く使うことがあるため、移行前に <code>thinking_level</code>、<code>max_output_tokens</code>、タイムアウトを見直してください。</p></div></section>
@@ -500,7 +500,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </ul>
 <p>🧑‍💻 Simon Willison は、同じ「自転車に乗るペリカンを SVG で描く」プロンプトを Neon の3レベルで試しました。<code>low</code> は出力4,974トークン・約7.5セント・43秒、<code>medium</code> は7,846トークン・約11.8セント・54秒、<code>high</code> は9,691トークン・約14.6セント・1分11秒でした。レベルが上がるほど絵の作り込みは増えましたが、どのレベルでもペリカンと自転車として成立しており、<strong>品質向上の価値はタスク次第</strong>だと分かります。</p>
 <h3>4.3 選択フロー</h3>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-2" role="img" aria-label="図 3"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 3: 思考レベルの選択フロー"><div class="diagram-canvas" data-diagram-id="diag-2" role="img" aria-label="図 3"></div></div></div>
 
 <h3>4.4 xhigh を使う条件</h3>
 <p>📰 Google の thinking ガイドとして引用されている警告です。<code>xhigh</code> は、テキストや JSON の抽出のような単純なプロンプトで考えすぎたり、<code>max_output_tokens</code> を使い切ったりすることがあります。使ってよいのは次の条件です。</p>
@@ -591,7 +591,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tr>
 </tbody>
 </table></div>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-3" role="img" aria-label="図 4"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 4: 移行元ごとの移行手順"><div class="diagram-canvas" data-diagram-id="diag-3" role="img" aria-label="図 4"></div></div></div>
 
 <h3>5.4 エラーになる変更(HTTP 400)</h3>
 <div class="table-wrap" tabindex="0" role="region" aria-label="HTTP 400 になる変更と対処の表"><table>
@@ -705,7 +705,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>⚠️ ✅ 公式の注記: <code>background</code> を <code>true</code> にしても <code>max_output_tokens</code> を指定しないと、<strong>65,536トークンで止まります</strong>。</p>
 </blockquote>
 <h3>6.3 判断フロー</h3>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-4" role="img" aria-label="図 5"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 5: 出力上限と背景実行の判断フロー"><div class="diagram-canvas" data-diagram-id="diag-4" role="img" aria-label="図 5"></div></div></div>
 
 <h3>6.4 background 実行(公式の例)</h3>
 <div class="code-block" data-code-id="5" data-lang="python"></div>
@@ -763,7 +763,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <p>✅ グラウンディング(Google 検索、Google マップ)は、月5,000リクエスト(Gemini 3 以降で共有)まで無料で、以後は1,000リクエストあたり $14 です。日次の上限もあります。</p>
 <h3>7.2 コスト最適化のレバーと優先順位</h3>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-5" role="img" aria-label="図 6"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 6: コスト最適化の優先順位"><div class="diagram-canvas" data-diagram-id="diag-5" role="img" aria-label="図 6"></div></div></div>
 
 <h3>7.3 暗黙キャッシュの設計</h3>
 <p>✅ Neon は<strong>暗黙キャッシュのみ</strong>で、4,096トークン以上のプロンプトに自動で効き、キャッシュヒット時の入力は95%割引です。プロンプトは次の順序で組み立てます。</p>
@@ -846,7 +846,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tbody>
 </table></div>
 <p>📰 複数の解説記事は、<strong>同じ長いプレフィックスを繰り返し使う</strong>処理(エージェントのループなど)は読み取り割引で書き込みの追加分を回収できる一方、<strong>一度しか使わない巨大なプロンプト</strong>は書き込み分だけ割高になると指摘しています。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-6" role="img" aria-label="図 7"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 7: キャッシュ書き込みの課金への対応フロー"><div class="diagram-canvas" data-diagram-id="diag-6" role="img" aria-label="図 7"></div></div></div>
 
 <p>次は、第三者記事が紹介している書き込み停止の指定例です。<strong>フィールド名と位置は、公式の caching ガイド(<code>/docs/caching#gemini-4-caching-pricing-changes</code>)で必ず確認してください。</strong></p>
 <div class="code-block" data-code-id="6" data-lang="python"></div>
@@ -865,7 +865,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ 公式の移行ガイドも、<strong>クライアント管理の <code>generateContent</code> 履歴では、過去のモデルのターンと署名を変更せずに返し、並列の <code>functionCall</code> 間で署名をコピーしない</strong>ことを求めています。Interactions API では <code>previous_interaction_id</code> で状態を保持できます。</p>
 <h3>8.2 並列呼び出しの正しい履歴</h3>
 <p>📰 Google の例では、モデルが「FC1 + 署名、FC2」を返したとき、次のリクエストは「FC1 + 署名、FC2、FR1、FR2」になります。「FC1 + 署名、FR1、FC2、FR2」と交互に並べると 400 です(FC は functionCall、FR は functionResponse)。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-7" role="img" aria-label="図 8"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 8: ツール呼び出しの履歴の流れ"><div class="diagram-canvas" data-diagram-id="diag-7" role="img" aria-label="図 8"></div></div></div>
 
 <h3>8.3 実装ルール</h3>
 <div class="table-wrap" tabindex="0" role="region" aria-label="ツール呼び出しの実装ルールの表"><table>
@@ -1000,7 +1000,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ Neon は、SWE-sweep で最小限のハーネス(mini-SWE)では12.8%、Antigravity 内では39.0%でした。📰 The New Stack は、この3倍超の差を「ハーネスが成績をどれだけ左右するか」の例として報じています。ただし、どの要素が差に最も効いたかは切り分けられていません。</p>
 <h3>10.2 Orchestrator:計画は Neon、実行は小さいモデル</h3>
 <p>✅ Orchestrator は、<strong>Neon が計画とレビュー、小さなモデルが実装(コード編集、パッケージ更新、テスト実行)</strong>を担当します。実行役が行き詰まったら Neon に戻して、状態の点検と計画の修復を行います。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-8" role="img" aria-label="図 9"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 9: Neon と Helium の役割分担"><div class="diagram-canvas" data-diagram-id="diag-8" role="img" aria-label="図 9"></div></div></div>
 
 <p>✅ 12月18日の Helium 発表で、Google は <strong>Neon が計画・調整し、Helium が並列サブエージェントとして調査、ファイル検索、実装を担う</strong>構成を示しました。例として、Neon が25体の Helium テスター(並列)を3D WebGL2 ゲームに送り出してバグを探させ、Neon が報告をトリアージして4件の実バグを修正し、ブラウザの再確認で検証する事例が紹介されています。</p>
 <blockquote>
@@ -1059,7 +1059,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <li><strong>複数仮説の並行検証</strong>: どの最適化・根本原因が効くか分からないとき</li>
 </ol>
 <p>単一エージェントが向くのは、密結合な2〜3ファイルの編集、1つの深いバグ、小さな日常作業です。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-9" role="img" aria-label="図 10"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 10: /swarm を使うかの判断フロー"><div class="diagram-canvas" data-diagram-id="diag-9" role="img" aria-label="図 10"></div></div></div>
 
 <h3>10.5 最初の swarm は「読み取り専用の監査」から</h3>
 <p>🧑‍💻 Flavio は、3つの領域(内部リンク、画像資産、ビルドのボトルネック)に別々の読み取り専用ワーカーを割り当て、検証役が報告されたファイルパスと行番号を実ファイルと照合するよう依頼しました。検証役は、リンク監査の最初の報告の不正確な2点を見つけ、修正させてから最終報告に進みました。</p>
@@ -1315,7 +1315,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>📰 botmonster は、17のコーディングベンチマークを1つにまとめた Models Engineering Index で、Neon が66.0、Opus 5.5 が63.2、Carbon が61.2と報告しています。ただし、この指数に誤差範囲はなく、順位は発表後1週間ほどで入れ替わりました。日常の使用感を比べる Reddit の議論では、「モデル自体は互角に近いが、ハーネス(Claude Code)の差が日常業務では効く」という意見が優勢だったと紹介されています。</p>
 <h3>12.5 自社評価のワークフロー</h3>
 <p>公開ベンチマークは「候補を絞る」ために使い、「採用を決める」のは自社評価です。</p>
-<div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-10" role="img" aria-label="図 11"></div></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 11: 自社評価のワークフロー"><div class="diagram-canvas" data-diagram-id="diag-10" role="img" aria-label="図 11"></div></div></div>
 </div></section>
 <section class="section" id="s13"><div class="sec-head"><span class="sec-num">13</span><h2>Step 11:安全性と信頼性を設計に組み込む</h2></div><div class="prose"><h3>13.1 Google が公表している数値</h3>
 <p>✅ 以下は Google の内部評価、または指定された第三者評価の値です。</p>
@@ -2208,13 +2208,16 @@ const links=[...document.querySelectorAll('.nav-a')];
 const secs=links.map(a=>document.querySelector(a.getAttribute('href')));
 const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-20% 0px -70% 0px'});
 secs.forEach(s=>s&&io.observe(s));
-const sb=document.getElementById('sidebar'),scrim=document.getElementById('scrim');
+const sb=document.getElementById('sidebar'),scrim=document.getElementById('scrim'),menuBtn=document.getElementById('menuBtn');
 const mobile=window.matchMedia('(max-width:960px)');
 // 画面外にある間は、サイドバーのリンクへフォーカスが移らないようにする
 const syncInert=()=>{sb.inert=mobile.matches&&!sb.classList.contains('open');};
-const setMenu=o=>{sb.classList.toggle('open',o);scrim.classList.toggle('show',o);syncInert();};
+const setMenu=o=>{
+  sb.classList.toggle('open',o);scrim.classList.toggle('show',o);syncInert();
+  menuBtn.setAttribute('aria-expanded',String(o));menuBtn.setAttribute('aria-label',o?'メニューを閉じる':'メニューを開く');
+};
 mobile.addEventListener('change',syncInert);syncInert();
-document.getElementById('menuBtn').addEventListener('click',()=>setMenu(!sb.classList.contains('open')));
+menuBtn.addEventListener('click',()=>setMenu(!sb.classList.contains('open')));
 scrim.addEventListener('click',()=>setMenu(false));
 links.forEach(l=>l.addEventListener('click',()=>setMenu(false)));
 // checklist counter
