@@ -509,7 +509,7 @@ print(res.text)
 
 落とし穴は次のとおりです。
 
-- 古い SDK や直接の REST 呼び出しでは、省略時に `STATIC` になる場合があります([S2])。
+- 古い SDK や直接の REST 呼び出しでは、省略時に `STATIC` になる場合があります。Cloud の Interactions API で `background=True` を使う場合も同じです([S2])。
 - ステートレスな複数ターンでは、`AGENTIC` が返す処理ステップも次のターンに渡します([S3])。
 
 ### PDF と Office ファイル
@@ -697,6 +697,7 @@ print(review.output_text)
 - [ ] 旧来の入力64K出力という前提をやめ、合算1Mで設計し直した
 - [ ] long decode を使う場合は、Python SDK の `google-genai` を 2.34.0 以上に更新した(Cloud の案内。GenerateContent と Interactions API で共通)
 - [ ] 動画の処理モードを省略して `AUTO` を既定にする場合は、`google-genai` を GenerateContent なら 3.7.0 以上、Interactions API なら 2.34.0 以上に更新した(Cloud の案内。どちらも SDK の版で、Python 本体の版ではない)
+- [ ] Cloud の Interactions API で `background=True` を使い、動画を自動で振り分けたい場合は、動画の入力に `processing="auto"` を明示した(省略すると、`google-genai` が 2.34.0 以上でも `STATIC` になる [S2]。AI Studio の案内 [S3] では、`background` を使う場合も既定は `auto`)
 
 出典: [S2] [S3]
 

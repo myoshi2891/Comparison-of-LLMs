@@ -324,6 +324,8 @@ flowchart LR
 
 大量のファイルをまとめて処理したい人向けです。**初学者は、STEP 1〜6 に慣れてから**にしてください。
 
+**前提条件**: デスクトップ版の Cowork を使うには、**有料プラン**(Pro / Max / Ultra / Team / Enterprise)が必要です。無料プランでは、この STEP の手順は実行できません。
+
 ### 9.1 仕組み
 
 **Google Drive for desktop** で PC に同期したフォルダを、Cowork に接続します。コネクタとは違い、PC 上のファイルを直接扱います。
@@ -532,6 +534,7 @@ sequenceDiagram
 | Google Drive コネクタ(対応形式・制限) | https://claude.com/docs/connectors/google/drive |
 | コネクタと権限 | https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities |
 | Plugins ページへの移行 | https://claude.com/changelog/plugins-page-on-enterprise-plans |
+| Cowork の始め方(対象プラン) | https://support.claude.com/en/articles/13345190-get-started-with-cowork |
 | Cowork の安全な使い方(ヘルプ) | https://support.claude.com/en/articles/13364135-use-claude-cowork-safely |
 | Cowork の安全な使い方(Docs) | https://claude.com/docs/cowork/safety |
 | 組み込みブラウザ | https://support.claude.com/en/articles/16607400 |

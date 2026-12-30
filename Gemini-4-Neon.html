@@ -123,7 +123,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <main>
 <section class="section" id="s0"><div class="sec-head"><span class="sec-num">0</span><h2>このガイドの読み方</h2></div><div class="prose"><h3>0.1 情報の確度ラベル</h3>
 <p>本ガイドの各主張には、根拠の強さを示すラベルを付けています。<strong>数字と仕様は日々更新される</strong>ため、ラベルを必ず確認してください。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="情報の確度ラベルの表"><table>
 <thead>
 <tr>
 <th>ラベル</th>
@@ -156,7 +156,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <h3>0.2 調査基準日と、11月29日版からの主な変更</h3>
 <p><strong>調査基準日は 2026年12月19日</strong>です。前回(11月29日)の版以降に、設計判断を変える更新が複数ありました。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="11月29日版からの主な変更の表"><table>
 <thead>
 <tr>
 <th>日付</th>
@@ -221,7 +221,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </blockquote>
 <h3>0.3 コード例の扱い</h3>
 <p>コード例は公式ドキュメントのパターン(または出典を明記した第三者記事)に基づきます。本ガイドの作成環境では実際の API 呼び出しは行っておらず、<strong>初回レスポンスの構造は必ず自分の環境で確認</strong>してください。</p></div></section>
-<section class="section" id="s1"><div class="sec-head"><span class="sec-num">1</span><h2>先に結論(TL;DR)</h2></div><div class="prose"><div class="table-wrap"><table>
+<section class="section" id="s1"><div class="sec-head"><span class="sec-num">1</span><h2>先に結論(TL;DR)</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="先に押さえるベストプラクティスの表"><table>
 <thead>
 <tr>
 <th>#</th>
@@ -313,7 +313,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 
 <p>📰 PyTorchKR の整理では、Argon と Carbon はサイバー防御機関への先行提供を経て一般提供されましたが、Neon は発表当日に開発者・企業・購読者へ同時に公開されました。</p>
 <h3>2.3 基本仕様(公式ドキュメント)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の基本仕様の表"><table>
 <thead>
 <tr>
 <th>項目</th>
@@ -371,7 +371,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <p>📰 PyTorchKR によれば、Neon は Live API、画像生成、音声生成には対応しません。リアルタイム音声には <code>gemini-4-live</code> や <code>gemini-live-1</code> を使います(Neon は音声を入力として受け取り、テキストを返します)。</p></div></section>
 <section class="section" id="s3"><div class="sec-head"><span class="sec-num">3</span><h2>Step 1:モデルを選ぶ(Neon / Helium / Carbon)</h2></div><div class="prose"><h3>3.1 ファミリー比較表</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Carbon・Neon・Helium の比較の表"><table>
 <thead>
 <tr>
 <th>項目</th>
@@ -425,7 +425,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ <code>gemini-4-argon</code> は非推奨です。2026年12月15日から、既存プロジェクトからのリクエストは <strong>Carbon に自動ルーティング</strong>され、<strong>Carbon の料金($4 / $20)</strong>で課金されます。新規プロジェクトは Argon を呼べません。公式は、<strong>Carbon に移すか、より速い応答のために Neon を使う</strong>よう案内しています。Carbon は複雑な作業で思考トークンを多く使うことがあるため、移行前に <code>thinking_level</code>、<code>max_output_tokens</code>、タイムアウトを見直してください。</p></div></section>
 <section class="section" id="s4"><div class="sec-head"><span class="sec-num">4</span><h2>Step 2:思考レベル(thinking_level)を設計する</h2></div><div class="prose"><h3>4.1 4つのレベルの使い分け</h3>
 <p>✅ 公式の thinking ガイドの内容です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="思考レベルの使い分けの表"><table>
 <thead>
 <tr>
 <th>レベル</th>
@@ -458,7 +458,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <h3>4.2 レベルごとの実測(第三者計測)</h3>
 <p>📰 AIHubMix が引用した Artificial Analysis(AA)の計測値です(2026年11月19日時点、AA の再計測で変わります)。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="思考レベルごとの実測値の表"><table>
 <thead>
 <tr>
 <th>Neon の設定</th>
@@ -526,7 +526,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <div class="code-block" data-code-id="2" data-lang="python"></div>
 
 <p><code>generateContent</code> を使う場合は、思考レベルの指定場所が変わります。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="API ごとの思考レベルの指定場所の表"><table>
 <thead>
 <tr>
 <th>API</th>
@@ -555,7 +555,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </blockquote>
 <h3>5.3 移行元ごとの変更点</h3>
 <p>✅ 公式の移行チェックリストに基づきます。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="移行元ごとの変更点の表"><table>
 <thead>
 <tr>
 <th>変更点</th>
@@ -594,7 +594,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-3" role="img" aria-label="図 4"></div></div></div>
 
 <h3>5.4 エラーになる変更(HTTP 400)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="HTTP 400 になる変更と対処の表"><table>
 <thead>
 <tr>
 <th>症状・原因</th>
@@ -631,7 +631,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tbody>
 </table></div>
 <h3>5.5 エラーにならず、黙って挙動が変わる変更(最も危険)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="エラーにならずに挙動が変わる変更の表"><table>
 <thead>
 <tr>
 <th>変更</th>
@@ -679,7 +679,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ 同期リクエストの出力は<strong>65,536トークンまで</strong>です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、<strong><code>max_output_tokens</code> は思考と出力の合計を制限</strong>します。<code>high</code> や <code>xhigh</code> で思考が長引くと、回答が始まる前に上限へ達します。</p>
 <p>📰 上限に達すると Interactions API のステータスは <code>incomplete</code> になり、回答が途中で切れるか空になります。<strong>消費した思考トークンは課金されます。</strong></p>
 <h3>6.2 出力上限の公式な目安</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="出力上限の推奨設定の表"><table>
 <thead>
 <tr>
 <th>ケース</th>
@@ -719,7 +719,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </ul></div></section>
 <section class="section" id="s7"><div class="sec-head"><span class="sec-num">7</span><h2>Step 5:コストとキャッシュを最適化する</h2></div><div class="prose"><h3>7.1 課金されるもの</h3>
 <p>✅ 出力単価($15 / 100万)には<strong>思考トークンが含まれます</strong>。Google はモデルが処理したすべてのトークンを課金します。グラウンディング使用時の内部システム指示や関数宣言も課金対象です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の料金の表"><table>
 <thead>
 <tr>
 <th>メニュー</th>
@@ -767,7 +767,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 
 <h3>7.3 暗黙キャッシュの設計</h3>
 <p>✅ Neon は<strong>暗黙キャッシュのみ</strong>で、4,096トークン以上のプロンプトに自動で効き、キャッシュヒット時の入力は95%割引です。プロンプトは次の順序で組み立てます。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="暗黙キャッシュに向けた入力の順序の表"><table>
 <thead>
 <tr>
 <th>順序</th>
@@ -809,7 +809,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ 12月4日から、Gemini 4 の暗黙キャッシュは、メモリから追い出されたプレフィックスを<strong>暗号化された耐久ストレージ(SSD)に最大12時間</strong>保持します。追加の保管料はなく、ヒット率が上がります。ゼロデータ保持(ZDR)の例外が承認されたプロジェクトは、従来どおりメモリ内キャッシュのままです。</p>
 <h3>7.4 2027年1月12日の変更:キャッシュ書き込みの課金</h3>
 <p>✅ 公式リリースノート(12月11日)によると、<strong>2027年1月12日から、Gemini 4 全モデルのキャッシュ書き込みは、サービスティアの基準入力単価の1.25倍</strong>になります。その代わり、キャッシュ読み取り(0.05倍、95%割引)に<strong>既定で最低5分の保持</strong>が付き、キャッシュが予測しやすくなります。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="キャッシュ書き込みの課金の変更の表"><table>
 <thead>
 <tr>
 <th>項目</th>
@@ -868,7 +868,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <div class="diagram-card"><div class="diagram-wrap"><div class="diagram-canvas" data-diagram-id="diag-7" role="img" aria-label="図 8"></div></div></div>
 
 <h3>8.3 実装ルール</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="ツール呼び出しの実装ルールの表"><table>
 <thead>
 <tr>
 <th>ルール</th>
@@ -907,7 +907,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <div class="code-block" data-code-id="8" data-lang="python"></div>
 
 <h3>8.4 12月に追加された、エージェント向けの機能(Interactions API)</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="エージェント向けに追加された機能の表"><table>
 <thead>
 <tr>
 <th>機能</th>
@@ -936,7 +936,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </blockquote></div></section>
 <section class="section" id="s9"><div class="sec-head"><span class="sec-num">9</span><h2>Step 7:マルチモーダル入力を使いこなす</h2></div><div class="prose"><h3>9.1 Office 文書の直接入力と「切り出し」</h3>
 <p>✅ 11月18日のリリースで、Word、PowerPoint、Excel のファイルを Gemini API に<strong>直接渡せる</strong>ようになりました。さらに、文書、スプレッドシート、動画、音声を<strong>切り出して</strong>(スライシング)、プロンプトと関数の応答に渡せます。ページ範囲、ワークシートのタブ、セル範囲、時間区間、コンテンツレイヤー(ページ画像、抽出テキスト、数式、動画の文字起こし)を選べるため、<strong>処理して課金されるのは必要な部分だけ</strong>です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Office 文書の切り出しの単位の表"><table>
 <thead>
 <tr>
 <th>入力</th>
@@ -969,7 +969,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>✅ 関数の応答に、音声、動画、Office と OpenDocument のファイルを返せます(Files API の URI も可)。ツールがレポートや録画を生成する設計では、モデルへ直接渡せます。</p></div></section>
 <section class="section" id="s10"><div class="sec-head"><span class="sec-num">10</span><h2>Step 8:Antigravity で運用する(Orchestrator と swarm)</h2></div><div class="prose"><h3>10.1 Neon と Antigravity</h3>
 <p>✅ Antigravity チームは、Neon を「深い長期プロジェクト向けの Carbon と、素早い日常実行向けの Hydrogen の中間にある最適点」と説明しています。公式フォーラムの告知によると、Antigravity では Neon に次の条件があります。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon と Antigravity の対応の表"><table>
 <thead>
 <tr>
 <th>項目</th>
@@ -1009,7 +1009,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>🧑‍💻 Flavio Copes(11月25日)は、<code>Orchestrator (Gemini 4 Neon High)</code> を選んでも、実行中のワーカー行がすべて別のモデル(当時は Hydrogen)と表示されることを確認し、これは仕様どおりの動作だと整理しています。</p>
 <h3>10.3 マルチエージェント4モードの使い分け</h3>
 <p>🧑‍💻 Flavio Copes による整理です(Antigravity の機能)。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="マルチエージェントの4モードの表"><table>
 <thead>
 <tr>
 <th>モード</th>
@@ -1076,7 +1076,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </ul></div></section>
 <section class="section" id="s11"><div class="sec-head"><span class="sec-num">11</span><h2>Step 9:ユースケース別プレイブック</h2></div><div class="prose"><h3>11.1 コーディング(リポジトリ規模の編集)</h3>
 <p>✅ Neon は、リポジトリ規模のデバッグと複数ファイルのリファクタリングを少ない手順で行い、長いセッションで冗長なファイル読み取りを減らし、コンテキスト圧縮を確実に処理するとされています。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="コーディングの手順の表"><table>
 <thead>
 <tr>
 <th>手順</th>
@@ -1104,7 +1104,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <h3>11.2 知識労働(スプレッドシート、PDF、チャート、音声・動画)</h3>
 <p>✅ Neon は、スプレッドシート、PDF、チャート、音声、動画を1つの100万トークンの窓で統合し、構造化された成果物に変換できるとされ、Vals Index で2位(70.9%)、Legal Research Bench と Tax Agent Bench で1位です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="知識労働のベストプラクティスの表"><table>
 <thead>
 <tr>
 <th>ベストプラクティス</th>
@@ -1149,7 +1149,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>💡 脆弱性スキャンや修正提案は<strong>自社コードで再現性を測り</strong>、権限のあるレビュアーの確認を必ず通します。</p>
 </blockquote>
 <h3>11.6 利用経路の広がり</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の利用経路の表"><table>
 <thead>
 <tr>
 <th>経路</th>
@@ -1182,7 +1182,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div></div></section>
 <section class="section" id="s12"><div class="sec-head"><span class="sec-num">12</span><h2>Step 10:ベンチマークを正しく読み、自社評価を回す</h2></div><div class="prose"><h3>12.1 Google が公表した主な数値(11月18日時点)</h3>
 <p>✅ 発表記事より(Google が公表または引用した値)です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google が公表したベンチマークの表"><table>
 <thead>
 <tr>
 <th>分野</th>
@@ -1245,7 +1245,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <h3>12.2 測定条件の注意</h3>
 <p>📰 PyTorchKR が、Google の評価方法論文書を照合して整理した注意点です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="測定条件の注意点の表"><table>
 <thead>
 <tr>
 <th>注意点</th>
@@ -1277,7 +1277,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </table></div>
 <h3>12.3 同じベンチマークでも、数値は揃わない(12月の例)</h3>
 <p>📰 12月11日に OpenAI が GPT-6.3 Astra を発表し、その比較表に Neon が載りました(解説記事 omidsaffari.com による OpenAI の発表表の転記)。<strong>Terminal-Bench 4.1 の Neon は61.2%</strong>で、Google が11月に示した65.2%とは異なります。測定条件(ハーネス、設定、版)が違えば、同じ名前のベンチマークでも数値は揃いません。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="GPT-6.3 Astra と Neon の比較の表"><table>
 <thead>
 <tr>
 <th>ジョブ</th>
@@ -1319,7 +1319,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </div></section>
 <section class="section" id="s13"><div class="sec-head"><span class="sec-num">13</span><h2>Step 11:安全性と信頼性を設計に組み込む</h2></div><div class="prose"><h3>13.1 Google が公表している数値</h3>
 <p>✅ 以下は Google の内部評価、または指定された第三者評価の値です。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google が公表した安全性の数値の表"><table>
 <thead>
 <tr>
 <th>観点</th>
@@ -1364,7 +1364,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <h3>13.2 数字の読み方と、残すべき設計</h3>
 <p>📰 PyTorchKR は、Gray Swan の0.0%が<strong>最高の思考レベルでリアルタイム安全装置を有効にした</strong>結果であることを補足しています。また、モデルカードによれば、Frontier Safety Framework の評価では、生物学リスクとサイバーセキュリティの重大能力レベルは「到達の可能性を排除できない」と記録されています。</p>
 <p>✅ なお、12月18日の Helium 発表では、Gray Swan の<strong>更新版</strong>(Indirect Prompt Injection Benchmark 2.0、より強く多様な攻撃)で Helium の攻撃成功率は1.3%と示されました。<strong>ベンチマークの版が変わると、同じモデルの数値も変わる</strong>ため、過去の「0.0%」を永続的な保証と考えないでください。</p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="残すべき安全設計の表"><table>
 <thead>
 <tr>
 <th>設計</th>
@@ -1430,7 +1430,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <li class="check"><label><input type="checkbox"> <span>計画役 Neon・実行役 Helium の分担を検討した</span></label></li>
 <li class="check"><label><input type="checkbox"> <span>公式ドキュメント(<code>What's new in Gemini Neon</code>、リリースノート)で最終確認した</span></label></li>
 </ul></div></section>
-<section class="section" id="s15"><div class="sec-head"><span class="sec-num">15</span><h2>アンチパターン集</h2></div><div class="prose"><div class="table-wrap"><table>
+<section class="section" id="s15"><div class="sec-head"><span class="sec-num">15</span><h2>アンチパターン集</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="アンチパターンの表"><table>
 <thead>
 <tr>
 <th>#</th>
@@ -1503,7 +1503,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tbody>
 </table></div></div></section>
 <section class="section" id="s16"><div class="sec-head"><span class="sec-num">16</span><h2>未確定・不確実な事項</h2></div><div class="prose"><p>2026年12月19日時点で、一次情報から確認できていない事項です。<strong>これらを前提にした設計はリスクがあります。</strong></p>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="未確定・不確実な事項の表"><table>
 <thead>
 <tr>
 <th>事項</th>
@@ -1542,7 +1542,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tbody>
 </table></div></div></section>
 <section class="section" id="s17"><div class="sec-head"><span class="sec-num">17</span><h2>補足:その他のベストプラクティスと根拠ソース一覧</h2></div><div class="prose"><h3>17.1 追加のベストプラクティスと根拠</h3>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="追加のベストプラクティスと根拠の表"><table>
 <thead>
 <tr>
 <th>#</th>
@@ -1617,7 +1617,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <h3>17.2 ソース一覧</h3>
 <p><strong>確認範囲の凡例</strong>: ◎ = 本文を最後まで読んだ / ○ = 検索結果の要旨のみ確認 / △ = 他の記事で言及されていたが直接は開けなかった</p>
 <h4>Google 公式(一次情報)</h4>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google 公式のソース一覧の表"><table>
 <thead>
 <tr>
 <th>ソース</th>
@@ -1690,7 +1690,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tbody>
 </table></div>
 <h4>著名な国際的開発者・実務者の投稿</h4>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="開発者・実務者の投稿のソース一覧の表"><table>
 <thead>
 <tr>
 <th>ソース</th>
@@ -1742,7 +1742,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p><strong>注記</strong>: Logan Kilpatrick(Google AI Studio / Gemini API のプロダクトリード)が Neon を「知能・速度・使いやすさの適切なバランス」と評したことが、トルコの報道で紹介されています。本人の投稿は直接確認できなかったため、本文の根拠には使っていません。</p>
 </blockquote>
 <h4>第三者の検証・技術解説</h4>
-<div class="table-wrap"><table>
+<div class="table-wrap" tabindex="0" role="region" aria-label="第三者の検証・技術解説のソース一覧の表"><table>
 <thead>
 <tr>
 <th>ソース</th>
@@ -1821,7 +1821,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <li><strong>ベンチマークの順位と指数の版は変動します</strong>。Neon は発表直後に1位だった指数でも、1週間以内に3位になった例があります。数値は2026年12月19日時点の資料に基づきます。</li>
 <li><strong>12月18日の Helium 発表で、「Hydrogen の後継」という位置づけが公式に示されました</strong>。Neon との役割分担は今後も更新される可能性があります。</li>
 </ol></div></section>
-<section class="section" id="s18"><div class="sec-head"><span class="sec-num">18</span><h2>用語集</h2></div><div class="prose"><div class="table-wrap"><table>
+<section class="section" id="s18"><div class="sec-head"><span class="sec-num">18</span><h2>用語集</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="用語集の表"><table>
 <thead>
 <tr>
 <th>用語</th>
@@ -1878,17 +1878,55 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </main>
 <footer class="footer">Gemini 4 Neon ベストプラクティスガイド · 調査基準日 2026-12-19 · 価格・仕様・提供範囲は変わる可能性があります。実装前に必ず公式ドキュメントの最新版を確認してください。</footer>
 </div>
-<script type="text/plain" id="code-src-0" data-lang="bash">for level in low medium high xhigh; do
+<script type="text/plain" id="code-src-0" data-lang="bash">command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
+
+prompt='Find the race condition in this retry loop: ...'
+failed=0
+
+for level in low medium high xhigh; do
   start=$(date +%s)
-  usage=$(curl -s "https://generativelanguage.googleapis.com/v1beta/interactions" \
+  payload=$(jq -n --arg input "$prompt" --arg level "$level" '{
+    model: "gemini-4-neon",
+    input: $input,
+    generation_config: {thinking_level: $level, max_output_tokens: 65536}
+  }')
+  resp=$(curl -sS -w '\n%{http_code}' "https://generativelanguage.googleapis.com/v1beta/interactions" \
     -H "x-goog-api-key: $GEMINI_API_KEY" \
     -H "Content-Type: application/json" \
-    -d "{\"model\":\"gemini-4-neon\",
-         \"input\":\"Find the race condition in this retry loop: ...\",
-         \"generation_config\":{\"thinking_level\":\"$level\",\"max_output_tokens\":65536}}" \
-    | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}')
+    -d "$payload") || {
+    echo "$level request failed" >&2
+    exit 1
+  }
+  status_code=${resp##*$'\n'}
+  body=${resp%$'\n'*}
+  if (( status_code < 200 || status_code >= 300 )); then
+    echo "$level HTTP $status_code: $body" >&2
+    exit 1
+  fi
+  interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
+    echo "$level invalid JSON response: $body" >&2
+    failed=1
+    continue
+  }
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
+    echo "$level failed to parse usage: $body" >&2
+    failed=1
+    continue
+  }
+  if [[ "$interaction_status" != "completed" ]]; then
+    echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
+    failed=1
+    continue
+  fi
+  if ! printf '%s\n' "$usage" | jq -e '(.thought | type) == "number" and (.out | type) == "number"' >/dev/null; then
+    echo "$level completed without numeric token usage: $usage" >&2
+    failed=1
+    continue
+  fi
   echo "$level $(( $(date +%s) - start ))s $usage"
-done</script>
+done
+
+(( failed == 0 )) || exit 1</script>
 <script type="text/plain" id="code-src-1" data-lang="bash">export GEMINI_API_KEY="YOUR_API_KEY"
 pip install -U google-genai</script>
 <script type="text/plain" id="code-src-2" data-lang="python">from google import genai
