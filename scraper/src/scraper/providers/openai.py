@@ -27,8 +27,18 @@ _URL = "https://openai.com/api/pricing/"
 _MODEL_NAME = r"\bchatgpt-|\bgpt(?!\s+[a-z])|\bo\d"
 # 空白・文字参照の空白・タグの並び。
 _SP = r"(?:\s|&nbsp;|<[^<>]*>)*"
-# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Input cost"・"Price per 1M tokens"・"$3.10"）は同じレコードの欄。
-_FIELD_HEADING = rf"(?:\b(?:cached|input|output|costs?|prices?|pricing|tokens?)\b{_SP})*(?:</h[1-6]|\bper\b|[:$(/])"
+# 見出しの終わりを越えない、空白とタグの並び。
+_HEADING_SP = r"(?:\s|&nbsp;|<(?!/h[1-6])[^<>]*>)*"
+# 見出しの全体が、100 万トークン単位の表記だけのもの（"1M tokens"・"1 MTok"）。"1M context"・"1M tokens free" などは含めない。
+_UNIT_HEADING = (
+    rf"(?:(?:(?:1|one\b){_HEADING_SP})?m(?:illion)?|1,?000,?000){_HEADING_SP}tok(?:en)?s?{_HEADING_SP}</h[1-6]"
+)
+# 見出しは別の節の始まり。ただし、欄のラベルか価格の見出し（"Input"・"Input cost"・"Price per 1M tokens"・"$3.10"）と、
+# 標準の単位だけの見出し（"1M tokens"）は同じレコードの欄。
+_FIELD_HEADING = (
+    rf"(?:\b(?:cached|input|output|costs?|prices?|pricing|tokens?)\b{_SP})*"
+    rf"(?:</h[1-6]|\bper\b|[:$(/]|{_UNIT_HEADING})"
+)
 # レコードの終端。ここを越えた価格は別レコードのもの。
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
 # 標準とは別単価の区分。
@@ -66,6 +76,7 @@ _REVERSE_OUTPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_OUTPUT}")
 #   上限まで読んでも説明文と分からない長い表記は、単位が後ろにあり得るため、単位とみなす。
 # - 区分は、次の欄やブロックの区切りより先に現れるものを見る（後ろのブロックの区分名は価格の区分ではない）。
 #   同じ段落・セルの中で "Batch input: $…" や "Batch: $…" のように自分の価格を持つ区分名は、次の欄のラベルなので除く。
+#   "Batch: $TBD" のように金額の数字がないものは、自分の価格を持たないので除かない。
 # 単位に付く注記の、括弧の中身（内側の括弧は 1 段まで）と、括弧で囲んだ全体。金額を含むものは、別の価格なので除く。
 _NOTE_CHAR = r"[^<>()\[\]（）［］$]"
 _NOTE_TEXT = rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|{_NOTE_CHAR}|[(\[（［]{_NOTE_CHAR}*[)\]）］]))*+"
@@ -101,7 +112,8 @@ _NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
 _NEXT_FIELD_GAP = bounded_gap(rf"{_RECORD_END}|{_BLOCK_TAG}|\b(?:output|cached?)\b")
 _IS_STANDARD = (
     rf"(?!{_UNIT_LEAD}(?:{_OTHER_UNIT})|{_UNIT_BLOCK})"
-    rf"(?!{_NEXT_FIELD_GAP}{_TIER}(?!{_INLINE_SP}(?::{_SP}{_CURRENCY}\$|(?:input|output)\b{_NEXT_PRICE_GAP}\$)))"
+    rf"(?!{_NEXT_FIELD_GAP}{_TIER}"
+    rf"(?!{_INLINE_SP}(?::{_SP}{_CURRENCY}|(?:input|output)\b{_NEXT_PRICE_GAP})\${_INLINE_SP}\.?\d))"
 )
 
 
