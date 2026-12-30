@@ -470,7 +470,7 @@ client = genai.Client()
 
 res = client.models.generate_content(
     model="gemini-helium",
-    contents="この製品の最新の料金改定を、根拠とともに教えてください。",
+    contents="Gemini API の gemini-helium の最新の料金改定を、根拠とともに教えてください。",
     config=types.GenerateContentConfig(
         tools=[types.Tool(google_search=types.GoogleSearch())],
         system_instruction="確認できない事項は「確認できませんでした」と明記してください。",

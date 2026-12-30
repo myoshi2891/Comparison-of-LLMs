@@ -719,7 +719,7 @@ client = genai.Client()
 
 res = client.models.generate_content(
     model=&quot;gemini-helium&quot;,
-    contents=&quot;この製品の最新の料金改定を、根拠とともに教えてください。&quot;,
+    contents=&quot;Gemini API の gemini-helium の最新の料金改定を、根拠とともに教えてください。&quot;,
     config=types.GenerateContentConfig(
         tools=[types.Tool(google_search=types.GoogleSearch())],
         system_instruction=&quot;確認できない事項は「確認できませんでした」と明記してください。&quot;,
@@ -1461,7 +1461,8 @@ const links=[...document.querySelectorAll('nav a')];
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-20% 0px -70% 0px'});
 document.querySelectorAll('section').forEach(x=>io.observe(x));
 const menu=document.getElementById('menu');
-const setOpen=open=>{document.body.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))};
+const setOpen=open=>{document.body.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open));
+ if(open)(links.find(a=>a.classList.contains('on'))||links[0]).focus()};
 menu.onclick=()=>setOpen(!document.body.classList.contains('open'));
 links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 (async()=>{
@@ -1474,5 +1475,5 @@ links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 const bar=document.getElementById('bar');
 const prog=()=>{const h=document.documentElement;bar.style.transform=`scaleX(${h.scrollTop/(h.scrollHeight-h.clientHeight)||0})`};
 addEventListener('scroll',prog,{passive:true});prog();
-addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('open')){setOpen(false);menu.focus()}});
 </script></body></html>
