@@ -80,7 +80,7 @@ flowchart TD
 | Gmail / Calendar / Drive コネクタ | すべてのユーザー |
 | プロジェクト | 全プラン(無料は最大5件) |
 | プロジェクトの大容量モード(RAG) | 有料プラン(※無料も対象とする版のページもあり、記載が揺れています) |
-| Claude for Google Workspace アドオン | Pro / Max / Team / Enterprise(ベータ) |
+| Claude for Google Workspace アドオン | Pro / Max / Ultra / Team / Enterprise(ベータ) |
 
 Team / Enterprise では、Owner が組織で有効化していないとコネクタを使えない場合があります。
 
@@ -176,7 +176,7 @@ Google Drive で、私が直近1週間に更新したファイルを5件、
 | 名前で指定 | 「〇〇という名前のファイルを読んで」 | ★★ 似た名前に注意 |
 | 検索させる | 「〇〇に関する資料を探して」 | ★ 便利だが漏れがあり得る |
 
-**コツ**: 添付したファイルは、追加時点のコピーが使われる場合があります。Drive 側で更新した後は「Drive から最新版を読み直してください」と明示しましょう(公式ページ間でも説明に差があります)。
+**コツ**: 添付したファイルは、追加時点のコピーが使われる場合があります。Drive 側で更新した後、Drive コネクタが OFF のときは、Claude に読み直しを頼まずドキュメントを追加し直して最新版を使ってください。Drive コネクタが ON の場合は「Drive から最新版を読み直してください」と明示できます(公式ページ間でも説明に差があります)。
 
 ### 5.2 読めるもの・読めないもの
 
@@ -454,7 +454,7 @@ flowchart LR
 
 | 対策 | 操作 |
 |---|---|
-| 必須: Web アクセスを OFF にする | チャットの **+** で **Web search** のチェックを外す。切り替えがない場合、Team / Enterprise では、Owner が **Organization settings > Capabilities** で OFF にする。コード実行の通信は別の設定なので、**Settings > Capabilities** でコード実行も OFF にする。組み込みブラウザや Claude in Chrome も使わせない |
+| 必須: Web アクセスを OFF にする | チャットの **+** で **Web search** のチェックを外す。切り替えがない場合、Team / Enterprise では、Owner が **Organization settings > Capabilities** で OFF にする。コード実行の通信は別の設定なので、個人向けプランでは **Settings > Capabilities** でコード実行も OFF にし、Team / Enterprise では Owner にコード実行またはその外部通信の OFF を依頼する。組み込みブラウザや Claude in Chrome も使わせない |
 | 追加の対策: 1件ずつ承認する | OFF にしたうえで、**Manual** モードも使う。Web へのアクセスの確認が出たら、URL を読み、心当たりがなければ拒否する。**Allow all for this website** は選ばない |
 
 - **どちらの設定でも Web アクセスを OFF にできない場合は、そのファイルを Claude に読ませないでください。** 新しい Claude の画面には、Web search の切り替えがありません。
@@ -519,7 +519,7 @@ sequenceDiagram
 | 接続済みなのに検索しない | チャットで OFF | **+ > Connectors** で ON。「Drive を検索して」と明示 |
 | 管理者の確認が必要と出る | Workspace 側で未許可 | 3.3 の手順を管理者に依頼 |
 | 再接続を求めるエラー | 認証切れ | Disconnect して再接続。直らなければ [Google の接続管理](https://myaccount.google.com/connections) で Claude の連携を削除(Claude ログイン用の項目は残す) |
-| 内容が古い | 追加時のコピーを参照 | 最新版の読み直しを依頼 |
+| 内容が古い | 追加時のコピーを参照 | Drive コネクタが OFF のときはドキュメントを追加し直す(ON の場合は最新版の読み直しを依頼) |
 | 中身が読めない | 10MB超、画像内の文字など | 分割、テキスト化 |
 | 移動や共有に失敗 | Claude が作成していないファイル | Drive で自分で操作 |
 | 編集ペインが出ない | 組み込みブラウザが OFF | 有効化するか **Open in Google** |

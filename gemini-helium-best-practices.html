@@ -55,11 +55,11 @@ pre{margin:0;overflow-x:auto}pre code,pre code.hljs{display:block;min-width:max-
 li.task{list-style:none;margin-left:-1.4em}input[type=checkbox]{width:1.1em;height:1.1em;font-size:1rem;vertical-align:-2px;accent-color:var(--ac)}
 li.task:has(:checked){color:var(--muted);text-decoration:line-through}
 #menu{display:none;position:fixed;right:14px;bottom:14px;z-index:3;padding:8px 18px}
-@media(max-width:900px){nav{transform:translateX(-100%);z-index:2;transition:transform .2s}body.open nav{transform:none;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}main{margin-left:0;padding:28px 16px 90px}#menu{display:block}.tile{width:104px;height:120px}.tile strong{font-size:3rem}h2{font-size:1.4rem}}
+@media(max-width:900px){nav{transform:translateX(-100%);visibility:hidden;pointer-events:none;z-index:2;transition:transform .2s}body.open nav{transform:none;visibility:visible;pointer-events:auto;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}main{margin-left:0;padding:28px 16px 90px}#menu{display:block}.tile{width:104px;height:120px}.tile strong{font-size:3rem}h2{font-size:1.4rem}}
 </style></head><body>
 <div id="bar"></div>
-<nav aria-label="章の一覧"><strong>Gemini Helium</strong><a href="#s0" class="step"><b>0</b><span>3分でつかむ Gemini Helium</span></a><a href="#s1" class="step"><b>1</b><span>使うべきか判断する</span></a><a href="#s2" class="step"><b>2</b><span>最初の呼び出し</span></a><a href="#s3" class="step"><b>3</b><span>思考レベルを設計する(最重要)</span></a><a href="#s4" class="step"><b>4</b><span>プロンプトとコンテキストを設計する</span></a><a href="#s5" class="step"><b>5</b><span>構造化出力とツール利用</span></a><a href="#s6" class="step"><b>6</b><span>ハルシネーション対策</span></a><a href="#s7" class="step"><b>7</b><span>マルチモーダル入力</span></a><a href="#s8" class="step"><b>8</b><span>長文脈・長大出力・キャッシュ</span></a><a href="#s9" class="step"><b>9</b><span>マルチモデル構成</span></a><a href="#s10" class="step"><b>10</b><span>エージェント開発ツールで使う</span></a><a href="#s11" class="step"><b>11</b><span>移行ガイド</span></a><a href="#s12" class="step"><b>12</b><span>セキュリティ</span></a><a href="#s13" class="step"><b>13</b><span>コストと本番運用</span></a><a href="#s14" class="extra"><b></b><span>公開後に報告されている問題</span></a><a href="#s15" class="extra"><b></b><span>アンチパターン早見表</span></a><a href="#s16" class="extra"><b></b><span>補足: 開発者・利用企業の声とその他のベストプラクティス</span></a><a href="#s17" class="extra"><b></b><span>参考ソース</span></a></nav>
-<button id="menu" type="button">章の一覧</button>
+<nav id="toc" aria-label="章の一覧"><strong>Gemini Helium</strong><a href="#s0" class="step"><b>0</b><span>3分でつかむ Gemini Helium</span></a><a href="#s1" class="step"><b>1</b><span>使うべきか判断する</span></a><a href="#s2" class="step"><b>2</b><span>最初の呼び出し</span></a><a href="#s3" class="step"><b>3</b><span>思考レベルを設計する(最重要)</span></a><a href="#s4" class="step"><b>4</b><span>プロンプトとコンテキストを設計する</span></a><a href="#s5" class="step"><b>5</b><span>構造化出力とツール利用</span></a><a href="#s6" class="step"><b>6</b><span>ハルシネーション対策</span></a><a href="#s7" class="step"><b>7</b><span>マルチモーダル入力</span></a><a href="#s8" class="step"><b>8</b><span>長文脈・長大出力・キャッシュ</span></a><a href="#s9" class="step"><b>9</b><span>マルチモデル構成</span></a><a href="#s10" class="step"><b>10</b><span>エージェント開発ツールで使う</span></a><a href="#s11" class="step"><b>11</b><span>移行ガイド</span></a><a href="#s12" class="step"><b>12</b><span>セキュリティ</span></a><a href="#s13" class="step"><b>13</b><span>コストと本番運用</span></a><a href="#s14" class="extra"><b></b><span>公開後に報告されている問題</span></a><a href="#s15" class="extra"><b></b><span>アンチパターン早見表</span></a><a href="#s16" class="extra"><b></b><span>補足: 開発者・利用企業の声とその他のベストプラクティス</span></a><a href="#s17" class="extra"><b></b><span>参考ソース</span></a></nav>
+<button id="menu" type="button" aria-controls="toc" aria-expanded="false">章の一覧</button>
 <main><header><div class="tile" aria-hidden="true"><small>2</small><strong>He</strong><small>4.0026</small></div>
 <div><h1>Gemini Helium<span>ベストプラクティス完全ガイド</span></h1><p>中級〜上級者向け</p></div></header>
 <figure><div class="spectrum"><i style="left:14.7%;--c:#5b7bff" title="447.1 nm"></i><i style="left:22.3%;--c:#27b2ff" title="471.3 nm"></i><i style="left:28.8%;--c:#1fe5cf" title="492.2 nm"></i><i style="left:31.8%;--c:#45f59a" title="501.6 nm"></i><i style="left:58.6%;--c:#ffd866" title="587.6 nm"></i><i style="left:83.7%;--c:#ff5a48" title="667.8 nm"></i><i style="left:95.8%;--c:#e0404a" title="706.5 nm"></i></div><figcaption>ヘリウムの可視域の輝線(447〜707 nm)</figcaption></figure>
@@ -316,9 +316,15 @@ print(second.output_text)
 
 const client = new GoogleGenAI({});
 
+const design = `
+- API サーバー3台が、それぞれのメモリでトークンバケットを管理する
+- 上限は API キーごとに毎分100リクエスト、バーストは20リクエスト
+- 上限を超えたリクエストには、本文のない 429 を返す
+`;
+
 const interaction = await client.interactions.create({
   model: &quot;gemini-helium&quot;,
-  input: &quot;このレート制限の設計上の弱点を3つ挙げてください。&quot;,
+  input: `次のレート制限の設計について、弱点を3つ挙げてください。\n${design}`,
   generation_config: { thinking_level: &quot;medium&quot; },
 });
 
@@ -597,7 +603,16 @@ history = [types.Content(role=&quot;user&quot;, parts=[types.Part(text=&quot;注
 
 for _ in range(8):  # ループ回数に上限を設ける
     res = client.models.generate_content(model=&quot;gemini-helium&quot;, contents=history, config=config)
-    history.append(res.candidates[0].content)  # thought_signature を含めてそのまま保持
+    if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+        reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+        print(f&quot;応答がありません(block_reason: {reason})&quot;)
+        break
+    candidate = res.candidates[0]
+    # MAX_TOKENS などで途中で切れた応答は、回答にも履歴にも使わない
+    if candidate.finish_reason != types.FinishReason.STOP:
+        print(f&quot;応答は完結していません(finish_reason: {candidate.finish_reason})&quot;)
+        break
+    history.append(candidate.content)  # thought_signature を含めてそのまま保持
 
     if not res.function_calls:
         print(res.text)
@@ -710,9 +725,15 @@ res = client.models.generate_content(
         system_instruction=&quot;確認できない事項は「確認できませんでした」と明記してください。&quot;,
     ),
 )
+if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+    reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+    raise RuntimeError(f&quot;応答がありません(block_reason: {reason})&quot;)
+candidate = res.candidates[0]
+if candidate.finish_reason != types.FinishReason.STOP:
+    raise RuntimeError(f&quot;応答は完結していません(finish_reason: {candidate.finish_reason})&quot;)
 print(res.text)
 
-meta = res.candidates[0].grounding_metadata
+meta = candidate.grounding_metadata
 for chunk in (meta.grounding_chunks or []) if meta else []:
     if chunk.web:
         print(chunk.web.title, chunk.web.uri)
@@ -830,28 +851,34 @@ from google import genai
 
 client = genai.Client()
 
-plan = client.interactions.create(
+def completed(step: str, interaction):
+    &quot;&quot;&quot;完了した応答だけを返す。上限で切れた incomplete や failed は、後の手順に渡さず止める。&quot;&quot;&quot;
+    if interaction.status != &quot;completed&quot; or not interaction.output_text:
+        raise RuntimeError(f&quot;{step}の応答を使えません(status: {interaction.status}, id: {interaction.id})&quot;)
+    return interaction
+
+plan = completed(&quot;計画&quot;, client.interactions.create(
     model=&quot;gemini-4-neon&quot;,
     store=True,
     input=&quot;REST の注文サービスを gRPC へ移行する計画を、独立した3タスクに分けてください。&quot;,
-)
+))
 
 def propose(task_no: int) -&gt; str:
-    result = client.interactions.create(
+    result = completed(f&quot;タスク{task_no}の提案&quot;, client.interactions.create(
         model=&quot;gemini-helium&quot;,
         input=f&quot;計画のタスク{task_no}だけについて、変更案とテスト案を提案してください。仮定と未検証点も書いてください。&quot;,
         previous_interaction_id=plan.id,
-    )
+    ))
     return result.output_text
 
 with ThreadPoolExecutor(max_workers=3) as pool:
-    proposals = list(pool.map(propose, [1, 2, 3]))
+    proposals = list(pool.map(propose, [1, 2, 3]))  # 1つでも完了しなければ、ここで例外になる
 
-review = client.interactions.create(
+review = completed(&quot;統合&quot;, client.interactions.create(
     model=&quot;gemini-4-neon&quot;,
     input=&quot;次の提案を統合し、矛盾と不足を指摘してください。\n\n&quot; + &quot;\n\n---\n\n&quot;.join(proposals),
     previous_interaction_id=plan.id,
-)
+))
 print(review.output_text)
 </code></pre></div>
 <p>設計上の注意は次のとおりです。</p>
@@ -1433,8 +1460,10 @@ document.querySelectorAll('.code-head button').forEach(b=>b.onclick=async()=>{
 const links=[...document.querySelectorAll('nav a')];
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-20% 0px -70% 0px'});
 document.querySelectorAll('section').forEach(x=>io.observe(x));
-document.getElementById('menu').onclick=()=>document.body.classList.toggle('open');
-links.forEach(a=>a.addEventListener('click',()=>document.body.classList.remove('open')));
+const menu=document.getElementById('menu');
+const setOpen=open=>{document.body.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))};
+menu.onclick=()=>setOpen(!document.body.classList.contains('open'));
+links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 (async()=>{
  if(window.mermaid)mermaid.initialize({startOnLoad:false,theme:'base',flowchart:{useMaxWidth:false,curve:'basis',nodeSpacing:40,rankSpacing:44},themeCSS:'.node rect{rx:10px;ry:10px}',themeVariables:{darkMode:true,fontSize:'16px',primaryColor:'#172c52',primaryTextColor:'#e8f0ff',primaryBorderColor:'#7c9eff',lineColor:'#9fb2d1',edgeLabelBackground:'#0c1a2d',background:'#0c1a2d'}});
  for(let i=0;i<DIAGRAMS.length;i++){const el=document.getElementById('d'+i);
@@ -1445,5 +1474,5 @@ links.forEach(a=>a.addEventListener('click',()=>document.body.classList.remove('
 const bar=document.getElementById('bar');
 const prog=()=>{const h=document.documentElement;bar.style.transform=`scaleX(${h.scrollTop/(h.scrollHeight-h.clientHeight)||0})`};
 addEventListener('scroll',prog,{passive:true});prog();
-addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open')});
+addEventListener('keydown',e=>{if(e.key==='Escape')setOpen(false)});
 </script></body></html>
