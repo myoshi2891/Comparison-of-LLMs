@@ -702,7 +702,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
 
   // Every target that an assignment or a loop gives a value: `end` is where it ends, without parentheses around it, and
   // `valueAt` where its value starts, or -1 in a pattern or a loop, where the value is not known. `sourceAt` is where the
-  // value of the whole pattern starts, or -1 in a loop.
+  // value of the whole pattern starts, or -1 in a loop, and `depth` how many patterns are around the target.
   let targetCache = null;
   const assignmentTargets = () => {
     if (targetCache) return targetCache;
@@ -727,13 +727,13 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       // Outside of the head of a loop, `in` is an operator.
       if (m[0] === "in" && !/(?<![\p{ID_Continue}$.])for\s*\((?:[\p{ID_Continue}$.\s]|\[\s*(?:['"\x60]\s*['"\x60]|[\p{ID_Continue}$]+)\s*\])*$/u.test(textBefore(start))) continue;
       const sourceAt = isLoop ? -1 : m.index + m[0].length;
-      const pending = [{ from: start, to: end, valueAt: sourceAt }];
+      const pending = [{ from: start, to: end, valueAt: sourceAt, depth: 0 }];
       while (pending.length > 0) {
-        const { from, to, valueAt } = pending.pop();
+        const { from, to, valueAt, depth } = pending.pop();
         const { lo, hi } = stripOuterParensSpan(executable, from, to, parenClose);
         const isObject = braceClose.get(lo) === hi - 1;
         if (!isObject && (bracketClose.get(lo) !== hi - 1 || isMemberBracket(lo))) {
-          if (hi > lo) targetCache.push({ end: hi, valueAt, sourceAt, isGrouped: lo > from && parenOpen.has(to - 1) });
+          if (hi > lo) targetCache.push({ end: hi, valueAt, sourceAt, depth, isGrouped: lo > from && parenOpen.has(to - 1) });
           continue;
         }
         let at = lo + 1;
@@ -742,7 +742,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
           const target = equals < 0 ? item : item.slice(0, equals);
           const key = isObject ? indexOutside(target, ":") + 1 : 0;
           const rest = /^\s*\.\.\./.exec(target)?.[0].length ?? 0;
-          pending.push({ from: at + Math.max(key, rest), to: at + target.length, valueAt: -1 });
+          pending.push({ from: at + Math.max(key, rest), to: at + target.length, valueAt: -1, depth: depth + 1 });
           at += item.length + 1;
         }
       }
@@ -809,6 +809,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     mentionCache.set(name, mentions);
     return mentions;
   };
+
+  // Where a mention ends, with the bracket after a quoted key.
+  const mentionEnd = ({ end, quoted }) => quoted ? end + (/^\s*\]/.exec(executable.slice(end, end + 256))?.[0].length ?? 0) : end;
 
   const parameters = fn => {
     const head = executable.slice(fn.start, fn.body);
@@ -974,7 +977,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
 
   // Whether a mention of a name reads the value it holds: not a member of it, a new value for it or a parameter.
   const readsValue = ({ at, end, quoted }) => {
-    const nameEnd = quoted ? end + (/^\s*\]/.exec(executable.slice(end, end + 256))?.[0].length ?? 0) : end;
+    const nameEnd = mentionEnd({ end, quoted });
     const after = executable.slice(nameEnd, nameEnd + 256);
     const before = textBefore(at);
     const name = executable.slice(at, end);
@@ -1126,6 +1129,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     // A spread or a computed key can replace a method.
     if (splitTopLevelCommas(value.slice(1, -1)).some(member => /^\s*(?:\.\.\.|\[)/.test(member))) return false;
     if (!mentionsOf(object).every(mention => mention.at === declaredAt || readsMember(executable.slice(mention.end, mention.end + 256)))) return false;
+    // After a `delete`, the call runs the method that the object inherits.
+    if (mentionsOf(call.name).some(mention => isDeleted(mentionEnd(mention)))) return false;
     const open = executable.indexOf("{", store.start);
     return definitions.some(({ at, isAssigned }) =>
       isAssigned ? isSpacedMemberName(executable, at) && ownerOf(at) === object : braceAround(at) === open);
@@ -1211,12 +1216,51 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     return variableWriteCache.get(name) ?? [];
   };
 
-  // Whether a declaration takes `name` at `at` out of `source`, an object that only other scripts set: `const { name } =
-  // lib`. It is then the same value as `lib.name`, which does not count as the global object.
-  const isTakenFromLibrary = (name, at, source) => {
-    const object = isMemberPath(source) ? /^[\p{ID_Continue}$]+/u.exec(source)[0] : "";
-    return object !== "" && declarationsOf(name).some(({ nameAt }) => nameAt === at) &&
-      declarationsOf(object).length === 0 && variableWrites(object).length === 0 && !isParameterAt(object, at, true);
+  // Whether a declaration takes the value at `at` apart, which does not pass it on: `const { name } = lib`.
+  let patternCache = null;
+  const isTakenApart = at => {
+    patternCache ??= new Map(assignmentTargets().filter(({ valueAt, sourceAt }) => valueAt < 0 && sourceAt >= 0)
+      .map(({ end, sourceAt }) => [sourceAt + /^\s*/.exec(executable.slice(sourceAt, sourceAt + 256))[0].length, nameBefore(end)]));
+    const target = patternCache.get(at);
+    return Boolean(target) && declarationsOf(target.value).some(({ nameAt }) => nameAt === target.at);
+  };
+
+  // How far below `object`, a variable that other scripts set, the script leaves the objects alone: the fewest members
+  // after the name in a use that may let code set a member there, 0 for a write to any member, or Infinity without one.
+  // Reading a known member further down, calling one, a test and a pattern leave them alone.
+  const usedDepthCache = new Map();
+  const usedDepth = object => {
+    if (usedDepthCache.has(object)) return usedDepthCache.get(object);
+    const written = new Set(assignmentTargets().map(({ end }) => end));
+    let least = Infinity;
+    for (const { end } of mentionsOf(object)) {
+      let pathEnd = end;
+      let depth = 0;
+      for (let access; (access = /^\s*(?:(?:\?\.|\.)\s*[\p{ID_Start}$_][\p{ID_Continue}$]*|(?:\?\.\s*)?\[)/u.exec(executable.slice(pathEnd, pathEnd + 256))); depth++) {
+        pathEnd += access[0].length;
+        if (access[0].endsWith("[")) pathEnd = (bracketClose.get(pathEnd - 1) ?? pathEnd) + 1;
+      }
+      const start = referenceStart(end);
+      const before = textBefore(start);
+      const after = executable.slice(pathEnd, pathEnd + 256);
+      if (written.has(pathEnd)) depth = 0;
+      else if (isTakenApart(start) || /^\s*(?:(?:\?\.\s*)?[(\x60]|&&|[=!]=)/.test(after) || /(?:!|(?<![\p{ID_Continue}$.])if\s*\()\s*$/u.test(before) ||
+        (/^\s*:/.test(after) && /[{,]\s*$/.test(before)) || /(?<![\p{ID_Continue}$.])import\s[^;()'"\x60]*$/u.test(before)) continue;
+      least = Math.min(least, depth);
+    }
+    usedDepthCache.set(object, least);
+    return least;
+  };
+
+  // Whether a declaration takes `name` at `at`, which is `depth` patterns deep, out of `source`, an object that only other
+  // scripts set and give its members: `const { name } = lib`. The members do not count as the global object then.
+  const isTakenFromLibrary = (name, at, source, depth) => {
+    if (!isMemberPath(source)) return false;
+    const path = source.split(/\s*\??\.\s*/);
+    while (path.length > 1 && namesGlobalObject(path[0])) path.shift();
+    const [object] = path;
+    return declarationsOf(name).some(({ nameAt }) => nameAt === at) && declarationsOf(object).length === 0 &&
+      variableWrites(object).length === 0 && !isParameterAt(object, at, true) && path.length + depth - 2 < usedDepth(object);
   };
 
   // Whether the object that gets a property at `pos` may be the global object, as `isGlobal` tells. The answers can depend
@@ -1295,10 +1339,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
     // Names queued while iterating are visited too.
     for (const [name, depth] of depths) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
-      for (const { at, valueAt, sourceAt } of variableWrites(name)) {
+      for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(name)) {
         const source = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
-        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source)) || isGlobal(source, depth + 1)) return true;
+        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source, patterns)) || isGlobal(source, depth + 1)) return true;
       }
       if (mayBeGlobalVariable(name)) {
         // `window.name = …` sets the variable too.
@@ -1338,7 +1382,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes) {
       new RegExp(String.raw`(?<![\p{ID_Continue}$.])(?:function(?:\s*\*)?|const|let|var)\s+${name.replace(/\$/g, "\\$")}(?!${IDENT_CONT})`, "u").test(executable);
     const isUnprovenUse = ({ at, end, quoted }) => {
       const after = executable.slice(end, end + 256);
-      const nameEnd = quoted ? end + (/^\s*\]/.exec(after)?.[0].length ?? 0) : end;
+      const nameEnd = mentionEnd({ end, quoted });
       const accessAt = quoted ? endBefore(at) - 1 : isSpacedMemberName(executable, at) ? executable.lastIndexOf(".", at) : -1;
       const isMember = quoted ? executable[accessAt] === "[" && nameEnd > end : accessAt >= 0;
       const call = callOfCallee(nameEnd);

@@ -7905,6 +7905,9 @@ test("takes a call for one of the script's own functions only when its name alwa
 		...["const { a = each, b: [c = each] } = opts;", "[l.a = each] = opts;", "l[each] = 1;", "({ [each]: l.a } = opts);", "if (each in lib) n();",
 			"for (const l of [each]) n();", "use([each, 1], { x: each });"]
 			.map(read => `const l = {}; const each = (root, cb) => { cb(maker); }; ${read} each(window, ${own});`),
+		// 消すのは、このメソッドではない値。
+		...["delete o.other;", "delete o.each.name;", "delete o['each'].name;", "cache.delete(o.each);"]
+			.map(remove => `const o = { each(root, cb) { cb(maker); } }; ${remove} o.each(window, ${own});`),
 	]) {
 		assert.equal(tracedVerdict(body), false, `own function: ${body}`);
 	}
@@ -7951,6 +7954,11 @@ test("takes a call for one of the script's own functions only when its name alwa
 		...["[each] = [lib.each];", "[each = n] = lib;", "({ each } = lib);", "({ a: each } = lib);", "({ ...each } = lib);", "if (ok) [each] = lib;",
 			"for (each of [lib.each]) n();", "for (each in lib) n();", "for ({ a: [each] } of lib) n();", "(each) = lib.each;"]
 			.map(write => `let each = (a) => {}; ${write} each(window, ${callback});`),
+		// 消したメソッドの代わりに、オブジェクトが継承した関数が動く。
+		...["delete o.each;", "delete o['each'];", "delete o?.each;", "delete (o.each);", "delete (o).each;", "delete o[k];", "if (delete o.each) n();"]
+			.map(remove => `const o = { each(a) {} }; ${remove} o.each(window, ${callback});`),
+		...["delete this.each;", "delete this['each'];", "delete this[k];"]
+			.map(remove => `const o = { each(a) {}, drop() { ${remove} } }; o.drop(); o.each(window, ${callback});`),
 		`function each(a) {} (0, lib.each)(window, ${callback});`,
 		`const o = { each(a) {} }; (lib.each)(window, ${callback});`,
 	]) {
@@ -8139,6 +8147,53 @@ test("leaves a variable unresolved when a pattern or a loop gives it a value", (
 	]) {
 		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
 	}
+});
+
+test("takes the members of another script's object for its own only when this script cannot set them", () => {
+	const read = "const { w } = lib;";
+	for (const body of [
+		// メンバーへの代入。書く順番は問わない。
+		...["lib.w = window;", "lib['w'] = window;", "lib[k] = window;", "lib?.a['b'].w = window;", "[lib.w] = [window];", "(lib.w) = window;", "for (lib.w of [window]) n();",
+			"window.lib.w = window;", "window['lib'].w = window;", "window.lib = { w: window };", "window[k] = { w: window };", "Object.assign(window, { lib: { w: window } });"]
+			.map(write => `${write} ${read}`),
+		`${read} lib.w = window;`,
+		// オブジェクトを、別の名前や関数へ渡す。
+		...["Object.assign(lib, { w: window });", "Reflect.set(lib, 'w', window);", "setup(lib);", "const l = lib; l.w = window;", "(n || lib).w = window;",
+			"const get = () => lib; get().w = window;", "l = { a } = lib;", "with (lib) { w = window; }", "use(window.lib);", "use({ a: lib });", "use(n, lib);", "l = n ? lib : 1;",
+			"import n from 'x'\nl = lib;"]
+			.map(pass => `${pass} ${read}`),
+		// 取り出す元のオブジェクトが、メンバーの中にある。
+		"const p = lib.a; p.w = window; const { w } = lib.a;",
+		"const p = lib[k]; p.w = window; const { w } = lib.a;",
+		"const p = lib.a; p.w = window; const { a: { w } } = lib;",
+		"const p = lib[0]; p.w = window; const [{ w }] = lib;",
+		"const p = lib.a; p.w = window; const { w } = window.lib.a;",
+		// スクリプト自身の変数を、window のプロパティとして読む。
+		"var lib = { w: window }; const { w } = window.lib;",
+	]) {
+		assert.equal(tracedVerdict(`${body} w.eval(code);`), true, `may be set: ${body}`);
+	}
+	for (const body of [
+		// 読むだけ、呼び出すだけ、調べるだけの使い方。
+		...["const { a } = lib;", "const a = 1, { b: { c } } = lib;", "const v = lib.version; use(lib['a'], lib?.b, lib.b.c);", "lib.init({ a: 1 });", "lib(1); lib?.(2); lib`x`;",
+			"if (lib) n();", "if (window.lib) n();", "if (!lib) n();", "if (typeof lib === 'object') n();", "lib && n();", "if (lib == null || lib !== n) n();",
+			"use({ lib: true });", "delete lib.w;"]
+			.map(use => `${use} ${read}`),
+		...["import lib from 'x';", "import * as lib from 'x';", "import n, { lib } from 'x';"].map(load => `${load} ${read}`),
+		// 取り出す元より深いオブジェクトは、渡しても元のメンバーを変えない。
+		"use(lib.a.b); const { w } = lib.a;",
+		"use(lib.a.b); const { a: { w } } = lib;",
+		"lib.a(1); if (lib.a) n(); const { w } = lib.a;",
+		// ほかのオブジェクトへの代入。
+		"l.w = window; const { w } = lib;",
+		"window.x = 1; const { w } = window.lib;",
+	]) {
+		assert.equal(tracedVerdict(`${body} w.eval('1');`), false, `not set: ${body}`);
+	}
+	// 用例の多いスクリプトでも、調べる時間は増えすぎない。
+	const started = performance.now();
+	assert.equal(tracedVerdict(`${"lib.a.b(1); x.y = 1; ".repeat(4000)} ${Array.from({ length: 200 }, (_, k) => `const { w${k} } = lib; w${k}.eval('1');`).join(" ")}`), false);
+	assert.ok(performance.now() - started < 10_000, "many uses");
 });
 
 test("leaves an alias unresolved when its chain is too long to follow", () => {
