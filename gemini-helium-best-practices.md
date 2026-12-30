@@ -161,9 +161,15 @@ import { GoogleGenAI } from "@google/genai";
 
 const client = new GoogleGenAI({});
 
+const design = `
+- API サーバー3台が、それぞれのメモリでトークンバケットを管理する
+- 上限は API キーごとに毎分100リクエスト、バーストは20リクエスト
+- 上限を超えたリクエストには、本文のない 429 を返す
+`;
+
 const interaction = await client.interactions.create({
   model: "gemini-helium",
-  input: "このレート制限の設計上の弱点を3つ挙げてください。",
+  input: `次のレート制限の設計について、弱点を3つ挙げてください。\n${design}`,
   generation_config: { thinking_level: "medium" },
 });
 

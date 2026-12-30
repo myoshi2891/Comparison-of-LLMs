@@ -766,7 +766,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 6: コスト最適化の優先順位"><div class="diagram-canvas" data-diagram-id="diag-5" role="img" aria-label="図 6"></div></div></div>
 
 <h3>7.3 暗黙キャッシュの設計</h3>
-<p>✅ Neon は<strong>暗黙キャッシュのみ</strong>で、4,096トークン以上のプロンプトに自動で効き、キャッシュヒット時の入力は95%割引です。プロンプトは次の順序で組み立てます。</p>
+<p>✅ Neon は<strong>暗黙キャッシュのみ</strong>で、4,096トークン以上のプロンプトに自動で効き、キャッシュヒット時の入力は95%割引です。API は、リクエストを次の<strong>決まった順序</strong>に並べてから、先頭からの一致を調べます。この順序は、リクエストの書き方では変えられません。</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="暗黙キャッシュに向けた入力の順序の表"><table>
 <thead>
 <tr>
@@ -778,8 +778,8 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <tbody>
 <tr>
 <td>1</td>
-<td>システム指示</td>
-<td>変化しない</td>
+<td>モデル設定(<code>thinking_level</code> など)</td>
+<td>変えると、以降のキャッシュがすべて無効になる</td>
 </tr>
 <tr>
 <td>2</td>
@@ -788,21 +788,27 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 </tr>
 <tr>
 <td>3</td>
+<td>システム指示(<code>system_instruction</code>)</td>
+<td>変化しない</td>
+</tr>
+<tr>
+<td>4</td>
 <td>参考資料・スキーマ・ガイドライン</td>
 <td>リクエスト間で共通</td>
 </tr>
 <tr>
-<td>4</td>
+<td>5</td>
 <td>会話履歴</td>
 <td>徐々に伸びる</td>
 </tr>
 <tr>
-<td>5</td>
+<td>6</td>
 <td>今回のユーザー入力</td>
 <td>毎回変わる</td>
 </tr>
 </tbody>
 </table></div>
+<p>✅ ツール定義はシステム指示より前に並びます。そのため、<strong>遅延読み込み(<code>defer_loading</code>)にしていないツールを追加・削除・並べ替えすると、システム指示が同じでも、システム指示とそれ以降の会話履歴のキャッシュが無効になります</strong>。</p>
 <blockquote>
 <p>💡 システムプロンプトの先頭にタイムスタンプやユーザー名を入れると、プレフィックスが毎回変わってキャッシュが効きません。</p>
 </blockquote>
@@ -2062,9 +2068,9 @@ const DIAGRAMS = {
     class D cur`,
   'diag-1': `flowchart TD
     A["新しいタスク"] --> B{"大量処理・低遅延・<br/>子エージェントの実行か"}
-    B -->|"はい"| H["Gemini Helium"]
-    B -->|"いいえ"| C{"Helium の品質で<br/>自社評価に合格するか"}
-    C -->|"合格"| H
+    B -->|"はい: Helium が第一候補"| C{"Helium の品質で<br/>自社評価に合格するか"}
+    B -->|"いいえ: まず Helium を試す"| C
+    C -->|"合格"| H["Gemini Helium"]
     C -->|"不合格"| D{"最難関の長期案件<br/>または深い調査か"}
     D -->|"はい"| CA["Gemini 4 Carbon"]
     D -->|"いいえ"| N["Gemini 4 Neon"]
