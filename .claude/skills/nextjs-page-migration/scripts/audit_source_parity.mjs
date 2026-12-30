@@ -625,6 +625,55 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return referenceStart(hi) === lo ? hi : end;
   };
 
+  // Whether the `of` at `pos` is the keyword of a `for (... of ...)` header rather than an identifier.
+  const isForOfKeyword = pos => {
+    let headOpen = -1;
+    for (let k = pos - 1; k >= 0; k--) {
+      const ch = executable[k];
+      if (ch === ";" || ch === "{" || ch === "[") return false;
+      if (ch === ")") k = parenOpen.get(k) ?? -1;
+      else if (ch === "]") k = bracketOpen.get(k) ?? -1;
+      else if (ch === "}") k = braceOpen.get(k) ?? -1;
+      else if (ch === "(") { headOpen = k; break; }
+      if (k < 0) return false;
+    }
+    if (headOpen < 0) return false;
+    const headEnd = endBefore(headOpen);
+    const forStart = startBefore(headEnd, /(?<![\p{ID_Continue}$.])for(?:\s+await)?$/u);
+    if (forStart < 0 || isSpacedMemberName(executable, forStart)) return false;
+    let sawLhs = false;
+    for (let k = headOpen + 1; k < pos; k++) {
+      const ch = executable[k];
+      if (/\s/.test(ch)) continue;
+      if (ch === ";" || ch === "=") return false;
+      if (ch === "(") { k = parenClose.get(k) ?? pos; sawLhs = true; continue; }
+      if (ch === "[") { k = bracketClose.get(k) ?? pos; sawLhs = true; continue; }
+      if (ch === "{") { k = braceClose.get(k) ?? pos; sawLhs = true; continue; }
+      if (/[\p{ID_Start}$_]/u.test(ch)) {
+        let end = k + 1;
+        while (end < pos && /[\p{ID_Continue}$]/u.test(executable[end])) end++;
+        const word = executable.slice(k, end);
+        if (sawLhs && (word === "of" || word === "in") && !isSpacedMemberName(executable, k)) return false;
+        sawLhs = !/^(?:var|let|const)$/.test(word) || isSpacedMemberName(executable, k);
+        k = end - 1;
+      } else {
+        sawLhs = false;
+      }
+    }
+    return sawLhs;
+  };
+  // Whether `HEADER_KEYWORD_RE` ending at `pos` is a control or function header rather than a member name (`lib. if`).
+  const isHeaderKeyword = pos => {
+    const start = startBefore(pos, HEADER_KEYWORD_RE);
+    return start >= 0 && !isSpacedMemberName(executable, start);
+  };
+  // Whether `EXPRESSION_KEYWORD_RE` ending at `pos` is an expression keyword rather than a member name or identifier (`of`).
+  const isExpressionKeyword = pos => {
+    const start = startBefore(pos, EXPRESSION_KEYWORD_RE);
+    if (start < 0 || isSpacedMemberName(executable, start)) return false;
+    return executable.slice(start, pos) === "of" ? isForOfKeyword(start) : true;
+  };
+
   // Every call by its opening parenthesis. `name` is the last name of the callee, empty for an operator in parentheses, a
   // function literal, the result of a call or a computed member. A call through `call`, `apply` or `bind` is the call
   // of the function before it, and `asMethod` the same call of an object's own method with that name. A call through
@@ -638,10 +687,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       let end = endBefore(open);
       if (executable.startsWith("?.", end - 2)) end = endBefore(end - 2);
       const before = textBefore(end);
-      if (!/[\p{ID_Continue}$)\]}]$/u.test(before) || EXPRESSION_KEYWORD_RE.test(before)) continue;
-      if (HEADER_KEYWORD_RE.test(before)) continue;
+      if (!/[\p{ID_Continue}$)\]}]$/u.test(before) || isExpressionKeyword(end)) continue;
+      if (isHeaderKeyword(end)) continue;
       // The parenthesis after the head of a statement, as in `if (ok) (o.run)()`, starts the statement.
-      if (parenOpen.has(end - 1) && HEADER_KEYWORD_RE.test(textBefore(endBefore(parenOpen.get(end - 1))))) continue;
+      if (parenOpen.has(end - 1) && isHeaderKeyword(endBefore(parenOpen.get(end - 1)))) continue;
       // A call cannot be followed by `{` on the same line; that is the header of a method.
       if (/^(?:[^\S\r\n\u2028\u2029]*\{|\s*=>)/.test(executable.slice(close + 1, close + 256))) continue;
       end = calleeEnd(end);
@@ -696,8 +745,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const end = endBefore(open);
     const before = textBefore(end);
     const group = parenOpen.get(end - 1);
-    if (group !== undefined) return !HEADER_KEYWORD_RE.test(textBefore(endBefore(group)));
-    return /[\p{ID_Continue}$\]'"\x60]$/u.test(before) && !EXPRESSION_KEYWORD_RE.test(before) && !/(?<![\p{ID_Continue}$.])(?:const|let|var)$/u.test(before);
+    if (group !== undefined) return !isHeaderKeyword(endBefore(group));
+    return /[\p{ID_Continue}$\]'"\x60]$/u.test(before) && !isExpressionKeyword(end) && !/(?<![\p{ID_Continue}$.])(?:const|let|var)$/u.test(before);
   };
 
   // Every target that an assignment or a loop gives a value: `end` is where it ends, without parentheses around it, and
@@ -1344,12 +1393,13 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
 
   /**
    * Whether an expression may be the global object: by name, or through assignments and arguments. With `thisAt`, it is
-   * the receiver of a call there, and no value counts too, since it gives a sloppy function the global object.
+   * the receiver of a call there, and no value counts too, since it gives a sloppy function the global object. With
+   * `exprAt`, `this` in the expression is resolved against its owning method using `onMethod`.
    */
-  const mayBeGlobal = (expression, thisAt = -1) => {
+  const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal) => {
     const depths = new Map();
     // True for the global object itself. Another plain name is queued to look at the values it is given.
-    const isGlobal = (text, depth) => {
+    const isGlobal = (text, depth, at = -1) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
       if (isSpread(value) || value === ARRAY_HOLE) return true;
@@ -1361,23 +1411,23 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
       if (thisAt >= 0 && operands?.some(isMissing)) return true;
       const names = operands?.filter(operand => /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) ?? [];
-      for (const name of names) if (!depths.has(name)) depths.set(name, depth);
-      return operands === null || names.includes("this");
+      for (const name of names) if (name !== "this" && !depths.has(name)) depths.set(name, depth);
+      return operands === null || (names.includes("this") && (at < 0 || isGlobalThis(at, onMethod)));
     };
-    if (isGlobal(expression, 0)) return true;
+    if (isGlobal(expression, 0, exprAt)) return true;
     // Names queued while iterating are visited too.
     for (const [name, depth] of depths) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
       for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(name)) {
         const source = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
-        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source, patterns)) || isGlobal(source, depth + 1)) return true;
+        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source, patterns)) || isGlobal(source, depth + 1, sourceAt)) return true;
       }
       if (mayBeGlobalVariable(name)) {
         // `window.name = …` sets the variable too.
         for (const { accessAt, valueAt } of memberWrites(name)) {
           if (!isGlobalOwner(accessAt, () => readsFromGlobal(accessAt))) continue;
-          if (valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1)) return true;
+          if (valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt)) return true;
         }
         if (mayDefineGlobal(name)) return true;
       }
@@ -1422,7 +1472,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (call.invoker === "") return readsFromGlobal(accessAt, onMethod);
       // A `this` that comes from a named list belongs to another place.
       if (!call.hasSpread && /^[\s(]*this[\s)]*$/.test(call.receiver)) return isGlobalThis(call.open, onMethod);
-      return mayBeGlobal(call.receiver ?? "", call.open);
+      return mayBeGlobal(call.receiver ?? "", call.open, call.hasSpread ? -1 : call.open, onMethod);
     };
     return mentionsOf(name).some(isUnprovenUse);
   };
@@ -1436,9 +1486,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     while (executable[end - 1] === ")") {
       const open = findMatchingOpenParen(executable, end - 1);
       const before = executable.slice(0, Math.max(open, 0)).trimEnd();
-      if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !EXPRESSION_KEYWORD_RE.test(before))) return false;
+      if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !isExpressionKeyword(endBefore(open)))) return false;
       const inner = executable.slice(open + 1, end - 1);
-      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return mayBeGlobal(inner);
+      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return mayBeGlobal(inner, -1, open, onMethod);
       end = open + 1 + inner.trimEnd().length;
     }
     const start = identifierRunStart(executable, end - 1);
@@ -1447,7 +1497,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (isSpacedMemberName(executable, start)) {
       return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod);
     }
-    return name === "this" ? isGlobalThis(start, onMethod) : mayBeGlobal(name);
+    return name === "this" ? isGlobalThis(start, onMethod) : mayBeGlobal(name, -1, -1, onMethod);
   };
 
   /** Whether `this` at `pos` may be the global object. */

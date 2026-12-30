@@ -7961,8 +7961,31 @@ test("takes a call for one of the script's own functions only when its name alwa
 			.map(remove => `const o = { each(a) {}, drop() { ${remove} } }; o.drop(); o.each(window, ${callback});`),
 		`function each(a) {} (0, lib.each)(window, ${callback});`,
 		`const o = { each(a) {} }; (lib.each)(window, ${callback});`,
+		// `of` を呼び出し先の識別子にした場合と、`.` の後ろに空白がある予約語メンバーの呼び出し。
+		`of(window, ${callback});`,
+		`of?.(window, ${callback});`,
+		`for (const x of of(window, ${callback})) n();`,
+		`for (of(window, ${callback}).x of list) n();`,
+		`lib. if(window, ${callback});`,
+		`lib. for(window, ${callback});`,
+		`lib. return(window, ${callback});`,
+		`lib. await(window, ${callback});`,
+		`lib. of(window, ${callback});`,
+		`lib?. if(window, ${callback});`,
+		`lib. if(ok)(window, ${callback});`,
 	]) {
 		assert.equal(tracedVerdict(body), true, `may be another function: ${body}`);
+	}
+	for (const body of [
+		// 実際の制御構文・関数宣言と `await` 式は、呼び出しとして誤認しない。
+		`function run(w) { w.eval(code); } if (window) n(); run(parser);`,
+		`function run(w) { w.eval(code); } for (const x of (window)) n(); run(parser);`,
+		`async function go() { for await (const x of (window)) n(); } go();`,
+		`for (let of of (window)) n();`,
+		`async function go() { await (window); } go();`,
+		`function of(a, b) { b({}); } of(window, function (parser) { parser.eval('1'); });`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `keyword context preserved: ${body}`);
 	}
 });
 
@@ -8054,6 +8077,13 @@ test("exempts eval on a method's this only when no call can give it the global o
 		"const o = { go() { this.run.apply((this), arguments); }, run() { this.eval(code); } }; o.go();",
 		"const o = { go() { rows.forEach(() => { this.run.call(this); }); }, run() { this.eval(code); } }; o.go();",
 		"const o = { run() { this.eval(code); this.run.call(this); } }; o.run();",
+		// グループ内の this も、それを囲むメソッドの受け手としてたどる。
+		"const o = { run() { (this || {}).eval(code); } }; o.run();",
+		"const o = { run() { (ok ? this : {}).eval(code); } }; o.run();",
+		"const o = { run() { (0, this).eval(code); } }; o.run();",
+		"const o = { go() { (this || {}).run(); }, run() { this.eval(code); } }; o.go();",
+		"const o = { go() { this.run.call(this || {}); }, run() { this.eval(code); } }; o.go();",
+		"const o = { run() { rows.forEach(() => { (this || {}).eval(code); }); } }; o.run();",
 		// 括弧だけで囲んだメソッドは、直接の呼び出しと同じ受け手で動く。
 		...["(o.run)();", '(o["run"])();', "((o.run))();", "( o . run )?.();", "(o?.run)();", "n((o.run)() + 1);", "if (ok) (o.run)();", "for (const x of l) (o.run)();", "(o.run).call(o);", "(o.run.call)(o);",
 			"(o.run).apply({}, [1]);", "const l = [o]; (l[0].run)();", "(get(1).o.run)();"].map(call => `${o} ${call}`),
@@ -8089,6 +8119,13 @@ test("exempts eval on a method's this only when no call can give it the global o
 		"const o = { go() { this.run(); }, run() { this.eval(code); } }; o.go.call(window);",
 		"const o = { go() { this.run.call(this); }, run() { this.eval(code); } }; o.go.call(window);",
 		"const o = { go() { this.run.call(this); }, run() { this.eval(code); } }; const go = o.go; go();",
+		"(this || {}).eval(code);",
+		"function go() { (this || {}).eval(code); } go();",
+		"const o = { run() { (this || {}).eval(code); } }; o.run.call(window);",
+		"const o = { run() { (this || {}).eval(code); } }; const go = o.run; go();",
+		"const o = { go() { (this || {}).run(); }, run() { this.eval(code); } }; o.go.call(window);",
+		"const o = { go() { this.run.call(this || {}); }, run() { this.eval(code); } }; o.go.call(window);",
+		"const o = { run() { (this || window).eval(code); } }; o.run();",
 		`${o} o.run.call(this);`,
 		`${o} function go() { o.run.call(this); } go();`,
 		`${o} const args = [this]; const p = { go() { o.run.call(...args); } }; p.go();`,
