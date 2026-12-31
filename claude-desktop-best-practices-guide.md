@@ -94,6 +94,8 @@ gpg --show-keys /usr/share/keyrings/claude-desktop-archive-keyring.asc
 # 期待値: 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE
 ```
 
+インストールが終わったら、アプリケーションメニューから **Claude** を開くか、ターミナルで `claude-desktop` を実行して、サインインします。[S19]
+
 **Coworkを使う場合**は、次の準備もします。[S19]
 
 1. BIOS / UEFIの設定で、仮想化(KVM)を有効にします。
