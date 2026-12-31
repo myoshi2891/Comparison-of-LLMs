@@ -98,11 +98,12 @@ gpg --show-keys /usr/share/keyrings/claude-desktop-archive-keyring.asc
 
 1. BIOS / UEFIの設定で、仮想化(KVM)を有効にします。
 2. 次のコマンドで、自分を `kvm` グループに追加します。
-3. ログアウトして、ログインし直します。追加は、ログインし直すまで反映されません。
 
-```bash
-sudo usermod -aG kvm $USER
-```
+   ```bash
+   sudo usermod -aG kvm $USER
+   ```
+
+3. ログアウトして、ログインし直します。追加は、ログインし直すまで反映されません。
 
 新しいClaude([STEP 2](#step-2-自分の画面のタイプを確認する))では、作業がクラウドで動くため、仮想化は必須ではありません。手元のパソコンでコマンドを実行させる場合に必要です。[S1]
 
@@ -339,6 +340,7 @@ Settings → Desktop app → Extensionsの「Manage」から追加します。
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
+        "--confine-roots",
         "/Users/yourname/ClaudeWork"
       ]
     }
@@ -348,7 +350,7 @@ Settings → Desktop app → Extensionsの「Manage」から追加します。
 
 - すでに `mcpServers` がある場合は、その `{}` の中に `"filesystem": { ... }` だけを追記し、項目の間をカンマで区切ります。`mcpServers` をもう1つ書くと、既存のサーバーの設定が失われることがあります。
 - `mcpServers` がまだない場合は、外側の `{}` の中に `mcpServers` ごと追記します。
-- `npx` を使うには Node.js が必要です。
+- `npx` を使うには Node.js 24 以上が必要です。進める前に `node -v` でインストール済みのバージョンを確認してください。
 - Windowsのパスでは `\` を `\\` と二重にします。
 - 保存後、アプリを**完全に終了**して再起動します。
 - ローカルサーバーは、普通のプログラムと同じ権限で動きます。[S6] 信頼できるものだけを使ってください。
