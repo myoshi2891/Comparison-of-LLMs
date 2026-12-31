@@ -1490,7 +1490,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const queue = [];
     const queued = new Map();
     const enqueue = (source, depth, isAwaited) => {
-      if (queued.get(source) ?? !isAwaited ? queued.has(source) : false) return;
+      if (queued.get(source) || (!isAwaited && queued.has(source))) return;
       queued.set(source, isAwaited);
       queue.push({ source, depth, isAwaited });
     };
@@ -1503,39 +1503,51 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (ARROW_VALUE_RE.test(value) || (FUNCTION_VALUE_RE.test(value) && value.endsWith("}"))) return false;
       if (value[0] === "{" && findMatchingClose(value, 0, "{", "}") === value.length - 1) return false;
       if (namesGlobalObject(value)) return true;
-      const operands = resultOperands(value);
-      const isMissing = operand => /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)?$/u.test(operand) &&
+      const operands = resultOperands(value, isAwaited);
+      if (operands === null) return true;
+      const isMissing = ({ operand }) => /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)?$/u.test(operand) &&
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
-      if (thisAt >= 0 && operands?.some(isMissing)) return true;
-      const names = operands?.filter(operand => /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) ?? [];
-      const called = operands?.flatMap(calledFunctions) ?? [];
-      for (const source of [...names, ...called]) if (source !== "this" && !depths.has(source)) depths.set(source, depth);
-      const holders = operands?.map(selfOwner).filter(holder => holder !== undefined) ?? [];
-      if (holders.some(holder => isGlobal(holder, depth, at))) return true;
-      return operands === null || (names.includes("this") && (at < 0 || isGlobalThis(at, onMethod)));
+      if (thisAt >= 0 && operands.some(isMissing)) return true;
+      for (const { operand, isAwaited: awaited } of operands) {
+        if (/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) {
+          if (operand === "this") {
+            if (at < 0 || isGlobalThis(at, onMethod)) return true;
+          } else enqueue(operand, depth, awaited);
+        }
+        for (const fn of calledFunctions(operand)) enqueue(fn, depth, awaited);
+        const holder = selfOwner(operand);
+        if (holder !== undefined && isGlobal(holder, depth, at)) return true;
+      }
+      return false;
     };
     if (isGlobal(expression, 0, exprAt)) return true;
     // Names and functions queued while iterating are visited too.
-    for (const [name, depth] of depths) {
+    for (const { source, depth, isAwaited } of queue) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
-      if (typeof name !== "string") {
-        if (returnsOf(name).some(start => isGlobal(executable.slice(start, expressionEnd(executable, start)), depth + 1, start))) return true;
+      if (typeof source !== "string") {
+        const { isAsync, isGenerator } = describeFunction(source);
+        if (isGenerator || (isAsync && !isAwaited)) continue;
+        if (returnsOf(source).some(({ start, end }) => isGlobal(executable.slice(start, end), depth + 1, start, isAwaited))) return true;
         continue;
       }
-      for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(name)) {
-        const source = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
+      for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(source)) {
+        const value = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
-        if ((valueAt < 0 && !isTakenFromLibrary(name, at, source, patterns)) || isGlobal(source, depth + 1, sourceAt)) return true;
+        if ((valueAt < 0 && !isTakenFromLibrary(source, at, value, patterns)) || isGlobal(value, depth + 1, sourceAt, isAwaited)) return true;
       }
-      if (mayBeGlobalVariable(name)) {
+      if (mayBeGlobalVariable(source)) {
         // `window.name = …` sets the variable too.
-        for (const { accessAt, valueAt } of memberWrites(name)) {
+        for (const { accessAt, valueAt } of memberWrites(source)) {
           if (!isGlobalOwner(accessAt, () => readsFromGlobal(accessAt))) continue;
-          if (valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt)) return true;
+          if (valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt, isAwaited)) return true;
         }
-        if (mayDefineGlobal(name)) return true;
+        if (mayDefineGlobal(source)) return true;
       }
-      if (scopes.some(fn => argumentsFor(fn, name).some(value => isGlobal(value, depth + 1)))) return true;
+      for (const fn of scopes) {
+        const { given, relayed } = argumentsFor(fn, source);
+        if (given.some(value => isGlobal(value, depth + 1, -1, isAwaited))) return true;
+        if (relayed.some(value => isGlobal(value, depth + 1, -1, true))) return true;
+      }
     }
     return false;
   };
@@ -4571,12 +4583,16 @@ function pairCodeDelimiters(executable) {
 /** Braced function bodies in source order: { start, body (open brace), end (after close), name, nameIndex }. */
 function functionBodies(executable, delimiters = null) {
   const braceClose = delimiters?.braceClose ?? pairCodeDelimiters(executable).braceClose;
-  return Array.from(executable.matchAll(/\bfunction(?:\s*\*)?(?:\s+([A-Za-z_$][\w$]*))?\s*\([^(){}]*\)\s*\{|(?:\([^(){}]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{/g), head => {
-    const body = head.index + head[0].length - 1;
-    const close = braceClose.get(body);
-    const end = close === undefined ? executable.length : close + 1;
-    return { start: head.index, body, end, name: head[1], nameIndex: head[1] ? head.index + head[0].indexOf(head[1], 8) : -1 };
-  });
+  return Array.from(
+    executable.matchAll(/(?<![\p{ID_Continue}$.])function(?:\s*\*\s*([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)?|\s+([\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*))?\s*\([^(){}]*\)\s*\{|(?:\([^(){}]*\)|[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*)\s*=>\s*\{/gu),
+    head => {
+      const body = head.index + head[0].length - 1;
+      const close = braceClose.get(body);
+      const end = close === undefined ? executable.length : close + 1;
+      const name = head[1] ?? head[2];
+      return { start: head.index, body, end, name, nameIndex: name ? head.index + head[0].indexOf(name, 8) : -1 };
+    }
+  );
 }
 
 /**
@@ -7198,22 +7214,44 @@ function initializerRunsBefore(executable, declarationIndex, initializedAt, decl
   // Source order inside a hoisted function is not execution order. Trace all
   // references to enclosing named functions (including aliases and callers),
   // rejecting any activation whose order relative to initialization is unknown.
-  const functions = functionBodies(executable);
+  const delimiters = pairCodeDelimiters(executable);
+  const functions = functionBodies(executable, delimiters);
   // Unsupported callable syntax needs a parser to prove activation order.
-  if (/=>\s*(?!\s*\{)/.test(executable) || /\bclass\b/.test(executable) ||
-      Array.from(executable.matchAll(/\bfunction\b/g)).some(head => !functions.some(fn => fn.start === head.index))) return false;
+  if (/=>\s*(?!\s*\{)/.test(executable) ||
+      Array.from(executable.matchAll(/(?<![\p{ID_Continue}$.])function(?![\p{ID_Continue}$])/gu)).some(head => !functions.some(fn => fn.start === head.index))) return false;
+  const classBodies = [];
+  for (const cls of executable.matchAll(/(?<![\p{ID_Continue}$.])class(?![\p{ID_Continue}$])/gu)) {
+    if (isSpacedMemberName(executable, cls.index) || /^\s*:/.test(executable.slice(cls.index + 5))) continue;
+    let p = cls.index + cls[0].length;
+    let foundBody = false;
+    while (p < executable.length) {
+      const ch = executable[p];
+      if (ch === "(") { p = (delimiters.parenClose.get(p) ?? executable.length) + 1; continue; }
+      if (ch === "[") { p = (delimiters.bracketClose.get(p) ?? executable.length) + 1; continue; }
+      if (ch === "{") {
+        const close = delimiters.braceClose.get(p);
+        classBodies.push({ body: p, end: close === undefined ? executable.length : close + 1 });
+        foundBody = true;
+        break;
+      }
+      if (ch === ";" || ch === "}") break;
+      p++;
+    }
+    if (!foundBody) return false;
+  }
   const segmentOf = index => segments.findIndex(segment => segment.start <= index && index <= segment.end);
   const checked = new Set();
   const active = new Set();
   const followsInitialization = position => {
     if (position < initializedAt) return false;
+    if (classBodies.some(cls => cls.body < position && position < cls.end && !declarationPath.includes(cls.body))) return false;
     for (const fn of functions.filter(fn => fn.body < position && position < fn.end && !declarationPath.includes(fn.body))) {
       if (checked.has(fn)) continue;
       if (active.has(fn) || fn.start < initializedAt) return false;
       active.add(fn);
       if (fn.name) {
         const fnSegment = segmentOf(fn.start);
-        const references = executable.matchAll(new RegExp(`(?<![\\w$])${fn.name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"));
+        const references = executable.matchAll(new RegExp(`(?<![\\p{ID_Continue}$])${fn.name.replace(/\$/g, "\\$")}(?![\\p{ID_Continue}$])`, "gu"));
         let hasReference = false;
         for (const reference of references) {
           if (reference.index === fn.nameIndex) continue;
@@ -9954,7 +9992,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     const name = binding.replace(/\$/g, "\\$");
     const mentions = [
       ...literalSource.matchAll(new RegExp(`(?<!${IDENT_CONT})${name}(?!${IDENT_CONT})`, "gu")),
-      ...evalReferences(executable, rawSource, getUnrelatedScopes()),
+      ...evalReferences(executable, rawSource, getUnrelatedScopes(), !selectedScript.classic),
       ...executable.matchAll(/(?<![\p{ID_Continue}$.])(?:window|globalThis|self)\s*(?:\?\.\s*)?\[(?!\s*(['"\x60])\s*\1\s*\])/gu),
       // Template bodies are masked in both views; inside another string or a comment the quote itself is masked.
       ...Array.from(rawSource.matchAll(new RegExp(`(['"\x60])${name}\\1`, "gu"))).filter(m => executable[m.index] === m[1]),
@@ -10071,7 +10109,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
     if (!getUnrelatedVisibility()(target, decl.namePos, declPath, refPos)) return false;
     if (evalCanRebind({
       executable, rawSource, kind: decl.kind, declIndex: decl.kwIndex, declPath,
-      refIndex: refPos, scopes: reflectScopes, blockPathAt: reflectPathAt,
+      refIndex: refPos, scopes: reflectScopes, blockPathAt: reflectPathAt, isModule: !selectedScript.classic,
     })) return false;
     const eqMatch = /^\s*=(?![=>])/.exec(executable.slice(decl.namePos + target.length));
     if (!eqMatch) return false;
@@ -10515,7 +10553,7 @@ function rendererSuffix(literalSource, rawSource, payload, dedentedPayload, card
         if (!getUnrelatedVisibility()(execSlice, best.namePos, best.declPath, lo)) return undefined;
         if (evalCanRebind({
           executable, rawSource, kind: best.dm[1], declIndex: best.dm.index, declPath: best.declPath,
-          refIndex: lo, scopes, blockPathAt: reflectPathAt,
+          refIndex: lo, scopes, blockPathAt: reflectPathAt, isModule: !selectedScript.classic,
         })) return undefined;
         const canAliasGlobal = best.dm[1] === "var" && best.declPath.length === 0;
         active.add(cacheKey);
