@@ -682,6 +682,12 @@ class TestOpenAI:
              None),
             ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # 引用符付き属性内の `>` に続く擬似価格は節の価格とみなさず、実テキストの価格は認識する。
+            ('<div><h2>Batch</h2><span title="a > Input $1 Output $2">Half price</span></div><div>'
+             + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2><div data-tip='a > Input $1 Output $2'>Half price</div></section><div>"
+             + _TIER_ROWS + "</div>", None),
+            ('<div><h2>Batch</h2><p data-tip="a > b">Input $1 Output $2</p></div>' + _STANDARD_ROWS, (3.10, 15.10)),
             # 見出しと一部の価格だけを囲む div が閉じても、区分の節は、それを囲む要素が閉じるまで続く。
             ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section>", None),
             ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section><div>"
@@ -708,6 +714,20 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == (expected or openai._FALLBACKS[name])
         assert model.scrape_status == ("success" if expected else "fallback")
+
+    @pytest.mark.parametrize(
+        ("snippet", "expected"),
+        [
+            ('<span title="a > Input $1 Output $2">Half price</span>', False),
+            ("<div data-tip='a > Input $1 Output $2'>Half price</div>", False),
+            ('<p data-tip="a > Input $1 Output $2">Note</p>', False),
+            ('<div data-tip="a > b">Input $1 Output $2</div>', True),
+            ("<p>Input $1 Output $2</p>", True),
+            ("Input $1 Output $2", True),
+        ],
+    )
+    def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
+        assert openai._has_rates(snippet) is expected
 
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])

@@ -4,6 +4,7 @@
 """
 
 from __future__ import annotations
+from html.parser import HTMLParser
 import logging
 import re
 
@@ -186,14 +187,44 @@ def _visible_html(html: str) -> str:
     return re.sub(r"(?:\s|&nbsp;)+", " ", html)
 
 
+_RATE_BREAK_TAGS = frozenset(
+    {
+        "p", "div", "tr", "li", "ul", "ol", "dl", "dt", "table", "section", "article",
+        "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "br",
+    }
+)
+
+
+class _RateTextExtractor(HTMLParser):
+    """引用符内の `>` をタグ終端と誤認しないよう HTML をトークン化してテキストを抽出する。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.parts.append("\n" if tag in _RATE_BREAK_TAGS else " ")
+
+    def handle_endtag(self, tag: str) -> None:
+        self.parts.append("\n" if tag in _RATE_BREAK_TAGS else " ")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.parts.append("\n" if tag in _RATE_BREAK_TAGS else " ")
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
 def _has_rates(html: str) -> bool:
     """入力と出力の、それぞれの価格を含むかを返す。
 
     "Input and output cost $1 instead of $2" のように、どちらの価格か分からない金額だけの説明文は除く。
     """
-    # ブロックとセルの区切りだけを改行にする。
-    text = re.sub(rf"(?:{_BLOCK_TAG}|</?t[dh]\b|<br\b)[^<>]*>", "\n", html, flags=re.IGNORECASE)
-    text = re.sub(r"(?:<[^<>]*>| )+", " ", text)
+    # ブロックとセルの区切りだけを改行にする（属性値内の `>` はタグ終端とみなさない）。
+    extractor = _RateTextExtractor()
+    extractor.feed(html)
+    extractor.close()
+    text = re.sub(r"[ \t\xa0]+", " ", "".join(extractor.parts))
 
     def amounts(label: str) -> set[int]:
         """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
