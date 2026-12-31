@@ -492,14 +492,24 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
 
   const isSpread = arg => /^\s*\.\.\./.test(arg);
 
-  // The elements of an array literal, or null for any other expression.
-  const arrayElements = text => {
-    const { lo, hi } = stripOuterParensSpan(text);
-    if (text[lo] !== "[" || findMatchingClose(text, lo, "[", "]") !== hi - 1) return null;
-    const elements = splitTopLevelCommas(text.slice(lo + 1, hi - 1));
+  // Top-level comma-separated spans in `executable.slice(from, to)`.
+  const splitCommaSpans = (from, to) => {
+    let at = from;
+    return splitTopLevelCommas(executable.slice(from, to)).map(text => {
+      const span = { text, from: at, to: at + text.length };
+      at += text.length + 1;
+      return span;
+    });
+  };
+
+  // The elements of an array literal at `from..to` with their source spans, or null for any other expression.
+  const arrayElementSpans = (from, to) => {
+    const { lo, hi } = stripOuterParensSpan(executable, from, to, parenClose);
+    if (executable[lo] !== "[" || bracketClose.get(lo) !== hi - 1) return null;
+    const elements = splitCommaSpans(lo + 1, hi - 1);
     // The comma after the last element adds none.
-    if (elements.at(-1).trim() === "") elements.pop();
-    return elements.map(element => element.trim() === "" ? ARRAY_HOLE : element);
+    if (elements.at(-1).text.trim() === "") elements.pop();
+    return elements.map(el => el.text.trim() === "" ? { text: ARRAY_HOLE, from: el.from, to: el.to } : el);
   };
 
   // The elements of the array that `name` always holds, or null: it is defined once, as an array literal, and only
@@ -514,7 +524,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         const after = executable.slice(end, end + 256);
         if (/(?<![\p{ID_Continue}$.])(?:const|let|var)\s+$/u.test(before) && /^\s*=(?![=>])/.test(after)) {
           const start = executable.indexOf("=", end) + 1;
-          if (elements === null) elements = arrayElements(executable.slice(start, expressionEnd(executable, start)));
+          if (elements === null) elements = arrayElementSpans(start, expressionEnd(executable, start));
           else elements = null;
           return elements !== null;
         }
@@ -537,9 +547,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       ["iterator", "getOwnPropertySymbols", "ownKeys", "next"].some(isMentioned);
   };
 
-  // Arguments with the spreads of known arrays replaced by their elements. The spreads that are left are unknown. With
-  // `isApplied`, the first one stands for the list of `apply`, which is read by its indexes and not by its iterator.
-  const expandSpreads = (args, isApplied = false) => {
+  // Arguments with the spreads of known arrays replaced by their elements, preserving source spans. The spreads that
+  // are left are unknown. With `isApplied`, the first one stands for the list of `apply`, which is read by its indexes
+  // and not by its iterator.
+  const expandSpreadSpans = (args, isApplied = false) => {
     const expanded = [];
     const pending = [...args].reverse();
     let names = 0;
@@ -547,23 +558,33 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     while (pending.length > 0) {
       const arg = pending.pop();
       let elements = null;
-      if (isSpread(arg) && (isIndexed || !mayReplaceArrayIterator())) {
-        const list = arg.replace(/^\s*\.\.\./, "");
+      const spread = isSpread(arg.text);
+      if ((spread || isIndexed) && (isIndexed || !mayReplaceArrayIterator())) {
+        const lead = spread ? /^\s*\.\.\./.exec(arg.text)[0].length : 0;
+        const listFrom = arg.from + lead;
+        const listTo = arg.to;
+        const list = executable.slice(listFrom, listTo);
         const name = /^[\s(]*([\p{ID_Start}$_][\p{ID_Continue}$]*)[\s)]*$/u.exec(list)?.[1];
         // Arrays that spread each other, or the same array many times, have no end or too many elements.
-        elements = name === undefined ? arrayElements(list) : names++ < MAX_ALIAS_PROOF_DEPTH ? namedElements(name) : null;
+        elements = name === undefined ? arrayElementSpans(listFrom, listTo) : names++ < MAX_ALIAS_PROOF_DEPTH ? namedElements(name) : null;
       }
+      const wasIndexed = isIndexed;
       isIndexed = false;
-      if (elements === null) expanded.push(arg);
+      if (elements === null) expanded.push(wasIndexed && !spread ? { text: `...${arg.text}`, from: arg.from, to: arg.to } : arg);
       else for (let k = elements.length - 1; k >= 0; k--) pending.push(elements[k]);
     }
     return expanded;
   };
 
-  // The arguments that `apply` takes from `list` at `at`: none without a list.
-  const listedArguments = (at, list = "") =>
-    /^\s*(?:(?:null|undefined|void\s+0)\s*)?$/.test(list) && !(list.includes("undefined") && isShadowed("undefined", at))
-      ? [] : expandSpreads([`...${list}`], true);
+  // The arguments that `apply` takes from `listSpan` at `at`: none without a list.
+  const listedArguments = (at, listSpan) => {
+    const list = listSpan?.text ?? "";
+    if (/^\s*(?:(?:null|undefined|void\s+0)\s*)?$/.test(list) && !(list.includes("undefined") && isShadowed("undefined", at))) {
+      return [];
+    }
+    if (isSpread(list)) return [listSpan];
+    return expandSpreadSpans([listSpan], true);
+  };
 
   const isMemberPath = text => /^[\p{ID_Continue}$]+(?:\s*(?:\?\.|\.)\s*[\p{ID_Continue}$]+)*$/u.test(text);
 
@@ -709,8 +730,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (/^(?:[^\S\r\n\u2028\u2029]*\{|\s*=>)/.test(executable.slice(close + 1, close + 256))) continue;
       end = calleeEnd(end);
       let start = identifierRunStart(executable, end - 1);
-      const written = splitTopLevelCommas(executable.slice(open + 1, close));
-      let args = expandSpreads(written);
+      const writtenSpans = splitCommaSpans(open + 1, close);
+      let argSpans = expandSpreadSpans(writtenSpans);
       let invoker = "";
       let receiver;
       let target = null;
@@ -719,30 +740,31 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const key = bracket === undefined ? executable.slice(start, end) : stringValue(bracket + 1, end - 1);
       const accessAt = bracket ?? (isSpacedMemberName(executable, start) ? executable.lastIndexOf(".", start) : -1);
       if (accessAt >= 0 && /^(?:call|apply|bind)$/.test(key)) {
-        asMethod = { end, name: key, isMember: true, invoker, args: [...args] };
+        asMethod = { end, name: key, isMember: true, invoker, args: argSpans.map(a => a.text), argSpans: [...argSpans] };
         invoker = key;
         end = calleeEnd(receiverEnd(accessAt));
         start = identifierRunStart(executable, end - 1);
         // An unknown spread stays where it is, since it can hold the arguments after it too.
-        const takeArgument = () => (isSpread(args[0]) ? args[0] : args.shift());
+        const takeArgument = () => (argSpans[0] && isSpread(argSpans[0].text) ? argSpans[0] : argSpans.shift());
         // `Reflect.apply` takes the function before the receiver.
         if (executable.slice(start, end) === "Reflect") {
-          takeArgument();
-          if (invoker === "apply" && isBuiltInReflect(start)) {
-            target = stripOuterParensSpan(executable, open + 1, open + 1 + written[0].length, parenClose);
+          const targetArg = takeArgument();
+          if (invoker === "apply" && isBuiltInReflect(start) && targetArg) {
+            target = stripOuterParensSpan(executable, targetArg.from, targetArg.to, parenClose);
             end = target.hi;
             start = isMemberPath(executable.slice(target.lo, end)) ? identifierRunStart(executable, end - 1) : end;
           }
         }
-        receiver = takeArgument();
-        if (invoker === "apply") args = listedArguments(open, takeArgument());
+        receiver = takeArgument()?.text;
+        if (invoker === "apply") argSpans = listedArguments(open, takeArgument());
       }
+      const args = argSpans.map(a => a.text);
       const computedOn = bracket !== undefined && key === undefined
         ? executable.slice(identifierRunStart(executable, receiverEnd(bracket) - 1), receiverEnd(bracket))
         : undefined;
       callCache.set(open, {
         open, close, start, end, name: executable.slice(start, end), isMember: isSpacedMemberName(executable, start),
-        invoker, receiver, target, hasSpread: written.some(isSpread), args, asMethod, computedOn,
+        invoker, receiver, target, hasSpread: writtenSpans.some(a => isSpread(a.text)), args, argSpans, asMethod, computedOn,
       });
     }
     return callCache;
@@ -1390,13 +1412,16 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
 
   // Whether a call may set the property `name` of the global object to a value that is not looked at.
   const mayDefineGlobal = name => definingCalls().some(({ call, method }) => {
-    const [, second = "", ...others] = splitTopLevelCommas(executable.slice(call.open + 1, call.close));
-    const secondAt = executable.indexOf(",", call.open + 1 + (call.args[0]?.length ?? 0)) + 1;
+    const [first, second, ...others] = call.argSpans;
+    const hasUnknownSpread = call.argSpans.some(({ text }) => isSpread(text));
     if (/^(?:set|defineProperty)$/.test(method)) {
-      const key = call.hasSpread ? undefined : stringValue(secondAt, secondAt + second.length);
+      const key = !second || isSpread(first?.text ?? "") || isSpread(second.text)
+        ? undefined
+        : stringValue(second.from, second.to);
       if (key !== undefined && key !== name) return false;
-    } else if (!call.hasSpread && [second, ...others].every(isPlainObject)) {
-      if (!mentionsOf(name).some(({ at }) => secondAt <= at && at < call.close)) return false;
+    } else if (call.invoker !== "bind" && !hasUnknownSpread && [second, ...others].filter(Boolean).every(({ text }) => isPlainObject(text))) {
+      const sources = [second, ...others].filter(Boolean);
+      if (!sources.some(({ from, to }) => mentionsOf(name).some(({ at }) => from <= at && at < to))) return false;
     }
     // `Reflect.set` writes to its fourth argument if it has one. A list that is not known can hold that too.
     const receiver = method === "set" ? call.args.slice(0, 4).find(isSpread) ?? call.args[3] : undefined;
@@ -1494,6 +1519,218 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       queued.set(source, isAwaited);
       queue.push({ source, depth, isAwaited });
     };
+    // Whether a `then(resolve, reject)` function may resolve to the global object.
+    const isThenFunctionGlobal = (fnText, depth, fnAt = -1, seen = new Set()) => {
+      const trimmed = fnText.trim();
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      let paramsText = null;
+      let bodyText = null;
+      let bodyOffset = -1;
+      let isArrow = false;
+      if (trimmed.startsWith("(")) {
+        const close = findMatchingClose(trimmed, 0, "(", ")");
+        if (close < 0) return true;
+        const after = trimmed.slice(close + 1);
+        const arrow = /^\s*=>/.exec(after);
+        if (arrow) {
+          isArrow = true;
+          paramsText = trimmed.slice(1, close);
+          bodyOffset = close + 1 + arrow[0].length;
+          bodyText = trimmed.slice(bodyOffset);
+        } else if (/^\s*\{/.test(after)) {
+          paramsText = trimmed.slice(1, close);
+          bodyOffset = close + 1 + after.indexOf("{");
+          bodyText = trimmed.slice(bodyOffset);
+        }
+      } else if (/^(?:async\s+)?function(?![\p{ID_Continue}$])/u.test(trimmed)) {
+        const open = trimmed.indexOf("(");
+        if (open < 0) return true;
+        const close = findMatchingClose(trimmed, open, "(", ")");
+        if (close < 0) return true;
+        const after = trimmed.slice(close + 1);
+        if (!/^\s*\{/.test(after)) return true;
+        paramsText = trimmed.slice(open + 1, close);
+        bodyOffset = close + 1 + after.indexOf("{");
+        bodyText = trimmed.slice(bodyOffset);
+      } else if (ARROW_VALUE_RE.test(trimmed)) {
+        isArrow = true;
+        const lead = /^(?:async\s+)?/u.exec(trimmed)[0].length;
+        if (trimmed[lead] === "(") {
+          const close = findMatchingClose(trimmed, lead, "(", ")");
+          if (close < 0) return true;
+          const arrow = /^\s*=>/.exec(trimmed.slice(close + 1));
+          if (!arrow) return true;
+          paramsText = trimmed.slice(lead + 1, close);
+          bodyOffset = close + 1 + arrow[0].length;
+          bodyText = trimmed.slice(bodyOffset);
+        } else {
+          const m = /^([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*=>/u.exec(trimmed.slice(lead));
+          if (!m) return true;
+          paramsText = m[1];
+          bodyOffset = lead + m[0].length;
+          bodyText = trimmed.slice(bodyOffset);
+        }
+      }
+      if (paramsText === null || bodyText === null) return true;
+      const params = splitTopLevelCommas(paramsText).map(p => p.trim()).filter(Boolean);
+      if (!isArrow && /(?<![\p{ID_Continue}$.])arguments(?![\p{ID_Continue}$])/u.test(bodyText)) return true;
+      if (params.length === 0) return false;
+      const resolveParam = params[0];
+      if (!/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(resolveParam)) return true;
+      const id = resolveParam.replace(/\$/g, "\\$");
+      const baseAt = fnAt >= 0 ? fnAt + (fnText.length - fnText.trimStart().length) + bodyOffset : -1;
+      for (const m of bodyText.matchAll(new RegExp(`(?<!${IDENT_CONT})${id}(?!${IDENT_CONT})`, "gu"))) {
+        const idx = m.index;
+        if (isSpacedMemberName(bodyText, idx)) continue;
+        const after = bodyText.slice(idx + resolveParam.length);
+        const before = bodyText.slice(0, idx).trimEnd();
+        if (/^\s*:/.test(after) && /[{,]$/.test(before)) continue;
+        const directCall = /^\s*(?:\?\.\s*)?\(/.exec(after);
+        if (directCall) {
+          const open = idx + resolveParam.length + directCall[0].length - 1;
+          const close = findMatchingClose(bodyText, open, "(", ")");
+          if (close < 0) return true;
+          const callArgs = splitTopLevelCommas(bodyText.slice(open + 1, close));
+          const arg0 = callArgs[0] ?? "";
+          const argAt = baseAt >= 0 ? baseAt + open + 1 : -1;
+          if (isGlobal(arg0, depth + 1, argAt, true)) return true;
+          continue;
+        }
+        const viaCall = /^\s*(?:\?\.|\.)\s*call\s*(?:\?\.\s*)?\(/.exec(after);
+        if (viaCall) {
+          const open = idx + resolveParam.length + viaCall[0].length - 1;
+          const close = findMatchingClose(bodyText, open, "(", ")");
+          if (close < 0) return true;
+          const callArgs = splitTopLevelCommas(bodyText.slice(open + 1, close));
+          if (isSpread(callArgs[0] ?? "")) return true;
+          const arg0 = callArgs[1] ?? "";
+          if (isGlobal(arg0, depth + 1, -1, true)) return true;
+          continue;
+        }
+        // Any other use of `resolve` (aliasing, escaping to another call, `.apply`, etc.) stays uncertain.
+        return true;
+      }
+      return false;
+    };
+
+    // Whether the value of a `then` property may be callable and resolve to the global object.
+    const isThenValueGlobal = (rhsText, depth, rhsAt = -1, seen = new Set()) => {
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      const { lo, hi } = stripOuterParensSpan(rhsText);
+      const val = rhsText.slice(lo, hi);
+      const valAt = rhsAt >= 0 ? rhsAt + lo : -1;
+      if (val === "") return false;
+      if (/^(?:null|true|false|\d[\d_.]*(?:e[+-]?\d+)?|(['"\x60])\s*\1)$/i.test(val)) return false;
+      if (val === "undefined" && (valAt < 0 ? !declarationsOf("undefined").length : !isShadowed("undefined", valAt))) return false;
+      if (val[0] === "{" && findMatchingClose(val, 0, "{", "}") === val.length - 1) return false;
+      if (val[0] === "[" && findMatchingClose(val, 0, "[", "]") === val.length - 1) return false;
+      if (isFunctionValue(val)) return isThenFunctionGlobal(val, depth, valAt, seen);
+      if (/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(val)) {
+        if (seen.has(val) || mayHoldUnknownFunction(val) || mayBeReplaced(val)) return true;
+        const nextSeen = new Set(seen);
+        nextSeen.add(val);
+        let found = false;
+        for (const fn of scopes) {
+          const desc = describeFunction(fn);
+          if (!desc.names.has(val)) continue;
+          found = true;
+          if (desc.isGenerator) continue;
+          if (isThenFunctionGlobal(executable.slice(fn.start, fn.end), depth + 1, fn.start, nextSeen)) return true;
+        }
+        for (const { valueAt, sourceAt } of variableWrites(val)) {
+          if (valueAt < 0) return true;
+          found = true;
+          const writeVal = executable.slice(sourceAt, expressionEnd(executable, sourceAt));
+          if (isThenValueGlobal(writeVal, depth + 1, sourceAt, nextSeen)) return true;
+        }
+        return !found;
+      }
+      return true;
+    };
+
+    // Whether an awaited object literal may assimilate via a `then` method to the global object.
+    const isAwaitedObjectGlobal = (objectText, depth, at = -1) => {
+      if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      if (memberWrites("then").some(({ accessAt }) => {
+        const end = receiverEnd(accessAt);
+        return executable.slice(identifierRunStart(executable, end - 1), end) === "prototype";
+      })) return true;
+      const exprLimit = at >= 0 ? expressionEnd(executable, at) : -1;
+      const objAt = at >= 0 ? executable.indexOf(objectText, at) : -1;
+      const nextObjAt = objAt >= 0 ? executable.indexOf(objectText, objAt + 1) : -1;
+      const hasUniquePos = objAt >= 0 && objAt + objectText.length <= exprLimit &&
+        (nextObjAt < 0 || nextObjAt + objectText.length > exprLimit);
+      const hasExactPos = hasUniquePos && braceClose.get(objAt) === objAt + objectText.length - 1;
+      const quotedThenLengths = new Set(mentionsOf("then").filter(m => m.quoted).map(m => m.end - m.at));
+      const quotedProtoLengths = new Set(mentionsOf("__proto__").filter(m => m.quoted).map(m => m.end - m.at));
+      let pos = 1;
+      for (const raw of splitTopLevelCommas(objectText.slice(1, -1))) {
+        const lead = /^\s*/.exec(raw)[0].length;
+        const member = raw.trim();
+        const memberOffset = pos + lead;
+        pos += raw.length + 1;
+        if (member === "") continue;
+        if (member.startsWith("...")) return true;
+        const mod = /^(?:(async)\s+(?:\*\s*)?|(get|set)\s+|\*\s*)(?=[[\p{ID_Start}$_'"\x60])/u.exec(member);
+        const modLen = mod?.[0].length ?? 0;
+        const isGenerator = Boolean(mod?.[0].includes("*"));
+        const accessor = mod?.[2];
+        const rest = member.slice(modLen);
+        let keyName;
+        let afterKey;
+        let afterKeyOffset;
+        if (rest.startsWith("[")) {
+          const close = findMatchingClose(rest, 0, "[", "]");
+          if (close < 0 || !hasExactPos) return true;
+          const bracketPos = objAt + memberOffset + modLen;
+          keyName = stringValue(bracketPos + 1, bracketPos + close);
+          if (keyName === undefined) return true;
+          afterKey = rest.slice(close + 1);
+          afterKeyOffset = memberOffset + modLen + close + 1;
+        } else {
+          const quoted = /^(['"\x60])\s*\1/.exec(rest);
+          if (quoted) {
+            if (hasExactPos) {
+              const qStart = objAt + memberOffset + modLen;
+              keyName = stringValue(qStart, qStart + quoted[0].length);
+              if (keyName === undefined) return true;
+            } else if (quotedProtoLengths.has(quoted[0].length)) {
+              keyName = "__proto__";
+            } else if (quotedThenLengths.has(quoted[0].length)) {
+              keyName = "then";
+            } else {
+              keyName = "";
+            }
+            afterKey = rest.slice(quoted[0].length);
+            afterKeyOffset = memberOffset + modLen + quoted[0].length;
+          } else {
+            const ident = /^[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(rest);
+            if (!ident) continue;
+            keyName = ident[0];
+            afterKey = rest.slice(ident[0].length);
+            afterKeyOffset = memberOffset + modLen + ident[0].length;
+          }
+        }
+        const trimmedAfter = afterKey.trim();
+        if (keyName === "__proto__" && trimmedAfter.startsWith(":")) return true;
+        if (keyName !== "then") continue;
+        if (accessor === "get") return true;
+        if (accessor === "set") continue;
+        if (trimmedAfter === "") {
+          if (isThenValueGlobal("then", depth, hasExactPos ? objAt + memberOffset + modLen : -1)) return true;
+        } else if (trimmedAfter.startsWith("(")) {
+          if (!isGenerator && isThenFunctionGlobal(afterKey, depth, hasExactPos ? objAt + afterKeyOffset : -1)) return true;
+        } else if (trimmedAfter.startsWith(":")) {
+          const colonIdx = afterKey.indexOf(":");
+          const rhs = afterKey.slice(colonIdx + 1);
+          const rhsAt = hasExactPos ? objAt + afterKeyOffset + colonIdx + 1 : -1;
+          if (isThenValueGlobal(rhs, depth, rhsAt)) return true;
+        } else {
+          return true;
+        }
+      }
+      return false;
+    };
     // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
     // of the script to look at the values it returns.
     const isGlobal = (text, depth, at = -1, isAwaited = false) => {
@@ -1501,7 +1738,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       // The elements of an unknown list are not known to be other objects.
       if (isSpread(value) || value === ARRAY_HOLE) return true;
       if (ARROW_VALUE_RE.test(value) || (FUNCTION_VALUE_RE.test(value) && value.endsWith("}"))) return false;
-      if (value[0] === "{" && findMatchingClose(value, 0, "{", "}") === value.length - 1) return false;
+      if (value[0] === "{" && findMatchingClose(value, 0, "{", "}") === value.length - 1) {
+        return isAwaited && isAwaitedObjectGlobal(value, depth, at);
+      }
       if (namesGlobalObject(value)) return true;
       const operands = resultOperands(value, isAwaited);
       if (operands === null) return true;
@@ -1509,6 +1748,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
       if (thisAt >= 0 && operands.some(isMissing)) return true;
       for (const { operand, isAwaited: awaited } of operands) {
+        if (awaited && operand[0] === "{" && findMatchingClose(operand, 0, "{", "}") === operand.length - 1) {
+          if (isAwaitedObjectGlobal(operand, depth, at)) return true;
+          continue;
+        }
         if (/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) {
           if (operand === "this") {
             if (at < 0 || isGlobalThis(at, onMethod)) return true;
@@ -1534,6 +1777,14 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         const value = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
         if ((valueAt < 0 && !isTakenFromLibrary(source, at, value, patterns)) || isGlobal(value, depth + 1, sourceAt, isAwaited)) return true;
+      }
+      if (isAwaited) {
+        for (const { accessAt, valueAt } of memberWrites("then")) {
+          const end = receiverEnd(accessAt);
+          const start = identifierRunStart(executable, end - 1);
+          if (executable.slice(start, end) !== source || isSpacedMemberName(executable, start)) continue;
+          if (valueAt < 0 || isThenValueGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt)) return true;
+        }
       }
       if (mayBeGlobalVariable(source)) {
         // `window.name = …` sets the variable too.

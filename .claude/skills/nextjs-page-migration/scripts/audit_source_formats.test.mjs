@@ -7711,6 +7711,23 @@ test("follows what an async function returns only through await, and never what 
 		// 普通の関数の戻り値は、await の有無によらずたどる。
 		`function getRoot() { return window; } f(getRoot()); ${inAsync("await getRoot();")}`,
 		`function getRoot() { return window; } ${inAsync("f(await getRoot());")}`,
+		// await した thenable は then メソッドの解決値をたどり、解決先が不明なら未解決のまま残す。
+		`function getRoot() { return { then(resolve) { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`async function getRoot() { return { then(resolve) { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then: resolve => { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { "then"(resolve) { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { ["then"](resolve) { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { [k](resolve) { resolve(maker); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { ...other }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then: lib.then }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { get then() { return lib.then; } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then(resolve) { lib.defer(resolve); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then(resolve) { resolve({ then(r) { r(window); } }); } }; } ${inAsync("f(await getRoot());")}`,
+		`function myThen(resolve) { resolve(window); } function getRoot() { return { then: myThen }; } ${inAsync("f(await getRoot());")}`,
+		`const t = {}; t.then = resolve => { resolve(window); }; ${inAsync("f(await t);")}`,
+		`${inAsync("f(await { then(resolve) { resolve(window); } });")}`,
+		`Promise.resolve({ then(resolve) { resolve(window); } }).then(f);`,
+		`function getRoot() { return ok ? { "xxxx"(r) { r(maker); } } : { "then"(r) { r(window); } }; } ${inAsync("f(await getRoot());")}`,
 	]) {
 		assert.equal(tracedVerdict(`${f} ${body}`), true, `may be global: ${body}`);
 	}
@@ -7731,6 +7748,18 @@ test("follows what an async function returns only through await, and never what 
 		"const o = { async 'getRoot'() { return window; } }; f(o.getRoot());",
 		"class A { static async getRoot() { return window; } } f(A.getRoot());",
 		`async function getRoot() { return {}; } ${inAsync("f(await getRoot());")}`,
+		`async function getRoot() { return { a: window }; } ${inAsync("f(await getRoot());")}`,
+		// await しない thenable は通常のオブジェクトのまま、await しても解決先が window でなければ除外する。
+		`function getRoot() { return { then(resolve) { resolve(window); } }; } f(getRoot());`,
+		`async function getRoot() { return { then(resolve) { resolve(window); } }; } f(getRoot());`,
+		`function getRoot() { return { then(resolve) { resolve(maker); } }; } ${inAsync("f(await getRoot());")}`,
+		`async function getRoot() { return { then(resolve) { resolve(maker); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then: resolve => { resolve({}); } }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { then: null }; } ${inAsync("f(await getRoot());")}`,
+		`function getRoot() { return { "other"(resolve) { resolve(window); } }; } ${inAsync("f(await getRoot());")}`,
+		`function myThen(resolve) { resolve(maker); } function getRoot() { return { then: myThen }; } ${inAsync("f(await getRoot());")}`,
+		`const t = {}; t.then = resolve => { resolve(maker); }; ${inAsync("f(await t);")}`,
+		`Promise.resolve({ then(resolve) { resolve(maker); } }).then(f);`,
 		// ジェネレーターの呼び出しは、await しても反復子のまま。
 		...["function* getRoot()", "function *getRoot()", "async function* getRoot()"].flatMap(head => [
 			`${head} { return window; } f(getRoot());`,
@@ -7749,6 +7778,8 @@ test("follows what an async function returns only through await, and never what 
 	assert.equal(tracedVerdict(`${run} async function find() { return; } o.run.call(find());`), false, "promise receiver");
 	assert.equal(tracedVerdict(`${run} function* find() { return; } o.run.call(find());`), false, "iterator receiver");
 	assert.equal(tracedVerdict(`${run} async function find() { return; } ${inAsync("o.run.call(await find());")}`), true, "awaited receiver");
+	assert.equal(tracedVerdict(`${run} function find() { return { then(r) { r(); } }; } ${inAsync("o.run.call(await find());")}`), true, "awaited thenable undefined receiver");
+	assert.equal(tracedVerdict(`${run} function find() { return { then(r) { r(o); } }; } ${inAsync("o.run.call(await find());")}`), false, "awaited thenable own receiver");
 });
 
 test("matches the elements of an argument list to the parameters one by one", () => {
@@ -8417,7 +8448,12 @@ test("reads a property of the global object as the variable with the same name",
 			// Reflect.set は、4番目の引数があれば、そこに書き込む。
 			'Reflect.set({}, "root", window, window);', "Reflect.set({}, k, window, self);", 'const g = window; Reflect.set({}, "root", g, g);', 'Reflect.set({}, "root", window, ...rest);',
 			'Reflect.set({}, "root", ...rest);', 'Reflect.set({}, ...["root", window, window]);', 'Reflect.set.call(Reflect, {}, "root", window, window);',
-			'Reflect.set.apply(Reflect, [{}, "root", window, window]);', 'Reflect.apply(Reflect.set, null, [{}, "root", window, window]);']
+			'Reflect.set.apply(Reflect, [{}, "root", window, window]);', 'Reflect.apply(Reflect.set, null, [{}, "root", window, window]);',
+			// 変換後の第2引数からキーを読むため、thisArg の文字列リテラルに惑わされない。
+			'Reflect.apply(Reflect.set, "other", [window, "root", window]);',
+			'Reflect.set.apply("other", [window, "root", window]);',
+			'Reflect.apply(Object.defineProperty, "other", [window, "root", { value: window }]);',
+			'Reflect.apply(Object.assign, { other: 1 }, [window, { root: window }]);']
 			.map(write => `var root; ${write} ${run}`),
 		`function root() {} window.root = window; ${run}`,
 		`window.root = window; ${run}`,
@@ -8438,7 +8474,13 @@ test("reads a property of the global object as the variable with the same name",
 			"o.root = window;", "o[k] = window;", "[o.root] = [window];", "use(window.root);", "if (window.root == window) n();", "use({ root: window });",
 			'Reflect.set({}, "root", window);', 'Reflect.set({}, "root", window, {});', 'Reflect.set({}, "other", window, window);', 'Reflect.set({}, "root", window, {}, window);',
 			'Reflect.set({}, "root", window, {}, ...rest);', 'Object.defineProperty({}, "root", { value: 1 }, window);',
-			'Reflect.set(window, "other", window);', "Object.assign(window, { other: window });", "Object.assign(o, { root: window });", "map.set(window, root);"]
+			'Reflect.set(window, "other", window);', 'Reflect.set.call(Reflect, window, "other", window);', 'Reflect.set.call(Reflect, {}, "other", window, window);',
+			'Reflect.set.apply(Reflect, [window, "other", window]);', 'Reflect.apply(Reflect.set, null, [window, "other", window]);',
+			'Reflect.apply(Reflect.set, "root", [window, "other", window]);', 'Reflect.apply(Reflect.set, null, [{}, "other", window, window]);',
+			'const a = [window, "other", window]; Reflect.apply(Reflect.set, null, a);',
+			'Object.defineProperty.call(Object, window, "other", { value: window });', 'Object.assign.call(Object, window, { other: window });',
+			'Reflect.apply(Object.assign, Object, [window, { other: window }]);',
+			"Object.assign(window, { other: window });", "Object.assign(o, { root: window });", "map.set(window, root);"]
 			.map(write => `const o = {}, map = new Map(); var root = {}; ${write} ${own}`),
 		// 関数・ブロックの中の変数と、let・const は、window のプロパティにならない。
 		`const root = {}; window.root = window; ${own}`,
@@ -8462,6 +8504,10 @@ test("reads a property of the global object as the variable with the same name",
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "window")} ${write}`), 1, "short chain to the global object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(20, "{}")} ${write}`), 0, "short chain to another object");
 	assert.equal(laterNoteStatus(`let g = {}; ${chain(400, "window")} ${write}`), 1, "long chain");
+	// CLI の既存セーフガード（Reflect.set / Reflect.apply 経由の書き込みを保守的に未解決とする）を保持する。
+	assert.equal(laterNoteStatus(`let g = {}; var root = {}; Reflect.set.call(Reflect, window, "other", window); root.eval('1'); ${write}`), 1, "CLI safeguard Reflect.set.call");
+	assert.equal(laterNoteStatus(`let g = {}; var root = {}; Reflect.apply(Reflect.set, null, [window, "other", window]); root.eval('1'); ${write}`), 1, "CLI safeguard Reflect.apply");
+	assert.equal(laterNoteStatus(`let g = {}; var root = {}; Reflect.apply(Reflect.set, "other", [window, "root", window]); root.eval(code); ${write}`), 1, "CLI safeguard Reflect.apply matching key");
 });
 
 test("leaves a variable unresolved when a pattern or a loop gives it a value", () => {
