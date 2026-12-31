@@ -574,9 +574,10 @@ print(res.parsed)
 <p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
 <div class="diagram-card"><div class="diagram" id="d2"></div></div>
 <h3>安全なエージェントループ</h3>
-<p>次の例は読み取り専用ツールのみを扱います。</p>
+<p>次の例は読み取り専用ツールのみを扱います。引数の検証に使う <code>jsonschema</code> は、<code>pip install jsonschema</code> で追加します。</p>
 <div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
 from google.genai import types
+from jsonschema import ValidationError, validate
 
 client = genai.Client()
 
@@ -594,6 +595,7 @@ declaration = types.FunctionDeclaration(
         &quot;required&quot;: [&quot;order_id&quot;],
     },
 )
+SCHEMAS = {declaration.name: declaration.parameters_json_schema}
 config = types.GenerateContentConfig(
     tools=[types.Tool(function_declarations=[declaration])],
     thinking_config=types.ThinkingConfig(thinking_level=&quot;MEDIUM&quot;),
@@ -620,9 +622,13 @@ for _ in range(8):  # ループ回数に上限を設ける
 
     parts = []
     for call in res.function_calls:
-        func = ALLOWED.get(call.name)
+        func, args = ALLOWED.get(call.name), call.args or {}
         try:
-            result = func(**call.args) if func else {&quot;error&quot;: &quot;許可されていないツールです&quot;}
+            if func:  # 宣言したスキーマに合わない引数では、ツールを実行しない
+                validate(args, SCHEMAS[call.name])
+            result = func(**args) if func else {&quot;error&quot;: &quot;許可されていないツールです&quot;}
+        except ValidationError as exc:
+            result = {&quot;error&quot;: f&quot;引数がスキーマに合いません: {exc.message}&quot;}
         except Exception as exc:
             result = {&quot;error&quot;: str(exc)}
         parts.append(types.Part(function_response=types.FunctionResponse(

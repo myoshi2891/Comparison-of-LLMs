@@ -376,11 +376,12 @@ flowchart TD
 
 ### 安全なエージェントループ
 
-次の例は読み取り専用ツールのみを扱います。
+次の例は読み取り専用ツールのみを扱います。引数の検証に使う `jsonschema` は、`pip install jsonschema` で追加します。
 
 ```python
 from google import genai
 from google.genai import types
+from jsonschema import ValidationError, validate
 
 client = genai.Client()
 
@@ -398,6 +399,7 @@ declaration = types.FunctionDeclaration(
         "required": ["order_id"],
     },
 )
+SCHEMAS = {declaration.name: declaration.parameters_json_schema}
 config = types.GenerateContentConfig(
     tools=[types.Tool(function_declarations=[declaration])],
     thinking_config=types.ThinkingConfig(thinking_level="MEDIUM"),
@@ -424,9 +426,13 @@ for _ in range(8):  # ループ回数に上限を設ける
 
     parts = []
     for call in res.function_calls:
-        func = ALLOWED.get(call.name)
+        func, args = ALLOWED.get(call.name), call.args or {}
         try:
-            result = func(**call.args) if func else {"error": "許可されていないツールです"}
+            if func:  # 宣言したスキーマに合わない引数では、ツールを実行しない
+                validate(args, SCHEMAS[call.name])
+            result = func(**args) if func else {"error": "許可されていないツールです"}
+        except ValidationError as exc:
+            result = {"error": f"引数がスキーマに合いません: {exc.message}"}
         except Exception as exc:
             result = {"error": str(exc)}
         parts.append(types.Part(function_response=types.FunctionResponse(
