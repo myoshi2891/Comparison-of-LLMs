@@ -7904,6 +7904,168 @@ test("turns a missing receiver into the global object only for a sloppy method",
 	assert.equal(tracedVerdict(chain("", "'use strict';")), true, "sloppy start");
 });
 
+test("looks at what a function or a class of the script returns to new", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const own = "class C { constructor() { return window; } }";
+	for (const body of [
+		"function C() { return window; } f(new C());",
+		"function C() { return window; } f(new C);",
+		"function C() { return window; } f(new (C)());",
+		"function C() { return window; } const ns = { C }; f(new ns.C(1));",
+		"function C() { return window; } const D = C; f(new D());",
+		"function C() { return ok ? this : window; } f(new C());",
+		"function C() { return window; } (new C()).eval('1');",
+		"function C() { return window; } const w = new C(); f(w);",
+		"function C() { return window; } f(ok ? {} : new C());",
+		"f(new (function () { return window; })());",
+		"f(new function () { return window; });",
+		"f(new function () { return window; }());",
+		`${own} f(new C());`,
+		`${own} f(new C().self);`,
+		`${own} const D = C; f(new D());`,
+		"const C = class { constructor() { return window; } }; f(new C());",
+		"f(new class { constructor() { return window; } }());",
+		"f(new (class { constructor() { return window; } })());",
+		// super() の結果が this になる。
+		`${own} class D extends C {} f(new D());`,
+		`${own} class D extends C { constructor() { super(); } } f(new D());`,
+		"function C() { return window; } class D extends C {} f(new D());",
+		"class C { run() { return window; } } f(new C().run());",
+		"function C() { return { then(r) { r(window); } }; } async function go() { f(await new C()); }",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${body}`), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		// 値がない場合と、プリミティブの場合は、新しいオブジェクトになる。
+		...["", "return;", "return null;", "return undefined;", "return 1;", "return 'a';", "return this;", "return ok ? null : this;", "return {};", "this.w = window;"]
+			.flatMap(body => [`function C() { ${body} } f(new C());`, `class C { constructor() { ${body} } } f(new C());`]),
+		"f(new (function () { return 1; })());",
+		"f(new class { constructor() { return {}; } }());",
+		"class C { static constructor() { return window; } } f(new C());",
+		"class C { ['constructor']() { return window; } } f(new C());",
+		"class C { constructor() { return {}; } run() { return window; } } f(new C());",
+		`${own} class D {} f(new D());`,
+		"function C() { return ok ? new C() : {}; } f(new C());",
+		"function C() { return window; } f(new Other());",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${body}`), false, `not global: ${body}`);
+	}
+	// 新しいオブジェクトは値なので、sloppy なメソッドの this が window に変わることはない。
+	const run = "const o = { run() { this.eval('1'); } };";
+	for (const [value, expected] of [["", false], ["return;", false], ["return null;", false], ["return window;", true]]) {
+		assert.equal(tracedVerdict(`${run} function C() { ${value} } o.run.call(new C());`), expected, `receiver: ${value}`);
+	}
+});
+
+test("reflects what arguments[i] is given in the parameter of a sloppy function with plain parameters", () => {
+	const verdict = (body, { params = "w", args = "{}" } = {}) =>
+		tracedVerdict(`function f(${params}) { ${body} w.eval('1'); } f(${args});`);
+	for (const body of [
+		"arguments[0] = window;",
+		"arguments['0'] = window;",
+		"arguments[k] = window;",
+		"(arguments)[0] = window;",
+		"[arguments[0]] = list;",
+		"for (arguments[0] of list) {}",
+		"(() => { arguments[0] = window; })();",
+		"const args = arguments; args[0] = window;",
+		"set(arguments); function set(list) { list[0] = window; }",
+		"set.call(arguments); function set() { this[0] = window; }",
+		// 他のコードに渡すと、書き換えられ得る。
+		"lib.fill(arguments);",
+		"[].shift.call(arguments);",
+		"Object.defineProperty(arguments, 0, { value: window });",
+		"lib.args = arguments;",
+	]) {
+		assert.equal(verdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		"arguments[0] = {};",
+		"arguments[1] = window;",
+		"arguments[0] += window;",
+		"use(arguments.length, arguments[0], ...arguments);",
+		"for (const a of arguments) use(a);",
+		"g.apply(this, arguments);",
+		"Reflect.apply(g, this, arguments);",
+		"const args = arguments; setTimeout(() => { g.apply(null, args); });",
+		"const rest = [].slice.call(arguments, 1); rest[0] = window;",
+		"const list = Array.from(arguments); list[0] = window;",
+		"read(arguments); function read(list) { return list[0]; }",
+		"function inner() { arguments[0] = window; }",
+		"const o = { arguments: [] }; o.arguments[0] = window;",
+	]) {
+		assert.equal(verdict(body), false, `not global: ${body}`);
+	}
+	const write = "arguments[0] = window;";
+	assert.equal(verdict("arguments[1] = window;", { params: "a, w", args: "{}, {}" }), true, "second parameter");
+	assert.equal(verdict(write, { params: "a, w", args: "{}, {}" }), false, "other parameter");
+	// 渡していない引数・strict な関数・単純でない仮引数では、対応しない。
+	assert.equal(verdict(write, { args: "" }), false, "no argument");
+	assert.equal(verdict(`'use strict'; ${write}`), false, "strict");
+	for (const params of ["w = 1", "w, ...rest", "w, a = 1"]) assert.equal(verdict(write, { params }), false, `parameters: ${params}`);
+	assert.equal(tracedVerdict(`const o = { f(w) { ${write} w.eval('1'); } }; o.f({});`), true, "sloppy method");
+	assert.equal(tracedVerdict(`class A { static f(w) { ${write} w.eval('1'); } } A.f({});`), false, "class method");
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; function f(w) { ${write} w.eval('1'); } f({}); ${TRACER_USE}`, true), false, "module");
+});
+
+test("takes a then that a prototype gives to an awaited array, function or regular expression", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const inAsync = value => `async function go() { f(await ${value}); }`;
+	const write = name => `${name}.prototype.then = r => { r(window); };`;
+	for (const [name, values] of [
+		["Array", ["[]", "[1, 2]", "(ok ? [] : null)"]],
+		["Function", ["(() => {})", "function () {}", "(async x => {})", "class {}", "(ok ? null : () => {})"]],
+		["RegExp", ["/x/g", "(/x/)"]],
+	]) {
+		for (const value of values) {
+			assert.equal(tracedVerdict(`${f} ${write(name)} ${inAsync(value)}`), true, `awaited: ${name} ${value}`);
+			assert.equal(tracedVerdict(`${f} ${write(name)} const v = ${value}; ${inAsync("v")}`), true, `awaited variable: ${name} ${value}`);
+			assert.equal(tracedVerdict(`${f} ${inAsync(value)}`), false, `no then: ${value}`);
+			assert.equal(tracedVerdict(`${f} ${write(name)} f(${value});`), false, `not awaited: ${name} ${value}`);
+		}
+	}
+	for (const setup of [
+		"Array.prototype['then'] = g;",
+		"Array.prototype[k] = g;",
+		"[].__proto__.then = g;",
+		"Object.defineProperty(Array.prototype, 'then', { value: g });",
+		"Object.assign(Array.prototype, { then: g });",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${setup} ${inAsync("[]")}`), true, `may be global: ${setup}`);
+	}
+	for (const setup of ["Array.prototype.last = g;", "Object.defineProperty(Array.prototype, 'last', { value: g });", "const o = {}; o.then = g;"]) {
+		assert.equal(tracedVerdict(`${f} ${setup} ${inAsync("[]")}`), false, `not global: ${setup}`);
+	}
+});
+
+test("takes only the keyword return for the end of a function, and no property with that name", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const verdict = body => tracedVerdict(`${f} function find() { ${body} } f(find());`);
+	for (const body of [
+		"return { return: window };",
+		"return { a: 1, return: window };",
+		"const o = { return: window }; return {};",
+		"const o = { return(v) { return window; } }; return {};",
+		"const o = { a: 1, return(v)\n{ return window; } }; return {};",
+		"const o = { get return() { return window; } }; return {};",
+		"it. return (window); return {};",
+		"it?. return (window); return {};",
+		"class A { return = window; } return {};",
+		"class A { #return = window; run() { this.#return = window; } } return {};",
+	]) {
+		assert.equal(verdict(body), false, `not returned: ${body}`);
+	}
+	for (const body of [
+		"return window;",
+		"return (window);",
+		"return (window)\n{ use(); }",
+		"const o = { return: 1 }; return window;",
+		"if (ok) return window; return {};",
+	]) {
+		assert.equal(verdict(body), true, `returned: ${body}`);
+	}
+});
+
 test("matches the elements of an argument list to the parameters one by one", () => {
 	const use = "window[key](0, 0);";
 	const own = "parser.eval('1');";
