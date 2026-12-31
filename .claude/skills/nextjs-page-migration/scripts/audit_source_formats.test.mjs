@@ -7782,6 +7782,128 @@ test("follows what an async function returns only through await, and never what 
 	assert.equal(tracedVerdict(`${run} function find() { return { then(r) { r(o); } }; } ${inAsync("o.run.call(await find());")}`), false, "awaited thenable own receiver");
 });
 
+test("takes only the last then property of an awaited object for its method", () => {
+	const verdict = literal =>
+		tracedVerdict(`function f(w) { w.eval('1'); } function make() { return ${literal}; } async function go() { f(await make()); }`);
+	const own = "then(r) { r(window); }";
+	for (const literal of [
+		"{ then: null }",
+		`{ ${own}, then: null }`,
+		`{ ${own}, "then": null }`,
+		`{ ${own}, ["then"]: null }`,
+		`{ "then"(r) { r(window); }, then: null }`,
+		`{ ${own}, then(r) { r({}); } }`,
+		"{ get then() { return lib.then; }, then: null }",
+		// setter だけのプロパティは undefined になる。
+		`{ ${own}, set then(v) {} }`,
+		// 展開・計算キー・プロトタイプの then も、後ろの then が置き換える。
+		"{ ...other, then: null }",
+		"{ [k]: lib.x, then: null }",
+		"{ __proto__: base, then: null }",
+	]) {
+		assert.equal(verdict(literal), false, `not global: ${literal}`);
+	}
+	for (const literal of [
+		`{ ${own} }`,
+		`{ then: null, ${own} }`,
+		`{ then: null, "then"(r) { r(window); } }`,
+		`{ then: null, ["then"](r) { r(window); } }`,
+		"{ then: null, get then() { return lib.then; } }",
+		"{ get then() { return lib.then; }, set then(v) {} }",
+		"{ then: null, ...other }",
+		"{ then: null, [k]: lib.x }",
+		"{ __proto__: base }",
+	]) {
+		assert.equal(verdict(literal), true, `may be global: ${literal}`);
+	}
+});
+
+test("leaves an awaited object unresolved when an alias, other code or a reflective call may give it a then", () => {
+	const verdict = (setup, declaration = "const t = {};") =>
+		tracedVerdict(`function f(w) { w.eval('1'); } ${declaration} ${setup} async function go() { f(await t); }`);
+	const then = "= r => { r(window); };";
+	for (const setup of [
+		// 別名と、オブジェクトを入れた自前のオブジェクトや配列。
+		`const u = t; u.then ${then}`,
+		`const u = t, v = u; v.then ${then}`,
+		`const h = { t }; h.t.then ${then}`,
+		`const h = {}; h.x = t; h.x.then ${then}`,
+		`const [u] = [t]; u.then ${then}`,
+		`const list = [t]; list[0].then ${then}`,
+		`function add(o) { o.then ${then} } add(t);`,
+		`function add() { this.then ${then} } add.call(t);`,
+		// 他のコードに渡すか、他のコードが持つオブジェクトに入れる。
+		"lib.fill(t);",
+		"lib.fill({ t });",
+		"new Filler(t);",
+		"const h = { t }; lib.fill(h);",
+		"lib.x = t;",
+		"lib[k] = t;",
+		"window.x = t;",
+		"get().x = t;",
+		"const h = { t }; lib.h = h;",
+		"const app = window.app; app.x = t;",
+		// リフレクションによる設定。
+		"Object.defineProperty(t, 'then', { value: g });",
+		"Object.defineProperty(t, k, { value: g });",
+		"Object.defineProperties(t, { then: { value: g } });",
+		"Object.assign(t, other);",
+		"Reflect.set(t, 'then', g);",
+		"Reflect.set({}, 'then', g, t);",
+		"Object.setPrototypeOf(t, base);",
+		"t.__proto__ = base;",
+		"const { defineProperty } = Object; defineProperty(t, 'then', { value: g });",
+		"Reflect.apply(Object.defineProperty, Object, [t, 'then', { value: g }]);",
+	]) {
+		assert.equal(verdict(setup), true, `may be global: ${setup}`);
+	}
+	for (const declaration of [`let u; const t = u = {}; u.then ${then}`, "const t = lib.x = {};", `const t = window.x = {}; x.then ${then}`]) {
+		assert.equal(verdict("", declaration), true, `may be global: ${declaration}`);
+	}
+	for (const setup of [
+		"",
+		"t.name = 1;",
+		"t.then = r => { r({}); };",
+		`const u = {}; u.then ${then}`,
+		"const h = { t };",
+		"const h = {}; h.x = t;",
+		"lib.x = t.name;",
+		"Object.defineProperty(t, 'name', { value: 1 });",
+		"Object.assign(t, { name: 1 });",
+	]) {
+		assert.equal(verdict(setup), false, `not global: ${setup}`);
+	}
+	assert.equal(tracedVerdict("function f(parser) { parser.eval('1'); } const t = {}; lib.x = t; f(t);"), false, "not awaited");
+});
+
+test("turns a missing receiver into the global object only for a sloppy method", () => {
+	const method = directive => `const o = { run() { ${directive} this.eval('1'); } };`;
+	const strict = method("'use strict';");
+	const missing = ["null", "undefined", "void 0", "", "ok ? null : {}"];
+	for (const receiver of missing) {
+		const call = `o.run.call(${receiver});`;
+		assert.equal(tracedVerdict(`${method("")} ${call}`), true, `sloppy: ${call}`);
+		assert.equal(tracedVerdict(`${strict} ${call}`), false, `strict: ${call}`);
+		assert.equal(tracedVerdict(`(function () { 'use strict'; ${method("")} ${call} })();`), false, `strict around: ${call}`);
+		assert.equal(tracedVerdict(`class A { run() { this.eval('1'); } } const o = new A(); ${call}`), false, `class: ${call}`);
+		assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${method("")} ${call} ${TRACER_USE}`, true), false, `module: ${call}`);
+		assert.equal(hasSyntheticDispatchInScript(`'use strict'; let key = 'scrollTo'; ${method("")} ${call} ${TRACER_USE}`, false), false, `strict script: ${call}`);
+	}
+	for (const receiver of ["window", "globalThis", "ok ? null : window"]) {
+		assert.equal(tracedVerdict(`${strict} o.run.call(${receiver});`), true, `explicit receiver: ${receiver}`);
+	}
+	// ディレクティブとして働かない文字列。
+	for (const directive of ["ok; 'use strict';", "('use strict');", "'use strict'.length;", "'use\\x20strict';"]) {
+		assert.equal(tracedVerdict(`${method(directive)} o.run.call(null);`), true, `no directive: ${directive}`);
+	}
+	// 途中に sloppy なメソッドがあると、そこで window になる。
+	const chain = (outer, inner) =>
+		`const o = { run() { ${outer} o.next.call(this); }, next() { ${inner} this.eval('1'); } }; o.run.call(null);`;
+	assert.equal(tracedVerdict(chain("'use strict';", "'use strict';")), false, "strict chain");
+	assert.equal(tracedVerdict(chain("'use strict';", "")), true, "sloppy end");
+	assert.equal(tracedVerdict(chain("", "'use strict';")), true, "sloppy start");
+});
+
 test("matches the elements of an argument list to the parameters one by one", () => {
 	const use = "window[key](0, 0);";
 	const own = "parser.eval('1');";
