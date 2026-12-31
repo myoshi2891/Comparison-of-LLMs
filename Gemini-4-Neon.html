@@ -2191,7 +2191,11 @@ document.querySelectorAll('.code-block').forEach(box=>{
 });
 // mermaid (live client-side render)
 (async()=>{
-  if(!window.mermaid){document.body.dataset.diagramsDone='1';return;}
+  // 図を描けないときは、読み上げ用の説明文を画面にも表示する
+  if(!window.mermaid){
+    document.querySelectorAll('.diagram-wrap>.sr-only').forEach(p=>p.classList.remove('sr-only'));
+    document.body.dataset.diagramsDone='1';return;
+  }
   mermaid.initialize({startOnLoad:false,theme:'base',securityLevel:'loose',
     themeVariables:{darkMode:true,background:'#0a1830',fontSize:'16px',primaryColor:'#14305c',primaryTextColor:'#ffffff',primaryBorderColor:'#7c9eff',lineColor:'#9fb3cc',secondaryColor:'#0f2342',tertiaryColor:'#0a1830',edgeLabelBackground:'#0a1830',fontFamily:'"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif'},
     flowchart:{useMaxWidth:false,htmlLabels:true,curve:'basis',padding:14}});
