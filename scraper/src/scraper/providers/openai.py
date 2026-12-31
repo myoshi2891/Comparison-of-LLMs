@@ -175,6 +175,82 @@ _CONTAINER_TAG = re.compile(r"<(/?)(div|section|article|aside|details|li)\b[^<>]
 _RATE_WORD = r"(?:\s|[:/]|\([^()$]*\)|\b(?:is|are|per|1m|million|mtok|tokens?|costs?|prices?|pricing|rates?|usd?)\b)"
 
 
+_VOID_TAGS = frozenset(
+    {
+        "area", "base", "br", "col", "embed", "hr", "img", "input",
+        "link", "meta", "param", "source", "track", "wbr",
+    }
+)
+
+
+class _HiddenElementStripper(HTMLParser):
+    """HTML の `hidden` 属性を持つ要素とその中身を取り除く。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.parts: list[str] = []
+        self._skip_stack: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_lower = tag.lower()
+        if self._skip_stack:
+            if tag_lower not in _VOID_TAGS:
+                self._skip_stack.append(tag_lower)
+            return
+        if any(name.lower() == "hidden" for name, _ in attrs):
+            self.parts.append(" ")
+            if tag_lower not in _VOID_TAGS:
+                self._skip_stack.append(tag_lower)
+            return
+        text = self.get_starttag_text()
+        if text:
+            self.parts.append(text)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._skip_stack:
+            return
+        if any(name.lower() == "hidden" for name, _ in attrs):
+            self.parts.append(" ")
+            return
+        text = self.get_starttag_text()
+        if text:
+            self.parts.append(text)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_lower = tag.lower()
+        if self._skip_stack:
+            for idx in range(len(self._skip_stack) - 1, -1, -1):
+                if self._skip_stack[idx] == tag_lower:
+                    del self._skip_stack[idx:]
+                    break
+            return
+        self.parts.append(f"</{tag}>")
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(data)
+
+    def handle_entityref(self, name: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(f"&#{name};")
+
+    def handle_comment(self, data: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(" ")
+
+    def handle_decl(self, decl: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(f"<!{decl}>")
+
+    def handle_pi(self, data: str) -> None:
+        if not self._skip_stack:
+            self.parts.append(f"<?{data}>")
+
+
 def _visible_html(html: str) -> str:
     """表示されない部分を除き、空白の並びを 1 つにまとめる。
 
@@ -184,6 +260,11 @@ def _visible_html(html: str) -> str:
     count = 1
     while count:
         html, count = _INNER_TEMPLATE.subn(" ", html)
+    if "hidden" in html.lower():
+        stripper = _HiddenElementStripper()
+        stripper.feed(html)
+        stripper.close()
+        html = "".join(stripper.parts)
     return re.sub(r"(?:\s|&nbsp;)+", " ", html)
 
 

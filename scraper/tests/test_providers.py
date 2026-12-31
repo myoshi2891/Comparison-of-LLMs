@@ -682,6 +682,16 @@ class TestOpenAI:
              None),
             ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # hidden 属性の要素とその中身は表示されないため、節の境界判定に含めず Standard 価格を選ぶ。
+            ("<div><h2>Batch</h2><div hidden><p>Input $1</p><p>Output $2</p></div></div><div>"
+             + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><div hidden><p>Input $1</p><p>Output $2</p></div></div><div>"
+             + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ('<div><h2>Batch</h2><section hidden="until-found"><div><p>Input $1</p><p>Output $2</p></div></section>'
+             "</div><div>" + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div hidden><h2>Batch</h2>" + _TIER_ROWS + "</div><div>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ('<div><h2>Batch</h2><div data-hidden="false">' + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
             # 引用符付き属性内の `>` に続く擬似価格は節の価格とみなさず、実テキストの価格は認識する。
             ('<div><h2>Batch</h2><span title="a > Input $1 Output $2">Half price</span></div><div>'
              + _TIER_ROWS + "</div>", None),
