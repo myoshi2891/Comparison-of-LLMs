@@ -172,7 +172,8 @@ _CONTAINER_TAG = re.compile(r"<(/?)(div|section|article|aside|details|li)\b[^<>]
 
 
 # ラベルと金額の間にあっても、その金額がラベルのものだと分かる語。
-_RATE_WORD = r"(?:\s|[:/]|\([^()$]*\)|\b(?:is|are|per|1m|million|mtok|tokens?|costs?|prices?|pricing|rates?|usd?)\b)"
+# 括弧の注記は、"(text)" などに限る。"Input (cached): $…" は、標準の入力とは別の価格なので除く。
+_RATE_WORD = r"(?:\s|[:/]|\((?![^()$]*(?<!non[- ])\bcach(?:ed?|ing)\b)[^()$]*\)|\b(?:is|are|per|1m|million|mtok|tokens?|costs?|prices?|pricing|rates?|usd?)\b)"
 
 
 _VOID_TAGS = frozenset(

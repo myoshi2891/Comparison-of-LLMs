@@ -739,6 +739,30 @@ class TestOpenAI:
     def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
         assert openai._has_rates(snippet) is expected
 
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            "Input {note}: $1 Output: $2",
+            "<p>Input {note} $1 / 1M tokens</p><p>Output $2 / 1M tokens</p>",
+            "$1 / 1M {note} input, $2 / 1M output",
+            "<table><tr><th>Input {note}</th><th>Output</th></tr><tr><td>$1</td><td>$2</td></tr></table>",
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("note", "expected"),
+        [
+            ("(text)", True),
+            ("(non-cached)", True),
+            ("(uncached)", True),
+            ("(cached)", False),
+            ("(Cached)", False),
+            ("(cache hit)", False),
+            ("(text, cached)", False),
+        ],
+    )
+    def test_has_rates_ignores_cached_qualifier(self, layout, note, expected):
+        assert openai._has_rates(layout.format(note=note)) is expected
+
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
     @pytest.mark.parametrize(
