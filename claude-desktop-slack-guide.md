@@ -445,7 +445,18 @@ flowchart TD
 - **コードは、試用範囲に含めるテスト用チャンネルで取得します。** この手順で使ったチャンネルには、Claudeが参加します。起動すると、Claudeが参加しているチャンネルでは、メンバーが `@Claude` に依頼できるようになります。
 - **起動の前に「Let members know they can now tag Claude」をオフにします。** 初期設定はオンで、そのまま起動すると、ワークスペースの全員にClaudeから案内のDMが届きます。案内は、対象を広げるときに、管理画面の **Notify members now** から送れます。Enterprise Grid全体を接続した場合、この項目は表示されず、DMも届きません。
 - **起動画面では、試用のための公開チャンネルだけを選びます。** 先にSlackで試用向けの公開チャンネルを作るか、既存のものから1つ決めておきます。一覧が表示された場合は、1つ以上選ばないと起動できません。選んだチャンネルには、起動と同時にClaudeが参加し、そこにいる人がすぐに依頼できるようになります。関係のないチャンネルは選ばないでください。なお、**起動画面で試用チャンネルを選んでも、Claudeが以前から参加していたチャンネルから自動で退出するわけではありません。** 起動する前にClaudeの参加済みチャンネルを確認し、試用範囲外のチャンネルからは `/remove @Claude` で外してください(セットアップやアクセス制限の詳細は、末尾の「Claude Tagのセットアップ」「Claude Tagのセキュリティ」も参照してください)。
-- **試用チャンネル以外でClaudeが応答しないよう、管理画面でも制限します。** 管理画面に個別の設定がある場合は、**Respond in all channels** をオフにし、各試用チャンネルだけでClaude Tagを有効にしてください。代わりに **Respond in channels** のスイッチが1つだけ表示される場合は、チャンネルごとの個別制御は適用されないため、**blocked channel patterns** を使って試用対象外のチャンネルを除外してください。
+- **試用チャンネル以外でClaudeが応答しないよう、管理画面でも制限します。** 方法は、管理画面に表示されるスイッチで変わります。
+  - **Respond in all channels** がある場合は、次の順に設定します。
+    1. **Respond in all channels** をオフにします。
+    2. ワークスペースやチャンネルのページで、スイッチの下に **Set for this workspace** や **Set for this channel** と表示されていたら、横の **Use inherited setting** を押します。個別の設定は 1 より優先されるため、残っていると、オフにしてもその場所ではClaudeが応答します。
+    3. 各試用チャンネルのページだけで、**Enable Claude Tag in this channel** をオンにします。
+  - **Respond in channels** のスイッチが1つだけ表示される場合は、チャンネルを個別に選べません。**blocked channel patterns** に、試用対象外のチャンネル名のパターンを登録して除外します。
+- **Enterprise Gridでは、blocked channel patternsだけで除外できるとは限りません。** アプリをSlackの組織全体にインストールしている場合、頼れるのは、1つのワークスペースに属するチャンネルで、次の3つをすべて満たすときだけです。
+  - パターンを、管理画面の **Slack** ページに登録している(ワークスペースのページではない)
+  - Gridを、`enterprise_` で始まるコードで接続している
+  - Grid内のワークスペースに、ほかのClaude組織が接続されていない
+
+  1つでも満たさないか、確認できない場合は、対象外のチャンネルごとに、管理画面で **Enable Claude Tag in this channel** をオフにし、Slackで `/remove @Claude` も実行してください。**Respond in channels** だけが表示される画面には、前者のスイッチがありません。また、`/remove` のあとでも、メンバーはClaudeを追加し直せます。複数のワークスペースで共有するチャンネルの扱いは、末尾の「Claude Tagを使えるチャンネルの制限」を参照してください。
 - **Launch Claude Tagを押すまで、Claudeはメンションに応答しません。** 公開チャンネルの一覧が表示されない場合は、そのまま起動し、あとから試用のためのチャンネルで `/invite @Claude` を実行します。
 - **Teamプランでは、利用クレジットを購入するまで、Claudeはチャンネルの依頼に応答しません。** 途中で「Buy usage credits」の手順が表示されたら、Ownerが金額を入力して **Buy now** を押します。登録済みの支払い方法に請求されます。
 - **Skip** を押すと、購入せずに先へ進めます。その場合は、チャンネルで試す前に、Ownerが `claude.ai/admin-settings/usage` で購入してください。
@@ -584,6 +595,8 @@ flowchart TD
 | Claude Tagのセットアップ | https://claude.com/docs/claude-tag/admins/setup-overview |
 | Claude Tagの利用額の上限とクレジット | https://claude.com/docs/claude-tag/admins/set-spend-limit.md |
 | Claude Tagのセキュリティ | https://claude.com/docs/claude-tag/concepts/security-and-data |
+| Claude Tagを使えるチャンネルの制限 | https://claude.com/docs/claude-tag/admins/restrict-access.md |
+| Claude Tagのワークスペースとスイッチの優先順位 | https://claude.com/docs/claude-tag/admins/workspaces.md |
 
 ### 本書で確定できなかったこと
 

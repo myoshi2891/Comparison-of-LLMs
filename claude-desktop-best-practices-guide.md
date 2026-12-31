@@ -81,17 +81,19 @@ flowchart TD
 sudo apt update && sudo apt install curl gnupg
 ```
 
+まず、署名鍵を取得して、指紋を確認します。
+
 ```bash
 sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
-echo "deb [signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
-sudo apt update && sudo apt install claude-desktop
-```
-
-署名鍵の指紋は次のコマンドで確認できます。
-
-```bash
 gpg --show-keys /usr/share/keyrings/claude-desktop-archive-keyring.asc
 # 期待値: 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE
+```
+
+**指紋が期待値と違う場合は、ここで中止してください。** 次のコマンドは実行しません。`gpg` は指紋を空白なしで表示するので、空白を除いて比べます。一致したら、リポジトリを登録してインストールします。
+
+```bash
+echo "deb [signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
+sudo apt update && sudo apt install claude-desktop
 ```
 
 インストールが終わったら、アプリケーションメニューから **Claude** を開くか、ターミナルで `claude-desktop` を実行して、サインインします。[S19]
@@ -186,7 +188,7 @@ flowchart TD
 | 機能 | 内容 |
 |---|---|
 | Quick Entry | MacはOptionキー2回押しで、どのアプリからでも入力欄を開けます。LinuxはX11で動作します [S1] |
-| Quick write(ベータ) | 使う前に「Dictate anywhere」を有効にします。音声入力キー(Macは右Command、Windows / Linuxは右Ctrl)を押している間、ほかのアプリで音声入力できます。Free / Pro / Max / Ultraが対象です [S5] |
+| Quick write(ベータ) | 使う前に「Dictate anywhere」を有効にします。音声入力キー(Macは右Command、Windows / Linuxは右Ctrl)を押している間、ほかのアプリで音声入力できます。Free / Pro / Max / Ultraが対象です。macOS 14以上、Windows、またはX11のLinuxで、アプリのバージョン19.28495.0以降が必要です(Waylandには対応していません) [S5] |
 
 Quick writeの「Clean up dictation」は最初からオンです。整形された内容はアカウントに保存され、使用量にも数えられます。そのままの文字起こしでよければ、Settings → Desktop app → Quick write でオフにします。[S5]
 

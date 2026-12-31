@@ -172,7 +172,7 @@ Google Drive で、私が直近1週間に更新したファイルを5件、
 | 方法 | 操作 | おすすめ度と理由 |
 |---|---|---|
 | URL を貼る | Drive のリンクを本文に貼る | ★★★ 取り違えがない |
-| 添付する | **+** → **Add from Google Drive** | ★★★ 目で選べる |
+| 添付する | **+** → **Add from Google Drive**(画面によっては **+ > Connectors > Add from Google Drive**)。Connectors の行がない画面では **+ > Plugins > Files > Add from Google Drive** | ★★★ 目で選べる |
 | 名前で指定 | 「〇〇という名前のファイルを読んで」 | ★★ 似た名前に注意 |
 | 検索させる | 「〇〇に関する資料を探して」 | ★ 便利だが漏れがあり得る |
 
