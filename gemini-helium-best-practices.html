@@ -1467,6 +1467,7 @@ menu.onclick=()=>setOpen(!document.body.classList.contains('open'));
 links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
 (async()=>{
  if(window.mermaid)mermaid.initialize({startOnLoad:false,theme:'base',flowchart:{useMaxWidth:false,curve:'basis',nodeSpacing:40,rankSpacing:44},themeCSS:'.node rect{rx:10px;ry:10px}',themeVariables:{darkMode:true,fontSize:'16px',primaryColor:'#172c52',primaryTextColor:'#e8f0ff',primaryBorderColor:'#7c9eff',lineColor:'#9fb2d1',edgeLabelBackground:'#0c1a2d',background:'#0c1a2d'}});
+ if(document.fonts&&document.fonts.ready){try{await document.fonts.ready}catch(e){}}
  for(let i=0;i<DIAGRAMS.length;i++){const el=document.getElementById('d'+i);
   try{el.innerHTML=(await mermaid.render('m'+i,DIAGRAMS[i])).svg}
   catch(e){el.textContent='図を表示できませんでした。ネットワーク接続を確認して再読み込みしてください。'}}
