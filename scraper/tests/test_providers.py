@@ -489,6 +489,11 @@ class TestOpenAI:
             "<p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p>"
             "<table><tr><td>{name}</td><td>Output</td><td>$1.05</td><td>/ hour</td><td>Notes</td></tr></table>",
+            # 価格のブロックが閉じた後ろのセルにある単位。条件はセルの終わりで終わり、次のセルの内容を含めない。
+            "<table><tr><td>{name}</td><td>Input</td><td><div>$1.05</div></td><td>per session</td><td>Tier 1: standard</td></tr></table>"
+            "<p>{name} output $19.00</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td><div>$1.05</div></td><td>per session with 1 GB</td><td>Tier 1: standard</td></tr></table>"
+            "<p>{name} output $19.00</p>",
             # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
             "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
@@ -510,6 +515,81 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
         assert model.scrape_status == "fallback"
+
+    # 単位だけのブロックは、条件の長さや単位名の途中のタグによらず、入力・出力と価格の前後のどの並びでも fallback にすること。
+    _UNIT_LAYOUTS = (
+        "<div>{name}</div><div>Input: $3.10</div><div>{unit}</div><p>{name} output: $15.10</p>",
+        "<p>{name} input: $3.10</p><div>{name}</div><div>Output: $15.10</div><div>{unit}</div>",
+        "<div>Input $3.10 {name}</div><div>{unit}</div><p>Output $15.10 {name}</p>",
+        "<p>Input $3.10 {name}</p><div>Output $15.10 {name}</div><div>{unit}</div>",
+    )
+
+    @pytest.mark.parametrize("layout", _UNIT_LAYOUTS, ids=["input", "output", "input-reverse", "output-reverse"])
+    @pytest.mark.parametrize(
+        ("unit", "is_unit"),
+        [
+            # 1 つの条件の語数（6 語と 7 語以上）と、条件の数（6 つと 7 つ以上）。
+            ("per container with 1 GB RAM and 2 CPUs", True),
+            ("per container with 1 GB RAM and 2 CPU cores", True),
+            ("per container with 1 GB RAM and 2 dedicated CPU cores and 20 GB disk [1].", True),
+            ("per session" + " with 1 GB" * 6, True),
+            ("per session" + " with 1 GB" * 7, True),
+            ("per session" + " with 1 GB RAM and 2 dedicated CPU cores" * 7, True),
+            # 短い条件と、単位の名前までが長い表記では、"your" や "we" があっても説明文とみなさない。
+            ("per container with your own GPU", True),
+            ("per seat for your team", True),
+            ("per container with 1 GB RAM and your disk", True),
+            ("per dedicated agent session we host for enterprise accounts", True),
+            # 長い条件の途中で説明文と分かるものと、自分の金額を持つ欄。
+            ("Per session with volume discounts our enterprise customers also negotiate directly", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores is billed separately", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores: $0.03", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores ($0.03)", False),
+            # 単位名の途中にあるタグ。
+            ("per session", True),
+            ("per ses<b>sion</b>", True),
+            ("per <b>s</b>ession", True),
+            ("/ ses<wbr>sion", True),
+            ("per agent session", True),
+            ("per agent ses<b>sion</b>", True),
+            ("per user per <b>m</b>onth", True),
+            ("per <b>m</b>inute", True),
+            ("per 1K loo<i>k<b>u</b></i>ps", True),
+            ("per <span>session</span><span>with 1 GB RAM</span>", True),
+            ("per hour<sup>a</sup>", True),
+            ("Per im<b>age</b> pricing is separate", False),
+            ("Per min<b>ute</b> limits apply to requests.", False),
+            ("per <b>1M</b> <i>tokens</i>", False),
+            ("per <b>1M</b><i>tokens</i>", False),
+            ("per <b>m</b>illion tokens", False),
+        ],
+    )
+    def test_unit_block_is_rejected_in_every_layout(self, layout, unit, is_unit):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=layout.format(name=name, unit=unit)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (openai._FALLBACKS[name] if is_unit else (3.10, 15.10))
+        assert model.scrape_status == ("fallback" if is_unit else "success")
+
+    # 長い条件や、途中にタグが続く単位名でも、読み方が分岐して後戻りが増え続けないこと。
+    @pytest.mark.parametrize(
+        "unit",
+        [
+            "per session" + " with 1 GB" * 400 + " &",
+            "per session with" + " word" * 2000 + " &",
+            "per " + "s<b></b>" * 2000 + " &",
+            "per agent " + "<b>s</b>" * 2000 + " &",
+        ],
+        ids=["conditions", "words", "one-word-tags", "noun-tags"],
+    )
+    def test_long_unit_blocks_do_not_backtrack(self, unit):
+        name = "GPT-6.2 Sol"
+        page = self._UNIT_LAYOUTS[0].format(name=name, unit=unit)
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            openai.scrape()  # 正規表現のコンパイル時間を計測に含めない。
+            started = time.perf_counter()
+            openai.scrape()
+        assert time.perf_counter() - started < 2.0
 
     # 入れ子の sup が続いても、注記の読み方が分岐して指数的に後戻りしないこと。
     @pytest.mark.parametrize("note", ["<sup><sup>1</sup></sup>", "<sup><b><sup>a</sup></b></sup>"])
@@ -675,6 +755,11 @@ class TestOpenAI:
              None),
             ("<div><h2>Batch</h2><p><b>Cached</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS + "</div>",
              None),
+            # キャッシュの欄は、"Cache" でも "Cached" でも、標準の入力の価格ではない。
+            ("<div><h2>Batch</h2><p>Cached input: $0.10</p><p>Output: $5.05</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Cache input: $0.10</p><p>Output: $5.05</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p><b>Cache</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS
+             + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
             ("<div><h2>Batch</h2><p>Input and output: $1</p><p>$2 / 1M tokens</p></div><div>" + _TIER_ROWS + "</div>",
              None),
             ("<div><h2>Batch</h2><p>Save up to $2</p><p>Input and output: $1</p></div><div>" + _TIER_ROWS + "</div>", None),
@@ -754,6 +839,9 @@ class TestOpenAI:
             ('<div data-tip="a > b">Input $1 Output $2</div>', True),
             ("<p>Input $1 Output $2</p>", True),
             ("Input $1 Output $2", True),
+            ("<p>Cached input $1 Output $2</p>", False),
+            ("<p>Cache input $1 Output $2</p>", False),
+            ("<p>Cache input $1 Input $3 Output $2</p>", True),
         ],
     )
     def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
