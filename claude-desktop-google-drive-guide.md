@@ -154,7 +154,7 @@ Google Drive で、私が直近1週間に更新したファイルを5件、
 **「Needs approval」だけでは、毎回の確認になりません。** 読み取りや作成、アップロードの前に必ず確認したい場合は、次のどちらかにします。
 
 1. **Tool permissions** で、検索・読み取りと作成・アップロードのツールを **Always ask** にします。どのモードでも確認されます。
-2. Always ask が表示されない場合は、**Needs approval** にしたうえで、メッセージ欄のモードを **Manual** にします。Auto モードのままだと、安全チェックが止めない限り、確認なしで実行されます。
+2. Always ask が表示されない場合は、モードの切り替え欄がある画面では **Needs approval** にしたうえで、メッセージ欄のモードを **Manual** にします(Auto モードのままだと、安全チェックが止めない限り、確認なしで実行されます)。**Chat** と **Cowork** を分けて選ぶ画面では、Chat に Manual モードの切り替え欄がないため、Chat では **Tool permissions** で **Needs approval** を選びます。
 
 モードは会話ごとに確認してください。Pro / Max / Ultra / Team の新しい会話は、通常 Auto で始まります。
 
