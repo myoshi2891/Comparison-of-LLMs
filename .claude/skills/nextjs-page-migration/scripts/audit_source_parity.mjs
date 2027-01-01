@@ -382,10 +382,11 @@ const AWAITED = 2;
 /**
  * The operands that may be the value of an expression: through groups, comma lists, assignments, conditionals, `await`
  * and logical operators. The left side of `&&` is left out, since only a falsy one is the value. `isAwaited` tells the
- * operands that `await` is applied to. Returns null when the value comes from elsewhere (`yield`) or the groups are
- * too deep to follow.
+ * operands that `await` is applied to. `canAwait` tells whether `await` is the unary operator (`true`), an identifier
+ * (`false`), or unknown (`null`, keeping both interpretations). Returns null when the value comes from elsewhere
+ * (`yield`) or the groups are too deep to follow.
  */
-function resultOperands(expression, isAwaited = NOT_AWAITED) {
+function resultOperands(expression, isAwaited = NOT_AWAITED, canAwait = null) {
   const operands = [];
   const pending = [{ expression, isAwaited, level: 0 }];
   while (pending.length > 0) {
@@ -421,9 +422,20 @@ function resultOperands(expression, isAwaited = NOT_AWAITED) {
       if (/^yield(?![\p{ID_Continue}$])/u.test(operand)) return null;
       const awaited = /^await(?![\p{ID_Continue}$])([\s\S]*)$/u.exec(operand)?.[1];
       const isGroup = stripOuterParensSpan(operand).lo > 0;
-      if (awaited !== undefined || isGroup) {
-        pending.push({ expression: awaited ?? operand, isAwaited: awaited !== undefined ? AWAITED : isAwaited, level: level + 1 });
-      } else operands.push({ operand, isAwaited });
+      if (isGroup) {
+        pending.push({ expression: operand, isAwaited, level: level + 1 });
+      } else if (awaited !== undefined) {
+        const awaitedExpr = awaited.trim();
+        const canBeAwaitOp = canAwait !== false && awaitedExpr !== "" && !/^(?:\?\.(?!\d)|\.(?!\d))/.test(awaitedExpr);
+        if (canBeAwaitOp) {
+          pending.push({ expression: awaitedExpr, isAwaited: AWAITED, level: level + 1 });
+        }
+        if (canAwait !== true || !canBeAwaitOp) {
+          operands.push({ operand, isAwaited });
+        }
+      } else {
+        operands.push({ operand, isAwaited });
+      }
     }
   }
   return operands;
@@ -789,11 +801,38 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const start = startBefore(pos, HEADER_KEYWORD_RE);
     return start >= 0 && !isSpacedMemberName(executable, start);
   };
-  // Whether `EXPRESSION_KEYWORD_RE` ending at `pos` is an expression keyword rather than a member name or identifier (`of`).
+  // Whether `fn` is an `async` function, without consulting `calls()`.
+  const isAsyncFunction = fn => {
+    const isKeywordStart = /^function(?![\p{ID_Continue}$])/u.test(executable.slice(fn.start, fn.start + 10));
+    const open = isKeywordStart ? executable.indexOf("(", fn.start) : fn.start;
+    const isArrow = /=>\s*$/.test(executable.slice(fn.start, fn.body));
+    const keyword = isArrow ? null : KEYWORD_HEAD_RE.exec(textBefore(open));
+    const isAsyncAt = (asyncAt, end) => asyncAt >= 0 && !hasLineBreak(asyncAt, end);
+    if (!isArrow && !keyword) {
+      const name = nameBefore(open);
+      const nameAt = name?.at ?? open;
+      return isAsyncAt(startBefore(nameAt, /(?<![\p{ID_Continue}$.])async\s*$/u), nameAt);
+    }
+    const start = keyword ? startBefore(open, KEYWORD_HEAD_RE) : fn.start;
+    return isAsyncAt(startBefore(start, /(?<![\p{ID_Continue}$.])async\s*$/u), start);
+  };
+
+  // Whether `await` at `pos` is the unary operator (`true`), an identifier (`false`), or unknown (`null`).
+  const isAwaitContext = pos => {
+    if (pos < 0) return null;
+    let owner = null;
+    for (const fn of scopes) if (fn.start <= pos && pos < fn.end && fn.body > (owner?.body ?? -1)) owner = fn;
+    return owner ? isAsyncFunction(owner) : isModule;
+  };
+
+  // Whether `EXPRESSION_KEYWORD_RE` ending at `pos` is an expression keyword rather than a member name or identifier (`of`, `await`).
   const isExpressionKeyword = pos => {
     const start = startBefore(pos, EXPRESSION_KEYWORD_RE);
     if (start < 0 || isSpacedMemberName(executable, start)) return false;
-    return executable.slice(start, pos) === "of" ? isForOfKeyword(start) : true;
+    const word = executable.slice(start, pos);
+    if (word === "of") return isForOfKeyword(start);
+    if (word === "await") return isAwaitContext(start) === true;
+    return true;
   };
 
   // Every call by its opening parenthesis. `name` is the last name of the callee, empty for an operator in parentheses, a
@@ -1414,33 +1453,90 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return isFunctionValue(executable.slice(lo, hi));
   };
 
-  // Whether the script may replace `Function.prototype.apply` or define a custom `apply` on a function.
-  let customApplyCache = null;
-  const mayOverrideApply = () => customApplyCache ??=
-    memberWrites("apply").length > 0 ||
-    definingCalls().some(defining => maySetProperty(defining, "apply")) ||
-    mentionsOf("apply").some(mention => isDeleted(mentionEnd(mention))) ||
-    memberWrites("__proto__").length > 0 ||
-    mentionsOf("setPrototypeOf").length > 0;
+  // Whether the script may replace or delete a built-in property `prop` (or mutate prototypes).
+  const overrideCache = new Map();
+  const mayOverrideProperty = prop => {
+    if (!overrideCache.has(prop)) {
+      overrideCache.set(prop,
+        memberWrites(prop).length > 0 ||
+        definingCalls().some(defining => maySetProperty(defining, prop)) ||
+        mentionsOf(prop).some(mention => isDeleted(mentionEnd(mention))) ||
+        memberWrites("__proto__").length > 0 ||
+        mentionsOf("setPrototypeOf").length > 0
+      );
+    }
+    return overrideCache.get(prop);
+  };
+
+  // Whether `name` refers to the unmodified built-in global.
+  const builtInGlobalCache = new Map();
+  const isBuiltInGlobal = name => {
+    if (!builtInGlobalCache.has(name)) {
+      builtInGlobalCache.set(name,
+        declarationsOf(name).length === 0 &&
+        parameterScopes(name).length === 0 &&
+        variableWrites(name).length === 0 &&
+        !mayOverrideProperty(name)
+      );
+    }
+    return builtInGlobalCache.get(name);
+  };
 
   // Whether a call with `invoker === "apply"` is certain to invoke built-in `Reflect.apply` or
   // `Function.prototype.apply` rather than a custom `apply` method.
   const isBuiltInApply = call => {
     if (call.invoker !== "apply") return false;
     if (call.target) return true;
-    if (mayOverrideApply()) return false;
+    if (mayOverrideProperty("apply")) return false;
     if (isInlineFunction(call)) return true;
     if (!runsOwnFunction(call)) return false;
     return scopes.filter(fn => mayRunFunction(call, fn)).every(fn => traceEscapes(fn).length === 0);
   };
 
+  // Whether `expr` is established to evaluate to unmodified built-in `Array.prototype.<method>`.
+  const isBuiltInArrayReadMethod = (expr, method) => {
+    if (!/^(?:slice|concat|join|indexOf|lastIndexOf|includes)$/.test(method)) return false;
+    if (mayOverrideProperty(method) || mayOverrideProperty("prototype")) return false;
+    if (method === "concat" && mayOverrideProperty("isConcatSpreadable")) return false;
+    const arrayProtoMatch = new RegExp(
+      `(?<![\\p{ID_Continue}$.])(?:(window|self|globalThis)\\s*\\.\\s*)?Array\\s*\\.\\s*prototype\\s*\\.\\s*${method}$`,
+      "u"
+    ).exec(expr);
+    if (arrayProtoMatch) {
+      const [, prefix] = arrayProtoMatch;
+      return (!prefix || isBuiltInGlobal(prefix)) && isBuiltInGlobal("Array");
+    }
+    return new RegExp(
+      `(?<![\\p{ID_Continue}$)\\]}'"\\x60])\\[\\s*\\]\\s*\\.\\s*${method}$`,
+      "u"
+    ).test(expr);
+  };
+
   // Whether a call only reads the elements of the object it is given as the argument at `index`.
   const onlyReadsList = (call, index) => {
     if (isBuiltInApply(call) && index === (call.target ? 2 : 1)) return true;
+    if (call.hasSpread) return false;
     if (scopes.some(fn => describeFunction(fn).names.has(call.name))) return false;
-    if (/^(?:call|apply)$/.test(call.invoker) && index === 0) return /^(?:slice|concat|join|indexOf|lastIndexOf|includes)$/.test(call.name);
-    return call.invoker === "" &&
-      /(?<![\p{ID_Continue}$.])(?:Array\s*\.\s*(?:from|isArray)|Object\s*\.\s*(?:keys|values|entries)|JSON\s*\.\s*stringify)$/u.test(textBefore(call.end));
+    if (/^(?:call|apply)$/.test(call.invoker)) {
+      const receiverIndex = call.target ? 1 : 0;
+      if (index !== receiverIndex) return false;
+      if (!call.target && mayOverrideProperty(call.invoker)) return false;
+      const calleeText = call.target ? executable.slice(call.target.lo, call.target.hi).trim() : textBefore(call.end);
+      return isBuiltInArrayReadMethod(calleeText, call.name);
+    }
+    if (call.invoker !== "" || index !== 0) return false;
+    const match = /(?<![\p{ID_Continue}$.])(?:(window|self|globalThis)\s*\.\s*)?(Array|Object|JSON)\s*\.\s*(from|isArray|keys|values|entries|stringify)$/u.exec(textBefore(call.end));
+    if (!match) return false;
+    const [, prefix, globalName, method] = match;
+    if ((prefix && !isBuiltInGlobal(prefix)) || !isBuiltInGlobal(globalName) || mayOverrideProperty(method)) return false;
+    if (globalName === "Array" && /^(?:from|isArray)$/.test(method)) {
+      return method === "isArray" || !mayOverrideProperty("iterator");
+    }
+    if (globalName === "Object" && /^(?:keys|values|entries)$/.test(method)) return true;
+    if (globalName === "JSON" && method === "stringify") {
+      return call.args.length === 1 && !mayOverrideProperty("toJSON");
+    }
+    return false;
   };
 
   // The `names` that may hold the `arguments` of `fn`, whether a function returns it (`isReturned`), and whether other
@@ -1600,8 +1696,6 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     }
     return callIndexCache;
   };
-  let unresolvedCallCache = null;
-  const unresolvedCalls = () => unresolvedCallCache ??= callReadings().filter(isUnresolvedCall);
 
   // Shared work budget across `.eval` receiver checks so repeated scope/call scans cannot grow without bound.
   const MAX_ARGUMENT_FLOW_WORK = 100000;
@@ -1622,17 +1716,21 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const bindSpan = span => (isPattern ? bindPatternSpan(span, path) : span.text);
     const { names, hasUnknownName, isInvoked } = describeFunction(fn);
     const escapes = traceEscapes(fn);
-    const { byName, byComputedOn, member } = callIndex();
-    const candidates = new Set();
-    for (const ownName of names) {
-      for (const call of byName.get(ownName) ?? []) candidates.add(call);
-      for (const call of byComputedOn.get(ownName) ?? []) candidates.add(call);
+    let candidates;
+    if (escapes.length > 0) {
+      candidates = callReadings();
+    } else {
+      const { byName, byComputedOn, member } = callIndex();
+      candidates = new Set();
+      for (const ownName of names) {
+        for (const call of byName.get(ownName) ?? []) candidates.add(call);
+        for (const call of byComputedOn.get(ownName) ?? []) candidates.add(call);
+      }
+      for (const call of byName.get("") ?? []) candidates.add(call);
+      if (hasUnknownName) for (const call of member) candidates.add(call);
     }
-    for (const call of byName.get("") ?? []) candidates.add(call);
-    if (hasUnknownName) for (const call of member) candidates.add(call);
-    if (escapes.length > 0) for (const call of unresolvedCalls()) candidates.add(call);
     // `bind` may fill the first parameters, which moves the arguments of a later call.
-    const isShifted = escapes.length > 0 && Array.from(candidates).some(call =>
+    const isShifted = escapes.length > 0 && candidates.some(call =>
       names.has(call.computedOn) || (call.invoker === "bind" && (names.has(call.name) || isInvoked(call))));
     const given = [];
     const rawRelayed = escapes.flatMap(argumentsBeside);
@@ -1765,7 +1863,6 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
           if (!owner.answer) continue;
           isChanged = true;
           // Where values go was looked at with the old answer.
-          unresolvedCallCache = null;
           for (const cache of [flowCache, traceCache, unknownValueCache, calledCache, argumentsHolderCache, argumentsForCache]) cache.clear();
         }
       }
@@ -1933,16 +2030,31 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         .filter(({ close }) => executable.startsWith(path, close + 1 - path.length) && referenceStart(close + 1) === close + 1 - path.length)
         .filter(({ close }) => lead === 0 || constructionAt(close + 1 - path.length).end <= close)
         .flatMap(call => call.asMethod ? [call, call.asMethod] : [call]);
-      const runs = new Set(scopes.filter(fn => called.some(call => call.invoker !== "bind" && mayRunFunction(call, fn))));
+      const runs = [];
+      const seen = new Set();
+      for (const call of called) {
+        if (call.invoker === "bind") continue;
+        for (const fn of scopes) {
+          if (!mayRunFunction(call, fn)) continue;
+          const key = `${fn.start}:${call.open}:${call.invoker}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          runs.push({ fn, call });
+        }
+      }
       for (let at = lead === 0 ? -1 : executable.indexOf(text); at >= 0; at = executable.indexOf(text, at + 1)) {
         const construction = constructionAt(at + lead);
         if (construction.end !== at + text.length) continue;
         for (const fn of constructorsOf(calleeAt(construction.calleeEnd))) {
           if (!constructionCache.has(fn)) constructionCache.set(fn, { constructed: fn });
-          runs.add(constructionCache.get(fn));
+          const entry = constructionCache.get(fn);
+          if (!seen.has(entry)) {
+            seen.add(entry);
+            runs.push(entry);
+          }
         }
       }
-      calledCache.set(text, Array.from(runs));
+      calledCache.set(text, runs);
     }
     return calledCache.get(text);
   };
@@ -2039,7 +2151,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
    * sloppy function the global object. With `exprAt`, `this` in the expression is resolved against its owning method
    * using `onMethod`.
    */
-  const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal) => {
+  const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal, initialInvocation = null) => {
     if (argumentFlowWork > MAX_ARGUMENT_FLOW_WORK) return true;
     // The names to look at the values of, and the functions to look at what they return. `await` also gives what a
     // promise holds, so a source that was only queued without it is queued again.
@@ -2049,10 +2161,17 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     // argument or as a member of an object. That code may add a `then` to the object.
     let awaitsOwnObject = false;
     let passesAwaited = false;
-    const enqueue = (source, depth, isAwaited) => {
-      if (queued.has(source) && queued.get(source) >= isAwaited) return;
-      queued.set(source, isAwaited);
-      queue.push({ source, depth, isAwaited });
+    const invocationKey = inv => (inv ? `${inv.fn.start}:${inv.call.open}:${inv.call.invoker}|${invocationKey(inv.parent)}` : "");
+    const enqueue = (source, depth, isAwaited, invocation = null) => {
+      const sourceKey = typeof source === "string"
+        ? `v:${source}`
+        : source.constructed
+          ? `c:${source.constructed.start}`
+          : `f:${source.fn.start}:${source.call.open}:${source.call.invoker}`;
+      const key = `${sourceKey}@${invocationKey(invocation)}`;
+      if (queued.has(key) && queued.get(key) >= isAwaited) return;
+      queued.set(key, isAwaited);
+      queue.push({ source, depth, isAwaited, invocation });
     };
     // Whether a `then(resolve, reject)` function may resolve to the global object.
     const isThenFunctionGlobal = (fnText, depth, fnAt = -1, seen = new Set()) => {
@@ -2287,7 +2406,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
     // of the script to look at the values it returns. For `new` (`isConstructed`), `this` and a value that is no object give
     // the new object.
-    const isGlobal = (text, depth, at = -1, isAwaited = NOT_AWAITED, isConstructed = false) => {
+    const isGlobal = (text, depth, at = -1, isAwaited = NOT_AWAITED, isConstructed = false, invocation = null) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
       if (isSpread(value) || value === ARRAY_HOLE) return true;
@@ -2298,7 +2417,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         return isAwaited && isAwaitedObjectGlobal(value, depth, at);
       }
       if (namesGlobalObject(value)) return true;
-      const operands = resultOperands(value, isAwaited);
+      const operands = resultOperands(value, isAwaited, isAwaitContext(at));
       if (operands === null) return true;
       const isMissing = ({ operand }) => /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)?$/u.test(operand) &&
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
@@ -2312,30 +2431,32 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         if (awaited && isBuiltInObject(operand) && mayInheritThen()) return true;
         if (/^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(operand)) {
           if (operand === "this") {
-            if (!isConstructed && (at < 0 || isGlobalThis(at, onMethod))) return true;
-          } else enqueue(operand, depth, awaited);
+            if (!isConstructed && (at < 0 || isGlobalThis(at, onMethod, invocation, thisAt))) return true;
+          } else enqueue(operand, depth, awaited, invocation);
         }
-        for (const fn of calledFunctions(operand)) enqueue(fn, depth, awaited);
+        for (const fn of calledFunctions(operand)) enqueue(fn, depth, awaited, invocation);
         const holder = selfOwner(operand);
-        if (holder !== undefined && isGlobal(holder, depth, at, NOT_AWAITED, isConstructed)) return true;
+        if (holder !== undefined && isGlobal(holder, depth, at, NOT_AWAITED, isConstructed, invocation)) return true;
       }
       return false;
     };
-    if (isGlobal(expression, 0, exprAt)) return true;
+    if (isGlobal(expression, 0, exprAt, NOT_AWAITED, false, initialInvocation)) return true;
     // Names and functions queued while iterating are visited too.
-    for (const { source, depth, isAwaited } of queue) {
+    for (const { source, depth, isAwaited, invocation } of queue) {
       if (depth >= MAX_ALIAS_PROOF_DEPTH || spendArgumentFlowWork()) return true;
       if (typeof source !== "string") {
-        const fn = source.constructed ?? source;
+        const isConstructed = Boolean(source.constructed);
+        const fn = source.constructed ?? source.fn;
         const { isAsync, isGenerator } = describeFunction(fn);
         if (isGenerator || (isAsync && !isAwaited)) continue;
-        if (returnsOf(fn).some(({ start, end }) => isGlobal(executable.slice(start, end), depth + 1, start, isAwaited, fn !== source))) return true;
+        const nextInvocation = isConstructed ? invocation : { fn, call: source.call, parent: invocation };
+        if (returnsOf(fn).some(({ start, end }) => isGlobal(executable.slice(start, end), depth + 1, start, isAwaited, isConstructed, nextInvocation))) return true;
         continue;
       }
       for (const { at, valueAt, sourceAt, depth: patterns } of variableWrites(source)) {
         const value = sourceAt < 0 ? "" : executable.slice(sourceAt, expressionEnd(executable, sourceAt)).trim();
         // A pattern or a loop gives a value that is not known.
-        if ((valueAt < 0 && !isTakenFromLibrary(source, at, value, patterns)) || isGlobal(value, depth + 1, sourceAt, isAwaited)) return true;
+        if ((valueAt < 0 && !isTakenFromLibrary(source, at, value, patterns)) || isGlobal(value, depth + 1, sourceAt, isAwaited, false, invocation)) return true;
       }
       if (isAwaited) {
         const { names, members, uses, isShared } = holdersOf(source);
@@ -2430,29 +2551,74 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
    * Whether the member access at `accessAt` (its dot or opening bracket) may read from the global object: by name,
    * through a chain or a group of it, through an alias, or through `this`.
    */
-  const readsFromGlobal = (accessAt, onMethod = mayRunOnGlobal) => {
+  const readsFromGlobal = (accessAt, onMethod = mayRunOnGlobal, invocation = null) => {
     let end = receiverEnd(accessAt);
     while (executable[end - 1] === ")") {
       const open = findMatchingOpenParen(executable, end - 1);
       const before = executable.slice(0, Math.max(open, 0)).trimEnd();
       if (open < 0 || (/[\p{ID_Continue}$\]]$/u.test(before) && !isExpressionKeyword(endBefore(open)))) return false;
       const inner = executable.slice(open + 1, end - 1);
-      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return mayBeGlobal(inner, -1, open, onMethod);
+      if (!/^\s*[\p{ID_Continue}$]+\s*$/u.test(inner)) return mayBeGlobal(inner, -1, open, onMethod, invocation);
       end = open + 1 + inner.trimEnd().length;
     }
     const start = identifierRunStart(executable, end - 1);
     const name = executable.slice(start, end);
     if (name === "") return false;
     if (isSpacedMemberName(executable, start)) {
-      return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod);
+      return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod, invocation);
     }
-    return name === "this" ? isGlobalThis(start, onMethod) : mayBeGlobal(name, -1, -1, onMethod);
+    return name === "this" ? isGlobalThis(start, onMethod, invocation) : mayBeGlobal(name, -1, -1, onMethod, invocation);
+  };
+
+  const activeReceiverCalls = new Set();
+  /** Whether the explicit or implicit receiver of `call` invoking `fn` may be the global object. */
+  const isCallReceiverGlobal = (fn, call, onMethod, parentInvocation, thisAt) => {
+    const isStrict = isStrictFunction(fn);
+    if (call.invoker === "call" || call.invoker === "apply") {
+      if (!call.hasSpread && /^[\s(]*this[\s)]*$/.test(call.receiver ?? "")) {
+        return isGlobalThis(call.open, onMethod, parentInvocation, thisAt);
+      }
+      if (activeReceiverCalls.has(call) || activeReceiverCalls.size >= MAX_ALIAS_PROOF_DEPTH) return true;
+      activeReceiverCalls.add(call);
+      try {
+        return mayBeGlobal(
+          call.receiver ?? "",
+          isStrict && thisAt < 0 ? -1 : call.open,
+          call.hasSpread ? -1 : call.open,
+          onMethod,
+          parentInvocation
+        );
+      } finally {
+        activeReceiverCalls.delete(call);
+      }
+    }
+    const bracket = executable[call.end - 1] === "]" ? bracketOpen.get(call.end - 1) : undefined;
+    const accessAt = bracket ?? (call.isMember ? executable.lastIndexOf(".", call.start) : -1);
+    if (accessAt < 0) {
+      return !isStrict || thisAt >= 0;
+    }
+    if (activeReceiverCalls.has(call) || activeReceiverCalls.size >= MAX_ALIAS_PROOF_DEPTH) return true;
+    activeReceiverCalls.add(call);
+    try {
+      const recEnd = receiverEnd(accessAt);
+      const recOpen = executable[recEnd - 1] === ")" ? parenOpen.get(recEnd - 1) : undefined;
+      if (recOpen !== undefined && calls().has(recOpen)) {
+        const recStart = referenceStart(recEnd);
+        return recStart < 0 || mayBeGlobal(executable.slice(recStart, recEnd), -1, recStart, onMethod, parentInvocation);
+      }
+      return readsFromGlobal(accessAt, onMethod, parentInvocation);
+    } finally {
+      activeReceiverCalls.delete(call);
+    }
   };
 
   /** Whether `this` at `pos` may be the global object. */
-  const isGlobalThis = (pos, onMethod) => {
+  const isGlobalThis = (pos, onMethod, invocation = null, thisAt = -1) => {
     // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
     const owner = scopes.filter(f => f.start < pos && pos < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
+    for (let frame = invocation; frame; frame = frame.parent) {
+      if (frame.fn === owner) return isCallReceiverGlobal(frame.fn, frame.call, onMethod, frame.parent, thisAt);
+    }
     // A method body starts on the line of its `)`; a block on the next line may follow a call instead.
     if (!owner || executable[owner.start] !== "(" || !/\)[^\S\r\n\u2028\u2029]*$/.test(executable.slice(owner.start, owner.body))) return true;
     const method = /[{,]\s*(?:(async|get|set)\s+)?(?:\*\s*)?(?!function(?![\p{ID_Continue}$]))([\p{ID_Continue}$]+)$/u.exec(executable.slice(0, owner.start).trimEnd());

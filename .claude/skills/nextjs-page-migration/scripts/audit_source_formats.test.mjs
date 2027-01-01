@@ -9078,3 +9078,103 @@ test("bounds repeated argument-flow analysis across eval receiver checks", () =>
 	`;
 	assert.equal(tracedVerdict(invalidation), true, "cache invalidates when global owner settles");
 });
+
+test("preserves await as an identifier in classic scripts and distinguishes await operator by context", () => {
+	const run = "g.eval('1');";
+	for (const body of [
+		`const await = window; const g = await; ${run}`,
+		`var await = globalThis; await.eval('1');`,
+		`function f(await) { return await; } const g = f(window); ${run}`,
+		`function f(await) { await.eval('1'); } f(window);`,
+		`function await() { return window; } const g = await(); ${run}`,
+		`function id(x) { return x; } const await = window; const g = id(await); ${run}`,
+		`async function make() { return window; } async function f() { const g = await make(); ${run} } f();`,
+		`async function f() { const g = await { then(r) { r(window); } }; ${run} } f();`,
+		`async function run(p) { function id(x) { return x; } const g = id(await p); ${run} } run(window);`,
+		`async function outer() { function inner(await) { return await; } const g = inner(window); ${run} } outer();`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		`const await = {}; const g = await; ${run}`,
+		`function f(await) { return await; } const g = f({}); ${run}`,
+		`function await() { return {}; } const g = await(); ${run}`,
+		`async function f() { const g = await {}; ${run} } f();`,
+		`async function outer() { function inner(await) { return await; } const g = inner({}); ${run} } outer();`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	assert.equal(
+		hasSyntheticDispatchInScript(`let key = 'scrollTo'; async function make() { return window; } const g = await make(); ${run} ${TRACER_USE}`, true),
+		true,
+		"module top-level await traces awaited global",
+	);
+	assert.equal(
+		hasSyntheticDispatchInScript(`let key = 'scrollTo'; const g = await {}; ${run} ${TRACER_USE}`, true),
+		false,
+		"module top-level await ignores plain object literal",
+	);
+});
+
+test("carries invocation receiver into isGlobalThis when tracing returned this", () => {
+	const run = "g.eval('1');";
+	for (const body of [
+		`function getSelf() { return this; } const g = getSelf(); ${run}`,
+		`function getSelf() { return this; } const box = { getSelf }; const g = (0, box.getSelf)(); ${run}`,
+		`function getSelf() { return this; } const g = getSelf.call(null); ${run}`,
+		`function getSelf() { return this; } const g = getSelf.call(window); ${run}`,
+		`function getSelf() { return this; } window.getSelf = getSelf; const g = window.getSelf(); ${run}`,
+		`function getSelf() { const s = this; return s; } const g = getSelf(); ${run}`,
+		`function outer() { const a = () => { return this; }; return a(); } const g = outer(); ${run}`,
+		`function a() { return this.b(); } function b() { return this; } const g = window.a(); ${run}`,
+		`const arrow = () => { return this; }; const box = { arrow }; const g = box.arrow(); ${run}`,
+		`function getWindow() { return window; } function getSelf() { return this; } const g = getWindow().getSelf(); ${run}`,
+		`function getSelf() { return this; } let x = {}; x = getSelf.call(x); x.eval('1');`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		`function getSelf() { return this; } const box = { getSelf }; const g = box.getSelf(); ${run}`,
+		`function getSelf() { return this; } const box = {}; const g = getSelf.call(box); ${run}`,
+		`function getSelf() { return this; } const g = getSelf.call(getSelf.call({})); ${run}`,
+		`function getSelf() { return this; } const box = {}; const g = getSelf.apply(box, []); ${run}`,
+		`function getSelf() { return this; } const box = {}; const g = Reflect.apply(getSelf, box, []); ${run}`,
+		`function getSelf() { const s = this; return s; } const box = { getSelf }; const g = box.getSelf(); ${run}`,
+		`function outer() { const a = () => { return this; }; return a(); } const box = { outer }; const g = box.outer(); ${run}`,
+		`function a() { return this.b(); } function b() { return this; } const box = { a, b }; const g = box.a(); ${run}`,
+		`function getSelf() { 'use strict'; return this; } const g = getSelf(); ${run}`,
+		`function getBox() { return {}; } function getSelf() { return this; } const g = getBox().getSelf(); ${run}`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+});
+
+test("only exempts established read-only built-ins when checking mapped arguments mutations", () => {
+	const run = "w.eval('1');";
+	for (const body of [
+		`function f(w) { helper.slice.call(arguments); ${run} } f({});`,
+		`function f(w) { helper.concat.call(arguments); ${run} } f({});`,
+		`function f(w) { helper.includes.call(arguments); ${run} } f({});`,
+		`function f(w) { slice.call(arguments); ${run} } f({});`,
+		`function f(w) { arr.slice.call(arguments); ${run} } f({});`,
+		`Array.prototype.slice = mutate; function f(w) { [].slice.call(arguments); ${run} } f({});`,
+		`Array.prototype.slice = mutate; function f(w) { Array.prototype.slice.call(arguments); ${run} } f({});`,
+		`Function.prototype.call = mutate; function f(w) { [].slice.call(arguments); ${run} } f({});`,
+		`Array.from = mutate; function f(w) { Array.from(arguments); ${run} } f({});`,
+		`const Object = { keys: mutate }; function f(w) { Object.keys(arguments); ${run} } f({});`,
+		`function f(w) { Array.from(other, mapFn, arguments); ${run} } f({});`,
+		`function f(w) { JSON.stringify(arguments, replacer); ${run} } f({});`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `potentially mutating: ${body}`);
+	}
+	for (const body of [
+		`function f(w) { Array.prototype.slice.call(arguments); ${run} } f({});`,
+		`function f(w) { [].slice.call(arguments); ${run} } f({});`,
+		`function f(w) { Array.prototype.includes.call(arguments, 1); ${run} } f({});`,
+		`function f(w) { Array.from(arguments); ${run} } f({});`,
+		`function f(w) { Object.keys(arguments); ${run} } f({});`,
+		`function f(w) { JSON.stringify(arguments); ${run} } f({});`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `read-only built-in: ${body}`);
+	}
+});
