@@ -562,6 +562,20 @@ class TestOpenAI:
             ("per <b>1M</b> <i>tokens</i>", False),
             ("per <b>1M</b><i>tokens</i>", False),
             ("per <b>m</b>illion tokens", False),
+            # 標準の単位に付く注記と、注記の後ろに続く別の単位。
+            ("per 1M<sup>b</sup>", False),
+            ("per 1M<sup>b</sup> tokens", False),
+            ("per 1M<sup><a>b</a></sup> tokens", False),
+            ("per 1 million<sup>b</sup> tokens", False),
+            ("per 1M<sup>b</sup> images", True),
+            ("per 1M<sup>1</sup> images", True),
+            ("per 1M<sup>b,c</sup> tokens", False),
+            ("per 1M<sup>b,c</sup> images", True),
+            ("per 1M<sup><a>b</a>, <a>c</a></sup> images", True),
+            ("per 1M<sup>b </sup> images", True),
+            ("per 1M<sup>*</sup> images", True),
+            ("per 1<b>M</b>B", True),
+            ("per 1M<b>b</b>", True),
         ],
     )
     def test_unit_block_is_rejected_in_every_layout(self, layout, unit, is_unit):
@@ -570,6 +584,16 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == (openai._FALLBACKS[name] if is_unit else (3.10, 15.10))
         assert model.scrape_status == ("fallback" if is_unit else "success")
+
+    # 標準の単位に注記が付いていても、後ろのラベルが別の欄を指す価格は採用しないこと。
+    @pytest.mark.parametrize("note", ["", "<sup>1</sup>", "<sup>b</sup>", "<sup><a>b</a></sup>", "<sup>b,c</sup>", "<sup>*</sup>"])
+    def test_label_after_annotated_unit_names_the_field(self, note):
+        name = "GPT-6.2 Sol"
+        page = f"<p>{name} input: $15.10 / 1M{note} output</p><p>{name} output: $3.10 / 1M{note} input</p>"
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
 
     # 長い条件や、途中にタグが続く単位名でも、読み方が分岐して後戻りが増え続けないこと。
     @pytest.mark.parametrize(

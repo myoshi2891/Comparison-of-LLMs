@@ -44,11 +44,13 @@ _FIELD_HEADING = (
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
 # 標準とは別単価の区分。
 _TIER = r"\b(?:batch|flex|priority)\b"
+# 単位に付く上付きの注記の、番号・1 文字・記号と、その並び（"1M<sup>b</sup>" の b・"1M<sup>1,2</sup>" の 1,2）。
+_NOTE_REF = rf"(?:\d+|[a-z]|[*†‡])(?:{_SP},{_SP}(?:\d+|[a-z]|[*†‡]))*(?=\s*<)"
 # 100 万トークン単位（"1M" / "million" / "MTok" / "1,000,000"）。文字数や画像の 100 万単位は含めない。
-# "<b>m</b>inute" のように、タグで分かれた単位名の m は含めない。
+# "<b>m</b>inute" のように、タグで分かれた単位名の m は含めない。"1M<sup>b</sup>" の b は注記で、MB の一部ではない。
 _PER_MILLION = (
-    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?(?!(?:<[^<>]*>)+(?:inute|onth|b\b))|1,?000,?000)\b"
-    rf"(?!{_SP}(?:char|image|pixel|request|call|quer|page|second|minute))"
+    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?(?!(?:<[^<>]*>)+(?:inute|onth)|(?:<(?!sup\b)[^<>]*>)+b\b)|1,?000,?000)\b"
+    rf"(?!{_SP}(?:{_NOTE_REF}{_SP})?(?:char|image|pixel|request|call|quer|page|second|minute))"
 )
 # それ以外の単位（"/ 1K" / "per token" / "/ image" など）。"input / output" のような区切りの `/` は単位ではない。
 _PER_OTHER = rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
@@ -165,7 +167,7 @@ def _not_priced_as(label: str) -> str:
     "$3.10 / 1M input ($0.31 cached)" の括弧の中は、別の欄の金額なので含めない。
     """
     return (
-        rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
+        rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:{_NOTE_REF}{_INLINE_SP})?(?:tokens?\b{_INLINE_SP})?"
         rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
         rf"(?::{_RECORD_SP}{_CURRENCY}(?:\([^()$]*\){_RECORD_SP}{_CURRENCY})?)?"
         rf"(?:\${_INLINE_SP}\.?\d|\({_INLINE_SP}{_CURRENCY}\${_INLINE_SP}\.?\d[\d.,]*{_INLINE_SP}"
