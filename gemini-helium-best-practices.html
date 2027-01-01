@@ -314,6 +314,9 @@ second = client.interactions.create(
 print(second.output_text)
 </code></pre></div>
 <h3>TypeScript</h3>
+<p>Python とは別のパッケージです。先にインストールします。</p>
+<div class="code-block"><div class="code-head"><span>bash</span><button type="button">コピー</button></div><pre><code class="language-bash">npm install @google/genai
+</code></pre></div>
 <div class="code-block"><div class="code-head"><span>typescript</span><button type="button">コピー</button></div><pre><code class="language-typescript">import { GoogleGenAI } from &quot;@google/genai&quot;;
 
 const client = new GoogleGenAI({});
@@ -1469,15 +1472,27 @@ print(estimate_cost(200_000, 180_000, 8_000, batch=True))  # 約 0.0518
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
-<script>const DIAGRAMS=["flowchart TD\n    Q1{\"EUリージョン、Live API、チューニングが必須か\"}\n    Q1 -->|\"はい\"| X[\"別のモデルを選ぶ\"]\n    Q1 -->|\"いいえ\"| Q2{\"難しい設計や長時間の深い調査か\"}\n    Q2 -->|\"はい\"| N[\"Neon または Carbon\"]\n    Q2 -->|\"いいえ\"| Q3{\"1秒未満の応答が必要な単純分類か\"}\n    Q3 -->|\"はい\"| F[\"3.5 Flash-Lite と Helium minimal を比較\"]\n    Q3 -->|\"いいえ\"| H[\"Gemini Helium\"]\n", "flowchart TD\n    S[\"high で評価セットを実行\"] --> Q{\"品質基準を満たすか\"}\n    Q -->|\"満たす\"| D[\"medium, low の順に下げて再評価\"]\n    Q -->|\"満たさない\"| P[\"プロンプトと入力資料を見直す\"]\n    P --> R{\"改善したか\"}\n    R -->|\"はい\"| D\n    R -->|\"いいえ\"| X[\"xhigh または上位モデルを評価\"]\n    D --> F[\"基準を満たす最も低いレベルを採用\"]\n", "flowchart TD\n    U[\"ユーザー入力\"] --> M[\"Helium が応答\"]\n    M --> C{\"function call があるか\"}\n    C -->|\"ない\"| A[\"回答を返す\"]\n    C -->|\"ある\"| V{\"許可されたツールと引数か\"}\n    V -->|\"いいえ\"| E[\"エラーをモデルに返す\"]\n    V -->|\"はい\"| W{\"書き込みや送信を伴うか\"}\n    W -->|\"はい\"| H[\"人間の承認\"]\n    W -->|\"いいえ\"| T[\"ツールを実行\"]\n    H -->|\"承認\"| T\n    H -->|\"拒否\"| E\n    T --> R[\"結果を同じ id で返す\"]\n    E --> R\n    R --> M\n", "flowchart TD\n    G[\"目標と完了条件\"] --> P[\"Neon: 計画とタスク分割\"]\n    P --> W1[\"Helium: 調査\"]\n    P --> W2[\"Helium: 実装\"]\n    P --> W3[\"Helium: テスト\"]\n    W1 --> V[\"Neon: 統合と検証\"]\n    W2 --> V\n    W3 --> V\n    V --> Q{\"完了条件を満たすか\"}\n    Q -->|\"いいえ\"| P\n    Q -->|\"はい\"| O[\"人間がレビュー\"]\n", "flowchart TD\n    A{\"非公開データを読めるか\"} -->|\"はい\"| B{\"信頼できない内容を読むか\"}\n    A -->|\"いいえ\"| S[\"リスクは相対的に低い\"]\n    B -->|\"はい\"| C{\"外部に送信できるか\"}\n    B -->|\"いいえ\"| S\n    C -->|\"はい\"| D[\"危険: 構成を分割し、経路を断つ\"]\n    C -->|\"いいえ\"| S\n"];
+<script>const DIAGRAMS=["flowchart TD\n    Q1{\"EUリージョン、Live API、チューニングが必須か\"}\n    Q1 -->|\"はい\"| X[\"別のモデルを選ぶ\"]\n    Q1 -->|\"いいえ\"| Q2{\"難しい設計や長時間の深い調査か\"}\n    Q2 -->|\"はい\"| N[\"Neon または Carbon\"]\n    Q2 -->|\"いいえ\"| Q3{\"1秒未満の応答が必要な単純分類か\"}\n    Q3 -->|\"はい\"| F[\"3.5 Flash-Lite と Helium minimal を比較\"]\n    Q3 -->|\"いいえ\"| H[\"Gemini Helium\"]\n", "flowchart TD\n    S[\"high で評価セットを実行\"] --> Q{\"品質基準を満たすか\"}\n    Q -->|\"満たす\"| D[\"medium, low の順に下げて再評価\"]\n    Q -->|\"満たさない\"| P[\"プロンプトと入力資料を見直す\"]\n    P --> R[\"high で再評価\"]\n    R --> Q2{\"品質基準を満たすか\"}\n    Q2 -->|\"満たす\"| D\n    Q2 -->|\"満たさない\"| X[\"xhigh または上位モデルを評価\"]\n    D --> F[\"基準を満たす最も低いレベルを採用\"]\n", "flowchart TD\n    U[\"ユーザー入力\"] --> M[\"Helium が応答\"]\n    M --> C{\"function call があるか\"}\n    C -->|\"ない\"| A[\"回答を返す\"]\n    C -->|\"ある\"| V{\"許可されたツールと引数か\"}\n    V -->|\"いいえ\"| E[\"エラーをモデルに返す\"]\n    V -->|\"はい\"| W{\"書き込みや送信を伴うか\"}\n    W -->|\"はい\"| H[\"人間の承認\"]\n    W -->|\"いいえ\"| T[\"ツールを実行\"]\n    H -->|\"承認\"| T\n    H -->|\"拒否\"| E\n    T --> R[\"結果を同じ id で返す\"]\n    E --> R\n    R --> M\n", "flowchart TD\n    G[\"目標と完了条件\"] --> P[\"Neon: 計画とタスク分割\"]\n    P --> W1[\"Helium: 調査\"]\n    P --> W2[\"Helium: 実装\"]\n    P --> W3[\"Helium: テスト\"]\n    W1 --> V[\"Neon: 統合と検証\"]\n    W2 --> V\n    W3 --> V\n    V --> Q{\"完了条件を満たすか\"}\n    Q -->|\"いいえ\"| P\n    Q -->|\"はい\"| O[\"人間がレビュー\"]\n", "flowchart TD\n    A{\"非公開データを読めるか\"} -->|\"はい\"| B{\"信頼できない内容を読むか\"}\n    A -->|\"いいえ\"| S[\"リスクは相対的に低い\"]\n    B -->|\"はい\"| C{\"外部に送信できるか\"}\n    B -->|\"いいえ\"| S\n    C -->|\"はい\"| D[\"危険: 構成を分割し、経路を断つ\"]\n    C -->|\"いいえ\"| S\n"];
 
 document.querySelectorAll('pre code').forEach(c=>{window.hljs&&hljs.highlightElement(c)});
 document.querySelectorAll('.code-head button').forEach(b=>b.onclick=async()=>{
  try{await navigator.clipboard.writeText(b.closest('.code-block').querySelector('code').textContent);b.textContent='コピーしました'}
  catch(e){b.textContent='コピーできません'} setTimeout(()=>b.textContent='コピー',1600)});
 const links=[...document.querySelectorAll('nav a')];
-const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-20% 0px -70% 0px'});
-document.querySelectorAll('section').forEach(x=>io.observe(x));
+// 判定範囲にある章を覚えておき、その中で最も上の章を強調する。どれもなければ、直前の表示を保つ
+const sections=[...document.querySelectorAll('section')],visible=new Set();
+const io=new IntersectionObserver(es=>{
+ es.forEach(e=>e.isIntersecting?visible.add(e.target):visible.delete(e.target));
+ const current=sections.find(x=>visible.has(x));
+ if(current)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+current.id))},{rootMargin:'-20% 0px -70% 0px'});
+sections.forEach(x=>io.observe(x));
+// 横にはみ出す表・図・コードを、キーボードでもスクロールできるようにする。中にリンクなどがあれば、そこから操作できるため対象にしない
+const headingOf=el=>{for(let n=el;n&&n.tagName!=='MAIN';n=n.parentElement)for(let p=n.previousElementSibling;p;p=p.previousElementSibling)if(/^H[23]$/.test(p.tagName))return(p.querySelector('span')||p).textContent;return document.title};
+const scrollers=[['.table-wrap','表'],['.diagram-card','図'],['pre','コード']].flatMap(([selector,kind])=>[...document.querySelectorAll(selector)].map(el=>({el,name:`${headingOf(el)}の${kind}`})));
+const syncScrollers=()=>scrollers.forEach(({el,name})=>{
+ const on=el.scrollWidth>el.clientWidth&&!el.querySelector('a[href],button,input,select,textarea,[tabindex]');
+ Object.entries({tabindex:'0',role:'region','aria-label':name}).forEach(([key,value])=>on?el.setAttribute(key,value):el.removeAttribute(key))});
+addEventListener('resize',syncScrollers);syncScrollers();
 const menu=document.getElementById('menu');
 const setOpen=open=>{document.body.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open));
  if(open)(links.find(a=>a.classList.contains('on'))||links[0]).focus()};
@@ -1489,6 +1504,7 @@ links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
  for(let i=0;i<DIAGRAMS.length;i++){const el=document.getElementById('d'+i);
   try{el.innerHTML=(await mermaid.render('m'+i,DIAGRAMS[i])).svg}
   catch(e){el.textContent='図を表示できませんでした。ネットワーク接続を確認して再読み込みしてください。'}}
+ syncScrollers();
 })();
 
 const bar=document.getElementById('bar');

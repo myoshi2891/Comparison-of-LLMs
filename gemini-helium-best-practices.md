@@ -158,6 +158,12 @@ print(second.output_text)
 
 ### TypeScript
 
+Python とは別のパッケージです。先にインストールします。
+
+```bash
+npm install @google/genai
+```
+
 ```typescript
 import { GoogleGenAI } from "@google/genai";
 
@@ -238,9 +244,10 @@ flowchart TD
     S["high で評価セットを実行"] --> Q{"品質基準を満たすか"}
     Q -->|"満たす"| D["medium, low の順に下げて再評価"]
     Q -->|"満たさない"| P["プロンプトと入力資料を見直す"]
-    P --> R{"改善したか"}
-    R -->|"はい"| D
-    R -->|"いいえ"| X["xhigh または上位モデルを評価"]
+    P --> R["high で再評価"]
+    R --> Q2{"品質基準を満たすか"}
+    Q2 -->|"満たす"| D
+    Q2 -->|"満たさない"| X["xhigh または上位モデルを評価"]
     D --> F["基準を満たす最も低いレベルを採用"]
 ```
 
