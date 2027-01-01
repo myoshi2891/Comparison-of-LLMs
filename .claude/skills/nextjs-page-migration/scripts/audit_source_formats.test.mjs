@@ -6894,6 +6894,9 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`let g = {}; const w = window["frames"]; w.eval(${swap}); ${write}`,
 		`let g = {}; const root = window; function f(p) { p.eval(${swap}); } f(root["frames"]); ${write}`,
 		`let g = {}; const root = window; const other = root["window"]; const w = root["frames"]; w.eval(${swap}); ${write}`,
+		// 最上位の文書では、parent と top も window 自身を指す。
+		`let g = {}; window.parent.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; root.top.eval(${swap}); ${write}`,
 		// sloppy の関数内の eval は、外側の const を隠す var を作れる。
 		`const g = {}; function run() { eval("var g = document"); ${write} } run();`,
 	]) {
@@ -6906,6 +6909,8 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`let g = {}; parser.eval("1 + 1"); ${write}`,
 		`let g = {}; const frames = {}; frames.eval("1 + 1"); ${write}`,
 		`let g = {}; const video = {}; function f(p) { p.eval("1 + 1"); } f(video.frames); ${write}`,
+		`let g = {}; const parent = {}; parent.eval("1 + 1"); ${write}`,
+		`let g = {}; const node = {}; function f(p) { p.eval("1 + 1"); } f(node.parent); ${write}`,
 		`let g = {}; log("run 'eval' later"); ${write}`,
 		// 別の関数の中の eval からは、この関数の変数は見えない。
 		`function run() { let g = {}; ${write} } function other() { eval("1 + 1"); } run();`,
@@ -9218,6 +9223,9 @@ test("tells quoted members of the same length apart when one of them is a name o
 		`${own} use(root["parser"]); const { eval: run } = root["window"]; run('1');`,
 		`${own} use(root["parser"]); (root["window"]).eval('1');`,
 		`${own} use(root["parser"]); lib.each(f, root["window"]);`,
+		`${own} use(root["window"]); f(root["parent"]);`,
+		`${own} f(root["parent"]);`,
+		`${own} use(root["parser"]); f(root["top"]);`,
 		// 名前をエスケープで書いたキー。
 		`${own} use(root["w\\x69ndow"]); f(root["\\167indow"]);`,
 		// スクリプトが値を入れるメンバーと、どこに入れるか分からない代入があるときは、これまでどおり未解決とする。
@@ -9257,6 +9265,9 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		`function self(n) { return n.a ? self.call(this, n.a) : n.b ? self.call(this, n.b) : n.c ? self.call(this, n.c) : this; } const g = self.call({}, t); ${run}`,
 		`function find(n) { return n ? this.find(n - 1) : this; } const box = { find }; const g = box.find(3); ${run}`,
 		`function a(n) { return n ? b.call(this, n) : this; } function b(n) { return a.call(this, n - 1); } const g = a.call({}, 3); ${run}`,
+		// 厳格な関数が this を渡しても、受け手があるか、渡した先も厳格なら window にならない。
+		`function s() { return this; } function t() { 'use strict'; return s.call(this); } const g = t.call({}); ${run}`,
+		`function s() { 'use strict'; return this; } function t() { 'use strict'; return s.call(this); } const g = t(); ${run}`,
 		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
 		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
 	];
@@ -9270,6 +9281,10 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		// 厳格な関数では、受け手のない呼び出しの this は undefined で、渡した先の緩い関数でだけ window になる。
 		`function f(n) { 'use strict'; return n ? f.call(window) : this; } const g = f(1); ${run}`,
 		`function show() { return this; } function f(n) { 'use strict'; return n ? f() : show.call((0, this)); } const g = f.call({}, 1); ${run}`,
+		`function s() { return this; } function t() { 'use strict'; return s.call(this); } const g = t(); ${run}`,
+		`function s() { return this; } function t() { 'use strict'; return s.apply(this, []); } const g = t(); ${run}`,
+		`function f(n) { return n ? f.call(this, n - 1) : this; } function t() { 'use strict'; return f.call(this, 2); } const g = t(); ${run}`,
+		`function a(n) { 'use strict'; return n ? b.call(this) : a(1); } function b() { return this; } const g = a.call({}, 0); ${run}`,
 		// 途中の呼び出しで this が window に変わる、互いに呼び合う関数。
 		`function a(n) { return n ? this : b.call(window); } function b() { return a.call(this); } const g = b.call({}); ${run}`,
 		`var s; function a() { s = this; return b.call(window); } function b(n) { return n ? s : a.call(this); } const g = b.call({}); ${run}`,

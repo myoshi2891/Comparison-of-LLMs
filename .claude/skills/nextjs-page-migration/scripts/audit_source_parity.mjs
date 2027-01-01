@@ -535,9 +535,10 @@ const UNKNOWN_SPAN = { text: "...unknown", from: -1 };
 // `function`, with its name if it has one, right before the parameters.
 const KEYWORD_HEAD_RE = /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u;
 const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.test(text);
-// The names of the global object that are its own properties too. `frames` only counts as a member here, since a script
-// often has a variable of its own with that name.
-const SELF_NAMES = ["window", "self", "globalThis", "frames"];
+// The names of the global object that are its own properties too. `frames`, and `parent` and `top`, which are the same
+// object in a page that is not framed, only count as members here, since a script often has variables of its own with
+// those names.
+const SELF_NAMES = ["window", "self", "globalThis", "frames", "parent", "top"];
 const NEW_RE = /^new(?![\p{ID_Continue}$])\s*/u;
 
 /**
@@ -2639,7 +2640,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const isStrict = isStrictFunction(fn);
     if (call.invoker === "call" || call.invoker === "apply") {
       if (!call.hasSpread && /^[\s(]*this[\s)]*$/.test(call.receiver ?? "")) {
-        return isGlobalThis(call.open, onMethod, parentInvocation, thisAt);
+        // `fn` turns a missing `this` that it is given into the global object, unless it is strict.
+        return isGlobalThis(call.open, onMethod, parentInvocation, isStrict && thisAt < 0 ? -1 : call.open);
       }
       if (activeReceiverCalls.has(call) || activeReceiverCalls.size >= MAX_ALIAS_PROOF_DEPTH) return true;
       activeReceiverCalls.add(call);
