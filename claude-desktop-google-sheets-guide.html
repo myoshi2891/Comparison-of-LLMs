@@ -287,11 +287,15 @@
       @media (max-width: 860px) {
         nav {
           transform: translateX(-100%);
+          visibility: hidden;
+          pointer-events: none;
           z-index: 5;
           padding-top: 64px;
         }
         nav.open {
           transform: none;
+          visibility: visible;
+          pointer-events: auto;
         }
         main {
           margin-left: 0;
@@ -321,8 +325,16 @@
     </style>
   </head>
   <body>
-    <button id="menu" type="button">目次</button>
-    <nav>
+    <button
+      id="menu"
+      type="button"
+      aria-controls="toc"
+      aria-expanded="false"
+      aria-label="目次を開く"
+    >
+      目次
+    </button>
+    <nav id="toc">
       <a href="#s1">1. まず全体像をつかむ</a><a href="#s2">2. 事前準備</a
       ><a href="#s3">3. 接続する(STEP 1〜3)</a><a href="#s4">4. 練習用シートを作る(STEP 4)</a
       ><a href="#s5">5. 基本の使い方(STEP 5〜8)</a
@@ -741,6 +753,16 @@
           <code>?</code> がワイルドカード扱いされないよう、前に
           <code>~</code> を付けた検索条件です。
         </p>
+        <p>
+          <strong>大文字と小文字</strong>:この数式は、<code>PC</code> と
+          <code>pc</code> のように大文字と小文字だけが違う名前を、同じカテゴリとみなします。集計する前に、<code>raw</code>
+          の D 列の表記を1つにそろえてください。表記が混ざり、<code>summary</code>
+          で別々の行に分かれた場合は、重複として「NG:カテゴリ別の集計が一致しません」と表示します。元の表記を残したいときは、<a
+            href="#s6"
+            >6.2</a
+          >
+          のように別のタブで整え、数式の参照先もそのタブに変えます。
+        </p>
         <blockquote>
           <p>
             <strong>本番運用のコツ</strong>:練習では分かりやすさのため <code>raw</code> の右端に
@@ -1001,7 +1023,7 @@ IFERROR でエラーを隠すだけの修正はしないでください。
           に貼り付けて実行すると、該当する数式を一覧表示します。読み取り専用で、シートは変更しません。
         </p>
         <details>
-          <summary>厳密な突き合わせの数式を表示(1行の長い数式)</summary>
+          <summary>外部通信する数式の点検スクリプトを表示</summary>
           <div class="cb">
             <div class="cbh"><span>javascript</span><button type="button">コピー</button></div>
             <pre><code class="language-javascript">function auditExternalFormulas() {
@@ -1662,8 +1684,14 @@ IFERROR でエラーを隠すだけの修正はしないでください。
       };
       addEventListener('scroll', () => requestAnimationFrame(spy), { passive: true });
       spy();
-      document.getElementById('menu').onclick = () => nav.classList.toggle('open');
-      links.forEach((a) => a.addEventListener('click', () => nav.classList.remove('open')));
+      const menu = document.getElementById('menu');
+      const setMenuOpen = (isOpen) => {
+        nav.classList.toggle('open', isOpen);
+        menu.setAttribute('aria-expanded', String(isOpen));
+        menu.setAttribute('aria-label', isOpen ? '目次を閉じる' : '目次を開く');
+      };
+      menu.onclick = () => setMenuOpen(!nav.classList.contains('open'));
+      links.forEach((a) => a.addEventListener('click', () => setMenuOpen(false)));
     </script>
   </body>
 </html>

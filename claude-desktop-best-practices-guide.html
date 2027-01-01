@@ -291,8 +291,10 @@
     </style>
   </head>
   <body>
-    <button type="button">目次</button>
-    <nav>
+    <button type="button" aria-controls="toc" aria-expanded="false" aria-label="目次を開く">
+      目次
+    </button>
+    <nav id="toc">
       <a href="#0-全体像とロードマップ">0. 全体像とロードマップ</a
       ><a href="#step-1-インストールと更新"
         ><span class="step" aria-label="STEP 1">1</span>インストールと更新</a
@@ -2084,8 +2086,14 @@ description: 成果物を提出する前の確認手順。
       }
       ['resize', 'load'].forEach((type) => addEventListener(type, syncScrollers));
       syncScrollers();
-      document.querySelector('button').onclick = () => nav.classList.toggle('open');
-      links.forEach((a) => (a.onclick = () => nav.classList.remove('open')));
+      const menu = document.querySelector('button');
+      const setMenuOpen = (isOpen) => {
+        nav.classList.toggle('open', isOpen);
+        menu.setAttribute('aria-expanded', String(isOpen));
+        menu.setAttribute('aria-label', isOpen ? '目次を閉じる' : '目次を開く');
+      };
+      menu.onclick = () => setMenuOpen(!nav.classList.contains('open'));
+      links.forEach((a) => (a.onclick = () => setMenuOpen(false)));
       document
         .querySelectorAll('.chk input')
         .forEach((c) => (c.onchange = () => c.parentNode.classList.toggle('done', c.checked)));
