@@ -495,6 +495,13 @@ class TestOpenAI:
             "<div>per dedicated long-running background agent session</div>",
             "<div>Input $1.05 {name}</div><div>per dedicated long-running background agent session</div>"
             "<p>Output $19.00 {name}</p>",
+            # 数量と単位名が空白なしで続く表記（"per 1GB"・"/ 1GB" など）は、ストレージ単価等として fallback にする。
+            "<div>{name}</div><div>Input: $1.05</div><div>per 1GB</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>/ 1GB</div>",
+            "<div>Input $1.05 {name}</div><div>per 1GB</div><p>Output $19.00 {name}</p>",
+            "<p>Input $9.00 {name}</p><div>Output $1.05 {name}</div><div>/ 1GB</div>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per 100MB</td></tr></table>"
+            "<p>{name} output $19.00</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -576,6 +583,10 @@ class TestOpenAI:
             "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (standard)</p>",
             "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (text) $ TBD</p>",
             "<p>{name} Input: TBD, $10.10 / 1M output: (text) TBD</p><p>{name} output: $10.10</p>",
+            # 後ろのラベルのコロン先読みは段落の終わりを越えて次段落の金額を借りない。
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input:</p><p>$10.10</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (text)</p><p>$10.10</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M output:</p><p>$2.10</p><p>{name} output: $10.10</p>",
             # モデル名と価格の間に、別の節の見出しがある。
             "<div>{name}</div><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
             "<div>{name}</div><h2>Fees</h2><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",

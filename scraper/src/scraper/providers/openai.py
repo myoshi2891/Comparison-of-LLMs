@@ -97,7 +97,7 @@ _PROSE = (
     r"|pric(?:es?|ing)|bill(?:ed|ing)|charge[ds]?|rates?|fees?)\b(?!(?:<[^<>]*>)*[‐‑-](?:<[^<>]*>)*\w)|[.;](?!\d)"
 )
 _UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
-_ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:(?:\d[\d.,]*{_UNIT_SP}k?|thousand)\b{_UNIT_SP})?[a-z][a-z\d-]*"
+_ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:\d(?:[\d.,]*\d)?{_UNIT_SP}(?:k\b{_UNIT_SP})?|thousand\b{_UNIT_SP})?[a-z][a-z\d-]*"
 _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 # 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
 _DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
@@ -124,6 +124,7 @@ _UNIT_BLOCK = (
     rf"{_UNIT_END_TAG}|{_UNIT_TEXT}{{41}})"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
+_RECORD_SP = rf"(?:(?!{RECORD_END_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
 # 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
 _CURRENCY = rf"(?:\busd?\b{_INLINE_SP})?"
 _NEXT_PRICE_GAP = bounded_gap(rf"{_RECORD_END}|\b(?:input|output|cached?)\b")
@@ -147,7 +148,7 @@ def _not_priced_as(label: str) -> str:
     return (
         rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
         rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
-        rf"(?::{_SP}{_CURRENCY}(?:\([^()$]*\){_SP}{_CURRENCY})?)?"
+        rf"(?::{_RECORD_SP}{_CURRENCY}(?:\([^()$]*\){_RECORD_SP}{_CURRENCY})?)?"
         rf"(?:\${_INLINE_SP}\.?\d|\({_INLINE_SP}{_CURRENCY}\${_INLINE_SP}\.?\d[\d.,]*{_INLINE_SP}"
         rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?)?\))))"
     )
