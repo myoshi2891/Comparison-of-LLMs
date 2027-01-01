@@ -301,6 +301,8 @@ first = client.interactions.create(
     input=&quot;Go でスレッドセーフなトークンバケット式レートリミッターを書いてください。&quot;,
     generation_config={&quot;thinking_level&quot;: &quot;medium&quot;},
 )
+if first.status != &quot;completed&quot;:
+    raise RuntimeError(f&quot;1回目の応答が完了しませんでした(status: {first.status}, id: {first.id})&quot;)
 print(first.output_text)
 
 # 会話の継続(状態と thought signature はサーバー側で保持される)
@@ -441,6 +443,8 @@ for level in [&quot;MINIMAL&quot;, &quot;LOW&quot;, &quot;MEDIUM&quot;, &quot;HI
         )
         elapsed += time.perf_counter() - start
         usage = res.usage_metadata
+        if usage is None:
+            raise RuntimeError(f&quot;usage_metadata が取得できませんでした(level={level})&quot;)
         output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
         passed += (res.text or &quot;&quot;).strip() == case[&quot;expected&quot;]
 
