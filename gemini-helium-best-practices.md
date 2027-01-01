@@ -175,6 +175,14 @@ const interaction = await client.interactions.create({
   generation_config: { thinking_level: "medium" },
 });
 
+if (interaction.status !== "completed") {
+  throw new Error(
+    `応答が完了しませんでした(status: ${interaction.status}, id: ${interaction.id})`,
+  );
+}
+if (!interaction.output_text?.trim()) {
+  throw new Error(`応答本文が空でした(id: ${interaction.id})`);
+}
 console.log(interaction.output_text);
 ```
 
