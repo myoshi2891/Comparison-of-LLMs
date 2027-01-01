@@ -9178,3 +9178,113 @@ test("only exempts established read-only built-ins when checking mapped argument
 		assert.equal(tracedVerdict(body), false, `read-only built-in: ${body}`);
 	}
 });
+
+test("tells quoted members of the same length apart when one of them is a name of the global object", () => {
+	const own = "const root = window; function f(parser) { parser.eval('1'); }";
+	for (const body of [
+		`${own} use(root["window"]); f(root["parser"]);`,
+		`${own} use(root['window']); f(root['parser']);`,
+		`${own} use(root["self"]); f(root["make"]);`,
+		`${own} use(root["window"]); const w = root["parser"]; w.eval('1');`,
+		`${own} use(root["window"]); function get() { return root["parser"]; } f(get());`,
+		`${own} use(root["window"]); f(ok ? root["parser"] : {});`,
+		`${own} use(root["window"]); f(...[root["parser"]]);`,
+		// 式の外にある同じ長さのキー、別の経路の途中のキー、途中の段のキー、ほかのコードが渡す引数。
+		`${own} f(root["parser"]); use(root["window"]);`,
+		`${own} use(root["window"]); f(make.root["window"] || root["parser"]);`,
+		`${own} use(root["self"]["window"]); f(root["make"]["window"]);`,
+		`${own} use(root["window"]); lib.each(f, root["parser"]);`,
+		`${own} use(root["window"]); const { eval: run } = root["parser"]; run('1');`,
+		`${own} use(root["window"]); (root["parser"]).eval('1');`,
+		`${own} use(root["window"]); var w = {}; Object.assign(root["parser"], other); w.eval('1');`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	for (const body of [
+		`${own} use(root["parser"]); f(root["window"]);`,
+		`${own} use(root["parser"]); f(root["w\\u0069ndow"]);`,
+		`${own} use(root["parser"]); const w = root["window"]; w.eval('1');`,
+		`${own} use(root["parser"]); function get() { return root["window"]; } f(get());`,
+		`${own} f(root["parser"] || root["window"]);`,
+		`${own} f(...[root["parser"], 1]); f(root["window"]);`,
+		`${own} use(root["parser"]); const { eval: run } = root["window"]; run('1');`,
+		`${own} use(root["parser"]); (root["window"]).eval('1');`,
+		`${own} use(root["parser"]); lib.each(f, root["window"]);`,
+		// 名前をエスケープで書いたキー。
+		`${own} use(root["w\\x69ndow"]); f(root["\\167indow"]);`,
+		// スクリプトが値を入れるメンバーと、どこに入れるか分からない代入があるときは、これまでどおり未解決とする。
+		`${own} use(root["window"]); root["parser"] = window; f(root["parser"]);`,
+		`${own} use(root["window"]); root[k] = window; f(root["parser"]);`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+});
+
+test("takes a number in brackets for a known key, which is no write to another member", () => {
+	const inspect = "function f(w) { [].slice.call(arguments); Array.from(arguments); w.eval('1'); } f({});";
+	for (const write of ["a[0] = 1;", "a[12] = 1;", "a[(0)] = 1;", "a [ 0 ] = 1;", "[a[0]] = [1];", "for (a[0] of b) go();"]) {
+		assert.equal(tracedVerdict(`const a = []; ${write} ${inspect}`), false, `known key: ${write}`);
+	}
+	for (const write of ["a[k] = 1;", "a[k + 1] = 1;", "a[n0] = 1;", "a['sl' + 'ice'] = 1;", "a['slice'] = 1;", "a.slice = 1;", "a[00] = 1;"]) {
+		assert.equal(tracedVerdict(`const a = []; ${write} ${inspect}`), true, `may replace a method: ${write}`);
+	}
+	// 引数と同じ位置への代入と、数値のキーで定義した関数は、これまでどおり追う。
+	assert.equal(tracedVerdict("function f(w) { arguments[0] = window; w.eval('1'); } f({});"), true, "same index");
+	assert.equal(tracedVerdict("function f(w) { arguments[1] = window; w.eval('1'); } f({});"), false, "other index");
+	for (const call of ["o[0](window);", "o['0'](window);", "o[i](window);", "o[0].call(null, window);"]) {
+		for (const key of ["0", "'0'"]) {
+			assert.equal(tracedVerdict(`const o = {}; o[${key}] = function (w) { w.eval('1'); }; ${call}`), true, `o[${key}]: ${call}`);
+		}
+	}
+});
+
+test("ends the trace of a function that calls itself and keeps the receivers on the way apart", () => {
+	const run = "g.eval('1');";
+	const other = [
+		`function walk(n) { return n ? walk(n - 1) : {}; } const g = walk(3); ${run}`,
+		`function walk(n) { return n.a ? walk(n.a) : n.b ? walk(n.b) : n.c ? walk(n.c) : {}; } const g = walk(t); ${run}`,
+		`function walk(n) { return n.a ? walk(n.a) : n.b ? o.walk(n.b) : {}; } const o = { walk }; const g = o.walk(t); ${run}`,
+		`function a(n) { return n ? b(n) : {}; } function b(n) { return a(n - 1); } const g = a(3); ${run}`,
+		`function self(n) { return n ? self.call(this, n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function self(n) { return n.a ? self.call(this, n.a) : n.b ? self.call(this, n.b) : n.c ? self.call(this, n.c) : this; } const g = self.call({}, t); ${run}`,
+		`function find(n) { return n ? this.find(n - 1) : this; } const box = { find }; const g = box.find(3); ${run}`,
+		`function a(n) { return n ? b.call(this, n) : this; } function b(n) { return a.call(this, n - 1); } const g = a.call({}, 3); ${run}`,
+		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
+		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
+	];
+	const global = [
+		`function walk(n) { return n ? walk(n - 1) : window; } const g = walk(3); ${run}`,
+		`function a(n) { return n ? b(n) : {}; } function b(n) { return n ? a(n - 1) : window; } const g = a(3); ${run}`,
+		`function self(n) { return n ? self.call(this, n - 1) : this; } const g = self.call(window, 3); ${run}`,
+		`function self(n) { return n ? self(n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function self(n) { return n ? self.call(window, n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function find(n) { return n ? this.find(n - 1) : this; } const box = { find }; window.find = find; const g = window.find(3); ${run}`,
+		// 厳格な関数では、受け手のない呼び出しの this は undefined で、渡した先の緩い関数でだけ window になる。
+		`function f(n) { 'use strict'; return n ? f.call(window) : this; } const g = f(1); ${run}`,
+		`function show() { return this; } function f(n) { 'use strict'; return n ? f() : show.call((0, this)); } const g = f.call({}, 1); ${run}`,
+		// 途中の呼び出しで this が window に変わる、互いに呼び合う関数。
+		`function a(n) { return n ? this : b.call(window); } function b() { return a.call(this); } const g = b.call({}); ${run}`,
+		`var s; function a() { s = this; return b.call(window); } function b(n) { return n ? s : a.call(this); } const g = b.call({}); ${run}`,
+	];
+	const started = performance.now();
+	for (const body of other) assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	for (const body of global) assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	const elapsed = performance.now() - started;
+	assert.ok(elapsed < 2000, `tracing recursive functions took ${elapsed.toFixed(0)}ms`);
+});
+
+test("awaits a regular expression, which is masked to spaces, as an object that may inherit a then", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	for (const body of [
+		"async function go() { f(await /x/g); }",
+		"async function go() { const g = await /x/; g.eval('1'); }",
+		"async function go() { f(ok ? await /x/ : {}); }",
+		"const go = async () => { f(await (/x/)); };",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${write} ${body}`), true, `may be global: ${body}`);
+		assert.equal(tracedVerdict(`${f} ${body}`), false, `no then: ${body}`);
+	}
+	// 非同期関数の外の await は変数の名前で、正規表現を待つ式ではない。
+	assert.equal(tracedVerdict(`${f} ${write} const await = {}; const g = await; g.eval('1');`), false, "identifier");
+});
