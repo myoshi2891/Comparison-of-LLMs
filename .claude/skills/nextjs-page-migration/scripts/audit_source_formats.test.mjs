@@ -7973,6 +7973,14 @@ test("reflects what arguments[i] is given in the parameter of a sloppy function 
 		"set.call(arguments); function set() { this[0] = window; }",
 		// 他のコードに渡すと、書き換えられ得る。
 		"lib.fill(arguments);",
+		"g.apply(this, arguments);",
+		"const o = { apply(_, args) { args[0] = window; } }; o.apply(null, arguments);",
+		"function g() {} g.apply = function (_, args) { args[0] = window; }; g.apply(null, arguments);",
+		"function g() {} g.apply = ext; g.apply(null, arguments);",
+		"Function.prototype.apply = ext; function g() {} g.apply(null, arguments);",
+		"function g() {} patch(g); g.apply(this, arguments);",
+		"Reflect.apply = ext; Reflect.apply(g, this, arguments);",
+		"const Reflect = { apply(_, __, args) { args[0] = window; } }; Reflect.apply(g, this, arguments);",
 		"[].shift.call(arguments);",
 		"Object.defineProperty(arguments, 0, { value: window });",
 		"lib.args = arguments;",
@@ -7985,9 +7993,12 @@ test("reflects what arguments[i] is given in the parameter of a sloppy function 
 		"arguments[0] += window;",
 		"use(arguments.length, arguments[0], ...arguments);",
 		"for (const a of arguments) use(a);",
-		"g.apply(this, arguments);",
+		"function g() {} g.apply(this, arguments);",
+		"((a) => { return a; }).apply(this, arguments);",
+		"(function (a) { return a; }).apply(this, arguments);",
+		"const o = { apply(_, args) { return args[0]; } }; o.apply(null, arguments);",
 		"Reflect.apply(g, this, arguments);",
-		"const args = arguments; setTimeout(() => { g.apply(null, args); });",
+		"function g() {} const args = arguments; setTimeout(() => { g.apply(null, args); });",
 		"const rest = [].slice.call(arguments, 1); rest[0] = window;",
 		"const list = Array.from(arguments); list[0] = window;",
 		"read(arguments); function read(list) { return list[0]; }",
@@ -9011,4 +9022,59 @@ test("requires evidence that each reflective method completes before the render"
 		assert.equal(laterNoteStatus(body), 0, `completes: ${body}`);
 	}
 	assert.equal(laterNoteStatus("", "Object.defineProperty({}, 'a', 1);"), 0, "after the render");
+});
+
+test("accounts for iterator semantics in array-pattern parameters and retains uncertainty when unproven", () => {
+	const run = "w.eval('1');";
+	for (const body of [
+		`function f([w]) { ${run} } f([window]);`,
+		`function f([, w]) { ${run} } f([{}, window]);`,
+		`function f([[w]]) { ${run} } f([[window]]);`,
+		`function f([w]) { ${run} } f([, {}]);`,
+		`function f([a, w]) { ${run} } f([...list, {}]);`,
+		`function f([w]) { ${run} } f(iterable);`,
+		`function f([w]) { ${run} } const a = [{}]; f(a);`,
+		`function f([w]) { ${run} } f({ [Symbol.iterator]() { return { next() { return { value: window, done: false }; } }; } });`,
+		`Array.prototype[Symbol.iterator] = go; function f([w]) { ${run} } f([{}]);`,
+		`Object.getPrototypeOf([].values()).next = go; function f([w]) { ${run} } f([{}]);`,
+		`Array.prototype[Symbol.iterator] = go; function f([w]) { ${run} } f.apply(null, [[{}]]);`,
+		`function f([{ a: w }]) { ${run} } f([{ a: window }]);`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		`function f([w]) { ${run} } f([{}]);`,
+		`function f([a, w]) { ${run} } f([window, {}]);`,
+		`function f([, w]) { ${run} } f([window, {}]);`,
+		`function f([[w]]) { ${run} } f([[{}]]);`,
+		`function f([w]) { ${run} } f([{}, ...list]);`,
+		`function f([w]) { ${run} } f.apply(null, [[{}]]);`,
+		`function f([a, ...w]) { ${run} } f([1, window]);`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+});
+
+test("bounds repeated argument-flow analysis across eval receiver checks", () => {
+	// Many escaping callbacks sharing a parameter name, many unresolved calls, and many `.eval` checks must finish
+	// promptly and fail closed once the shared budget is exhausted.
+	const callbacks = Array.from({ length: 360 }, (_, i) => `run(function f${i}(w) { return w; });`).join(" ");
+	const evals = Array.from({ length: 40 }, (_, i) => `function g${i}(w) { w.eval('1'); } g${i}({});`).join(" ");
+	const started = performance.now();
+	const verdict = tracedVerdict(`const run = get(); ${callbacks} ${evals}`);
+	const elapsed = performance.now() - started;
+	assert.equal(verdict, true, "exhausted shared budget returns unresolved");
+	assert.ok(elapsed < 5000, `bounded argument-flow analysis took ${elapsed.toFixed(0)}ms`);
+
+	// Cache reuse still invalidates when an owner settles as global.
+	const invalidation = `
+		let target = {};
+		function pass(w) { w.eval('1'); }
+		function wrap() { pass(root); }
+		var root = {};
+		Reflect.set(target, 'root', window);
+		target = window;
+		wrap();
+	`;
+	assert.equal(tracedVerdict(invalidation), true, "cache invalidates when global owner settles");
 });

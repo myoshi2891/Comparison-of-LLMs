@@ -830,7 +830,11 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const key = bracket === undefined ? executable.slice(start, end) : stringValue(bracket + 1, end - 1);
       const accessAt = bracket ?? (isSpacedMemberName(executable, start) ? executable.lastIndexOf(".", start) : -1);
       if (accessAt >= 0 && /^(?:call|apply|bind)$/.test(key)) {
-        asMethod = { end, name: key, isMember: true, invoker, args: argSpans.map(a => a.text), argSpans: [...argSpans] };
+        asMethod = {
+          open, close, start, end, name: key, isMember: true, invoker,
+          hasSpread: writtenSpans.some(a => isSpread(a.text)),
+          args: argSpans.map(a => a.text), argSpans: [...argSpans],
+        };
         invoker = key;
         end = calleeEnd(receiverEnd(accessAt));
         start = identifierRunStart(executable, end - 1);
@@ -1290,13 +1294,15 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     }
     const around = Array.from(calls().values()).filter(call => from < call.open && call.open < pos && pos < call.close);
     for (const call of around) {
-      const index = splitTopLevelCommas(executable.slice(call.open + 1, pos)).length - (/^(?:call|bind)$/.test(call.invoker) ? 2 : 1);
-      for (const fn of scopes) {
-        if (!mayRunFunction(call, fn)) continue;
-        const all = parameters(fn);
-        const isKnown = !call.hasSpread && call.invoker !== "apply";
-        const taken = isKnown ? [all[index] ?? (isSpread(all.at(-1)) ? all.at(-1) : "")] : all;
-        for (const param of taken) parameterNames(param).forEach(name => names.add(name));
+      for (const reading of call.asMethod && !call.target ? [call, call.asMethod] : [call]) {
+        const index = splitTopLevelCommas(executable.slice(call.open + 1, pos)).length - (/^(?:call|bind)$/.test(reading.invoker) ? 2 : 1);
+        for (const fn of scopes) {
+          if (!mayRunFunction(reading, fn)) continue;
+          const all = parameters(fn);
+          const isKnown = !reading.hasSpread && reading.invoker !== "apply";
+          const taken = isKnown ? [all[index] ?? (isSpread(all.at(-1)) ? all.at(-1) : "")] : all;
+          for (const param of taken) parameterNames(param).forEach(name => names.add(name));
+        }
       }
     }
     const key = /^(?:[\p{ID_Continue}$]+|(['"\x60])\s*\1)(?=\s*:)/u.exec(executable.slice(pos, pos + 256));
@@ -1351,6 +1357,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (call.name === "" || mayHoldUnknownFunction(call.name)) return false;
     const definitions = scopes.map(fn => describeFunction(fn).definition).filter(definition => definition?.name === call.name);
     if (!call.isMember) return !mayBeReplaced(call.name) && definitions.some(({ at, isMember }) => !isMember && isInBlockOf(at, call.open));
+    if (!isSpacedMemberName(executable, call.start)) return false;
     // The plain name before the dot of the member at `at`.
     const ownerOf = at => {
       const end = receiverEnd(executable.lastIndexOf(".", at));
@@ -1398,9 +1405,38 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return owner;
   };
 
+  const isInlineFunction = call => {
+    if (call.name !== "") return false;
+    if (executable[call.end - 1] === "}") return true;
+    const group = executable[call.end - 1] === ")" ? parenOpen.get(call.end - 1) : undefined;
+    if (group === undefined || calls().has(group)) return false;
+    const { lo, hi } = stripOuterParensSpan(executable, group, call.end, parenClose);
+    return isFunctionValue(executable.slice(lo, hi));
+  };
+
+  // Whether the script may replace `Function.prototype.apply` or define a custom `apply` on a function.
+  let customApplyCache = null;
+  const mayOverrideApply = () => customApplyCache ??=
+    memberWrites("apply").length > 0 ||
+    definingCalls().some(defining => maySetProperty(defining, "apply")) ||
+    mentionsOf("apply").some(mention => isDeleted(mentionEnd(mention))) ||
+    memberWrites("__proto__").length > 0 ||
+    mentionsOf("setPrototypeOf").length > 0;
+
+  // Whether a call with `invoker === "apply"` is certain to invoke built-in `Reflect.apply` or
+  // `Function.prototype.apply` rather than a custom `apply` method.
+  const isBuiltInApply = call => {
+    if (call.invoker !== "apply") return false;
+    if (call.target) return true;
+    if (mayOverrideApply()) return false;
+    if (isInlineFunction(call)) return true;
+    if (!runsOwnFunction(call)) return false;
+    return scopes.filter(fn => mayRunFunction(call, fn)).every(fn => traceEscapes(fn).length === 0);
+  };
+
   // Whether a call only reads the elements of the object it is given as the argument at `index`.
   const onlyReadsList = (call, index) => {
-    if (call.invoker === "apply" && index === (call.target ? 2 : 1)) return true;
+    if (isBuiltInApply(call) && index === (call.target ? 2 : 1)) return true;
     if (scopes.some(fn => describeFunction(fn).names.has(call.name))) return false;
     if (/^(?:call|apply)$/.test(call.invoker) && index === 0) return /^(?:slice|concat|join|indexOf|lastIndexOf|includes)$/.test(call.name);
     return call.invoker === "" &&
@@ -1426,8 +1462,15 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const indexIn = call => splitTopLevelCommas(executable.slice(call.open + 1, pos)).length - 1;
       const inner = flow.calls.reduce((last, call) => (last && last.open > call.open ? last : call), null);
       if (inner && onlyReadsList(inner, indexIn(inner))) continue;
+      // When `.apply` may run a custom method, check the ordinary-method reading rather than the receiver function.
+      const sharesInCall = call => {
+        if (call.invoker === "apply" && !isBuiltInApply(call)) {
+          return indexIn(call) === 0 || !call.asMethod || !runsOwnFunction(call.asMethod);
+        }
+        return !runsOwnFunction(call) || (call.invoker !== "" && indexIn(call) === 0);
+      };
       // As a receiver it is the `this` of the function, which is not looked at.
-      isShared ||= flow.owners.some(isSharedOwner) || flow.calls.some(call => !runsOwnFunction(call) || (call.invoker !== "" && indexIn(call) === 0));
+      isShared ||= flow.owners.some(isSharedOwner) || flow.calls.some(sharesInCall);
       isReturned ||= flow.places.length > 0;
       flow.places.forEach(place => places.add(place));
       for (const name of flow.names) {
@@ -1461,35 +1504,161 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     });
   };
 
+  const stripTopLevelDefault = text => {
+    let depth = 0;
+    for (let k = 0; k < text.length; k++) {
+      const ch = text[k];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth--;
+      else if (depth === 0 && ch === "=" && text[k + 1] !== "=" && text[k + 1] !== ">") {
+        return { lhs: text.slice(0, k).trim(), hasDefault: true };
+      }
+    }
+    return { lhs: text.trim(), hasDefault: false };
+  };
+
+  // Path of array-destructuring indices leading to `name`, or null when the binding cannot be resolved purely via
+  // nested array destructuring without defaults.
+  const arrayPatternPath = (pattern, name) => {
+    const { lhs, hasDefault } = stripTopLevelDefault(pattern);
+    if (lhs === name) return { kind: "direct", indices: [] };
+    const rest = /^\.\.\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)$/u.exec(lhs);
+    if (rest?.[1] === name) return { kind: "rest", indices: [] };
+    if (hasDefault || !lhs.startsWith("[") || findMatchingClose(lhs, 0, "[", "]") !== lhs.length - 1) return null;
+    const items = splitTopLevelCommas(lhs.slice(1, -1));
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!collectDeclaredBindings(item, 0, false, false).some(b => b.name === name)) continue;
+      const trimmed = item.trim();
+      if (trimmed.startsWith("...")) {
+        const restName = /^\.\.\.\s*([\p{ID_Start}$_][\p{ID_Continue}$]*)$/u.exec(trimmed);
+        return restName?.[1] === name ? { kind: "rest", indices: [] } : null;
+      }
+      if (stripTopLevelDefault(item).hasDefault) return null;
+      const sub = arrayPatternPath(item, name);
+      return sub ? { kind: sub.kind, indices: [i, ...sub.indices] } : null;
+    }
+    return null;
+  };
+
+  // Resolve an argument span against a parameter pattern. Array destructuring uses the argument's iterator, so
+  // elements are extracted only when the argument is a fresh array literal and the array iterator cannot be replaced.
+  const bindPatternSpan = (span, path) => {
+    if (!path) return "...pattern";
+    if (path.kind === "rest") return "[]";
+    if (path.indices.length === 0) return span.text;
+    if (mayReplaceArrayIterator()) return "...pattern";
+    let current = span;
+    for (const elemIndex of path.indices) {
+      if (!current || isSpread(current.text) || current.text === ARRAY_HOLE) return "...pattern";
+      const elements = arrayElementSpans(current.from, current.to);
+      if (elements === null) return "...pattern";
+      const expanded = expandSpreadSpans(elements, false);
+      const spreadAt = expanded.findIndex(el => isSpread(el.text));
+      if (spreadAt >= 0 && spreadAt <= elemIndex) return "...pattern";
+      if (elemIndex >= expanded.length) return "";
+      current = expanded[elemIndex];
+    }
+    return current.text;
+  };
+
+  // Index functions by declared parameter name once per tracer to avoid rescanning all scopes on every lookup.
+  let parameterScopeCache = null;
+  const parameterScopes = name => {
+    if (!parameterScopeCache) {
+      parameterScopeCache = new Map();
+      for (const fn of scopes) {
+        for (const [index, param] of parameters(fn).entries()) {
+          for (const binding of collectDeclaredBindings(param, 0, false, false)) {
+            const entry = { fn, index, param };
+            if (parameterScopeCache.has(binding.name)) parameterScopeCache.get(binding.name).push(entry);
+            else parameterScopeCache.set(binding.name, [entry]);
+          }
+        }
+      }
+    }
+    return parameterScopeCache.get(name) ?? [];
+  };
+
+  // Pre-indexed views over `callReadings()` so `argumentsFor` only visits calls that can match `fn`.
+  let callIndexCache = null;
+  const callIndex = () => {
+    if (!callIndexCache) {
+      const byName = new Map();
+      const byComputedOn = new Map();
+      const member = [];
+      for (const call of callReadings()) {
+        if (byName.has(call.name)) byName.get(call.name).push(call);
+        else byName.set(call.name, [call]);
+        if (call.computedOn !== undefined) {
+          if (byComputedOn.has(call.computedOn)) byComputedOn.get(call.computedOn).push(call);
+          else byComputedOn.set(call.computedOn, [call]);
+        }
+        if (call.isMember) member.push(call);
+      }
+      callIndexCache = { byName, byComputedOn, member };
+    }
+    return callIndexCache;
+  };
+  let unresolvedCallCache = null;
+  const unresolvedCalls = () => unresolvedCallCache ??= callReadings().filter(isUnresolvedCall);
+
+  // Shared work budget across `.eval` receiver checks so repeated scope/call scans cannot grow without bound.
+  const MAX_ARGUMENT_FLOW_WORK = 100000;
+  let argumentFlowWork = 0;
+  const spendArgumentFlowWork = (cost = 1) => (argumentFlowWork += cost) > MAX_ARGUMENT_FLOW_WORK;
+
   // The values that may reach the parameter `name` of `fn`: those `given` in a call of it, and those `relayed` by other
-  // code, which may take them out of a promise first, as `then` does.
-  const argumentsFor = (fn, name) => {
-    const index = parameters(fn).findIndex(param => collectDeclaredBindings(param, 0, false, false).some(b => b.name === name));
-    if (index < 0) return { given: [], relayed: [] };
+  // code, which may take them out of a promise first, as `then` does. Returns null when the shared work budget runs out.
+  const argumentsForCache = new Map();
+  const argumentsFor = (fn, name, entry = null) => {
+    const resolved = entry ?? parameterScopes(name).find(item => item.fn === fn);
+    if (!resolved) return { given: [], relayed: [] };
+    const { index, param } = resolved;
+    const cacheKey = `${fn.start}:${fn.body}:${index}:${name}`;
+    if (argumentsForCache.has(cacheKey)) return argumentsForCache.get(cacheKey);
+    const path = arrayPatternPath(param, name);
+    const isPattern = !path || path.kind !== "direct" || path.indices.length > 0;
+    const bindSpan = span => (isPattern ? bindPatternSpan(span, path) : span.text);
     const { names, hasUnknownName, isInvoked } = describeFunction(fn);
     const escapes = traceEscapes(fn);
+    const { byName, byComputedOn, member } = callIndex();
+    const candidates = new Set();
+    for (const ownName of names) {
+      for (const call of byName.get(ownName) ?? []) candidates.add(call);
+      for (const call of byComputedOn.get(ownName) ?? []) candidates.add(call);
+    }
+    for (const call of byName.get("") ?? []) candidates.add(call);
+    if (hasUnknownName) for (const call of member) candidates.add(call);
+    if (escapes.length > 0) for (const call of unresolvedCalls()) candidates.add(call);
     // `bind` may fill the first parameters, which moves the arguments of a later call.
-    const isShifted = escapes.length > 0 && callReadings().some(call =>
+    const isShifted = escapes.length > 0 && Array.from(candidates).some(call =>
       names.has(call.computedOn) || (call.invoker === "bind" && (names.has(call.name) || isInvoked(call))));
     const given = [];
-    const relayed = escapes.flatMap(argumentsBeside);
-    for (const call of callReadings()) {
+    const rawRelayed = escapes.flatMap(argumentsBeside);
+    const relayed = isPattern
+      ? rawRelayed.map(value => (path?.kind === "rest" ? "[]" : value.trim() === "" ? "" : "...pattern"))
+      : rawRelayed;
+    for (const call of candidates) {
+      if (spendArgumentFlowWork()) return null;
       // The unknown key may be `call` or `apply`, which move the arguments.
-      if (names.has(call.computedOn)) given.push(...call.args);
+      if (names.has(call.computedOn)) given.push(...call.argSpans.map(bindSpan));
       const isDirect = names.has(call.name) || isInvoked(call);
       const values = isDirect ? given : relayed;
       // A method whose name is not known may be the one that any member call runs.
       if (!isDirect && !(hasUnknownName && call.isMember) && (escapes.length === 0 || !isUnresolvedCall(call))) continue;
       const spread = call.args.findIndex(isSpread);
       // An unknown list can hold any of the arguments from its place on.
-      if (spread >= 0 && spread <= index) values.push(call.args[spread]);
-      else values.push(...call.args.slice(isDirect || !isShifted ? index : 0, index + 1));
-      // A parameter without an argument has no value.
-      if (isDirect && spread < 0 && call.args.length <= index) values.push("");
+      if (spread >= 0 && spread <= index) values.push(bindSpan(call.argSpans[spread]));
+      else values.push(...call.argSpans.slice(isDirect || !isShifted ? index : 0, index + 1).map(bindSpan));
+      // A parameter without an argument has no value (or `[]` for a rest parameter).
+      if (isDirect && spread < 0 && call.args.length <= index) values.push(path?.kind === "rest" ? "[]" : "");
     }
     // Without an argument, `arguments` has no element for the parameter.
     if (escapes.length > 0 || given.length === 0 || given.some(value => value !== "")) given.push(...argumentsWrites(fn, index));
-    return { given, relayed };
+    const result = { given, relayed };
+    argumentsForCache.set(cacheKey, result);
+    return result;
   };
 
   // The dot or opening bracket of the member whose name ends at `end`, or -1 for another expression.
@@ -1596,7 +1765,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
           if (!owner.answer) continue;
           isChanged = true;
           // Where values go was looked at with the old answer.
-          for (const cache of [flowCache, traceCache, unknownValueCache, calledCache, argumentsHolderCache]) cache.clear();
+          unresolvedCallCache = null;
+          for (const cache of [flowCache, traceCache, unknownValueCache, calledCache, argumentsHolderCache, argumentsForCache]) cache.clear();
         }
       }
       for (const owner of owners.values()) owner.isSettled = true;
@@ -1870,6 +2040,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
    * using `onMethod`.
    */
   const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal) => {
+    if (argumentFlowWork > MAX_ARGUMENT_FLOW_WORK) return true;
     // The names to look at the values of, and the functions to look at what they return. `await` also gives what a
     // promise holds, so a source that was only queued without it is queued again.
     const queue = [];
@@ -2153,7 +2324,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (isGlobal(expression, 0, exprAt)) return true;
     // Names and functions queued while iterating are visited too.
     for (const { source, depth, isAwaited } of queue) {
-      if (depth >= MAX_ALIAS_PROOF_DEPTH) return true;
+      if (depth >= MAX_ALIAS_PROOF_DEPTH || spendArgumentFlowWork()) return true;
       if (typeof source !== "string") {
         const fn = source.constructed ?? source;
         const { isAsync, isGenerator } = describeFunction(fn);
@@ -2193,8 +2364,11 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         }
         if (mayDefineGlobal(source)) return true;
       }
-      for (const fn of scopes) {
-        const { given, relayed } = argumentsFor(fn, source);
+      for (const entry of parameterScopes(source)) {
+        if (spendArgumentFlowWork()) return true;
+        const result = argumentsFor(entry.fn, source, entry);
+        if (result === null) return true;
+        const { given, relayed } = result;
         if (given.some(value => isGlobal(value, depth + 1, -1, isAwaited))) return true;
         if (relayed.some(value => isGlobal(value, depth + 1, -1, Math.max(isAwaited, MAY_BE_AWAITED)))) return true;
       }
