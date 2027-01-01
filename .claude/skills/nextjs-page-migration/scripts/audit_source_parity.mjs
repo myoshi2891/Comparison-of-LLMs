@@ -1946,6 +1946,13 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       !splitTopLevelCommas(value.slice(1, -1)).some(member => /^\s*(?:\.\.\.|\[)/.test(member));
   };
 
+  // Whether the script may write the property `name`: as a member, as a variable of the global object, or by a call that
+  // defines it there.
+  const mayWriteProperty = name => memberWrites(name).length > 0 ||
+    (variableWrites(name).length > 0 && mayBeGlobalVariable(name) &&
+      !(isModule && declarationsOf(name).some(({ at }) => braceAround(at) < 0))) ||
+    mayDefineGlobal(name);
+
   // The object that `text` reads one of the global object's own names from: `root` in `root.window`, or undefined for any
   // other expression. String contents are masked, so a quoted key of the same length looks the same. It is read from the
   // source in the expression at `from`, if that is known. A member that the script writes, also by a key that is not known,
@@ -1972,7 +1979,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       for (let at = executable.indexOf(path, from); at >= 0 && at <= last; at = executable.indexOf(path, at + 1)) {
         if (referenceStart(at + path.length) === at) keys.push(nameBefore(at + path.length)?.value);
       }
-      if (keys.length > 0 && keys.every(key => !SELF_NAMES.includes(key) && memberWrites(key).length === 0)) return undefined;
+      if (keys.length > 0 && keys.every(key => !SELF_NAMES.includes(key) && !mayWriteProperty(key))) return undefined;
     }
     // In `new C().self` it is the new object, and `new lib.self` runs a member of `lib`.
     return lead === "" || owner === undefined ? owner : owner.endsWith(")") ? lead + owner : undefined;
@@ -2458,7 +2465,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     };
     // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
     // of the script to look at the values it returns. For `new` (`isConstructed`), `this` and a value that is no object give
-    // the new object. `from` is where the expression is written, also where `this` in it is not looked at (`at` is -1).
+    // the new object. `from` is where the expression is written, also where `this` in it is not looked at (`at` is -1). It
+    // tells whether `await` is the operator there.
     const isGlobal = (text, depth, at = -1, isAwaited = NOT_AWAITED, isConstructed = false, invocation = null, from = at) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
@@ -2470,9 +2478,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         return isAwaited && isAwaitedObjectGlobal(value, depth, at);
       }
       if (namesGlobalObject(value)) return true;
-      const operands = resultOperands(value, isAwaited, isAwaitContext(at));
+      const operands = resultOperands(value, isAwaited, isAwaitContext(from));
       if (operands === null) return true;
-      const isMissing = ({ operand }) => /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)?$/u.test(operand) &&
+      // An empty operand of an expression that is not empty is a masked regular expression, not a missing value.
+      const isMissing = ({ operand }) => (operand === "" ? value === "" : /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)$/u.test(operand)) &&
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
       if (thisAt >= 0 && !isConstructed && operands.some(isMissing)) return true;
       for (const { operand, isAwaited: awaited } of operands) {

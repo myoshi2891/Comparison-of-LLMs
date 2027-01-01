@@ -9288,3 +9288,58 @@ test("awaits a regular expression, which is masked to spaces, as an object that 
 	// 非同期関数の外の await は変数の名前で、正規表現を待つ式ではない。
 	assert.equal(tracedVerdict(`${f} ${write} const await = {}; const g = await; g.eval('1');`), false, "identifier");
 });
+
+test("keeps a quoted member unresolved when a variable or a call may write it on the global object", () => {
+	const use = `function f(p) { p.eval('1'); } use(root["window"]); f(root["parser"]);`;
+	const root = "var root = window;";
+	for (const body of [
+		`var parser = window; ${root} ${use}`,
+		`parser = window; ${root} ${use}`,
+		`function parser() {} ${root} ${use} parser = window;`,
+		`${root} Object.assign(root, { parser: window }); ${use}`,
+		`${root} Object.assign(root, other); ${use}`,
+		`${root} Object.defineProperty(root, "parser", { value: window }); ${use}`,
+		`${root} Object.defineProperties(root, { parser: { value: window } }); ${use}`,
+		`${root} Reflect.set(root, "parser", window); ${use}`,
+		`${root} Reflect.set({}, "parser", window, root); ${use}`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		// グローバルオブジェクトのプロパティにならない変数と、ほかのオブジェクトやほかの名前への書き込み。
+		`function q() { let parser = window; return 1; } ${root} ${use}`,
+		`function q() { var parser = window; return 1; } ${root} ${use}`,
+		`${root} Object.assign({}, { parser: window }); ${use}`,
+		`${root} Object.defineProperty({}, "parser", { value: window }); ${use}`,
+		`${root} Reflect.set(root, "other", window); ${use}`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	// モジュールの最上位の変数は、グローバルオブジェクトのプロパティにならない。
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; var parser = window; ${root} ${use} ${TRACER_USE}`, true), false, "module variable");
+});
+
+test("does not take an awaited regular expression for a missing receiver", () => {
+	const self = "function s() { return this; }";
+	const run = "g.eval('1');";
+	const go = receiver => `${self} async function go() { const g = s.call(${receiver}); ${run} } go();`;
+	for (const receiver of ["await /x/", "await (/x/)", "ok ? await /x/ : {}", "ok ? /x/ : {}"]) {
+		assert.equal(tracedVerdict(go(receiver)), false, `regular expression: ${receiver}`);
+		assert.equal(tracedVerdict(`const o = { m() { this.eval('1'); } }; async function go() { o.m.call(${receiver}); }`), false, `method: ${receiver}`);
+	}
+	for (const receiver of ["", "await null", "await undefined", "await void 0", "ok ? await /x/ : null"]) {
+		assert.equal(tracedVerdict(go(receiver)), true, `missing: ${receiver}`);
+	}
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	assert.equal(tracedVerdict(`${write} ${go("await /x/")}`), true, "inherited then");
+});
+
+test("tells from where an argument is written whether await in it is a name", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	assert.equal(tracedVerdict(`${f} ${write} const await = {}; f(await);`), false, "identifier argument");
+	assert.equal(tracedVerdict(`${f} ${write} function h(p) { f(p); } const await = {}; h(await);`), false, "relayed identifier argument");
+	assert.equal(tracedVerdict(`${f} ${write} const await = window; f(await);`), true, "identifier that holds the global object");
+	assert.equal(tracedVerdict(`${f} ${write} async function go() { f(await /x/); }`), true, "awaited regular expression");
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${f} ${write} f(await /x/); ${TRACER_USE}`, true), true, "module");
+});
