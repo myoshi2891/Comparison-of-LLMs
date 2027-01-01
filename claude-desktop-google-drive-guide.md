@@ -305,7 +305,7 @@ flowchart LR
 | 項目 | 内容 |
 |---|---|
 | 共有プロジェクト | Drive からの追加は**非公開プロジェクトのみ** |
-| 同期 | Drive 側の変更は定期的に反映。大きいプロジェクトでは数時間かかることがある |
+| 同期 | Drive 側の変更は、**プロジェクトを開いたとき**に定期的に反映される。開いたままのプロジェクトには、最近の変更が反映されていないことがあるため、開き直して確認する。大きいプロジェクトでは数時間かかることがある |
 | 変換形式 | ドキュメントは Markdown、スプレッドシートは全タブを CSV、スライドはテキスト |
 | RAG | 知識量が増えると自動で検索方式に切り替わり、容量が最大約10倍になる |
 | 新版プロジェクト | ベータ版が順次展開中で、画面や挙動が異なる場合がある |
@@ -447,6 +447,7 @@ flowchart LR
 - [ ] 仕事の情報は、会社が許可したアカウントとプランで扱う
 - [ ] 共有・削除系は Always ask か Blocked にした
 - [ ] 出所が不明なファイルを読ませる前に、書き込み権限と、画面にある Web 関連の設定(**Web search**、コード実行とその外部通信、組み込みブラウザ、Claude in Chrome)を OFF にする。Web search を OFF にできない場合は読ませない。**これらを OFF にしても web fetch の経路は閉じない**ため、自分が共有していない URL の取得は拒否する(下の説明を参照)
+- [ ] 出所が不明なファイルを開く前に、コンピュータ操作(**Enable computer use**)を OFF にし、OFF になったことを確認する。個人向けプランでは **Settings > Capabilities**(項目がない場合は **Settings > System**)、Team / Enterprise では Owner が **Organization settings > Capabilities** で設定する。**OFF を確認できない場合は、そのセッションではファイルを開かない**
 - [ ] 使わないコネクタは、チャットごとに OFF にする
 - [ ] 承認画面では、対象ファイルと共有先を読んでから許可する
 - [ ] 依頼していない操作を始めたら、すぐに停止する
@@ -572,6 +573,7 @@ sequenceDiagram
 | Web 検索の ON / OFF | https://support.claude.com/en/articles/10684626 |
 | Web のリンクを開くときの確認 | https://claude.com/docs/cowork/guide/web-links.md |
 | コード実行と通信の設定 | https://support.claude.com/en/articles/12111783 |
+| コンピュータ操作の ON / OFF | https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork |
 | 組み込みブラウザ | https://support.claude.com/en/articles/16607400 |
 | 組み込みブラウザの管理者設定 | https://claude.com/docs/cowork/browser-setup |
 | プロジェクト | https://support.claude.com/en/articles/9517075 |

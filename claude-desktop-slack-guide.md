@@ -387,6 +387,17 @@ Claude Codeのセッション内では次のコマンドです。
 
 起動後、ブラウザでSlackへの認証を行います。
 
+### 投稿の承認を確認する
+
+Step 3の **Always ask** は、チャットとCoworkでコネクタを使うときの設定です。**Claude Codeのセッションでは、プラグイン経由の呼び出しは、この設定では確認されません**。Claude Codeでは、次の2つを確認してください。
+
+- **権限モード**: Autoなどのモードでは、確認なしで実行されることがあります。
+- **保存済みのルール**: `/permissions` を開き、Slackの書き込みツール(送信、予約送信、リアクション、Canvasの作成と更新)が **Allow** に入っていないことを確認します。書き込みツールは **Ask** に登録し、そのままにします。
+
+プラグインのツール名は `mcp__plugin_slack_slack__` で始まります。続くツール名は、`/mcp` でSlackのサーバーを開いて確認してください。
+
+**Always ask** に頼る前に、テスト用のチャンネルで、同じ投稿をデスクトップ版のチャットとCodeのセッションで1回ずつ試します。両方で送信前に確認が出ることを確かめてください。
+
 ### 依頼の例
 
 ```markdown
@@ -592,6 +603,8 @@ flowchart TD
 | 定期タスク(ドキュメント) | https://claude.com/docs/cowork/scheduled-tasks |
 | 定期タスク(ヘルプ) | https://support.claude.com/en/articles/13854387 |
 | 安全な使い方 | https://claude.com/docs/cowork/safety |
+| Claude Codeの権限ルール | https://code.claude.com/docs/en/permissions |
+| Claude CodeのMCPとプラグインのツール名 | https://code.claude.com/docs/en/mcp |
 | Claude Tag GA発表 | https://claude.com/resources/articles/claude-tag-generally-available-in-slack |
 | Claude Tag概要 | https://claude.com/docs/claude-tag/overview |
 | Claude Tagの良い習慣 | https://claude.com/docs/claude-tag/users/good-habits.md |
