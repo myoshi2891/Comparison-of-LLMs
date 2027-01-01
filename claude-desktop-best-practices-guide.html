@@ -251,10 +251,12 @@
         }
         nav {
           transform: translateX(-100%);
+          visibility: hidden;
           z-index: 2;
         }
         nav.open {
           transform: none;
+          visibility: visible;
         }
         main {
           margin-left: 0;
@@ -505,7 +507,10 @@ sudo apt update &amp;&amp; sudo apt install claude-desktop
             </tr>
             <tr>
               <td>更新(Linux)</td>
-              <td><code>sudo apt update &amp;&amp; sudo apt upgrade</code></td>
+              <td>
+                <code>sudo apt update &amp;&amp; sudo apt install --only-upgrade claude-desktop</code
+                >(ほかのパッケージは更新しません)
+              </td>
             </tr>
             <tr>
               <td>チャンネル切替(Mac / Windows)</td>
@@ -562,7 +567,10 @@ sudo apt update &amp;&amp; sudo apt install claude-desktop
             </tr>
             <tr>
               <td>Team組織の期限</td>
-              <td>2027年2月1日に分離版が終了予定 <a class="cite" href="#refs">[S3]</a></td>
+              <td>
+                2027年2月1日に分離版が終了予定。ゼロデータ保持(ZDR)の組織は、この期限の対象外
+                <a class="cite" href="#refs">[S3]</a>
+              </td>
             </tr>
             <tr>
               <td>Codeタブ</td>
@@ -1589,25 +1597,48 @@ description: 成果物を提出する前の確認手順。
       <h2 id="最終チェックリスト">最終チェックリスト</h2>
       <p><strong>始める前</strong></p>
       <ul>
-        <li class="chk"><input type="checkbox" /> 公式サイトからインストールした</li>
-        <li class="chk"><input type="checkbox" /> 自分の画面タイプとプランを確認した</li>
         <li class="chk">
-          <input type="checkbox" /> 新しい会話のたびに、権限モードを Manual にしている
+          <input type="checkbox" id="check-1" />
+          <label for="check-1">公式サイトからインストールした</label>
         </li>
-        <li class="chk"><input type="checkbox" /> 作業専用フォルダとバックアップを用意した</li>
+        <li class="chk">
+          <input type="checkbox" id="check-2" />
+          <label for="check-2">自分の画面タイプとプランを確認した</label>
+        </li>
+        <li class="chk">
+          <input type="checkbox" id="check-3" />
+          <label for="check-3">新しい会話のたびに、権限モードを Manual にしている</label>
+        </li>
+        <li class="chk">
+          <input type="checkbox" id="check-4" />
+          <label for="check-4">作業専用フォルダとバックアップを用意した</label>
+        </li>
       </ul>
       <p><strong>依頼するとき</strong></p>
       <ul>
-        <li class="chk"><input type="checkbox" /> 目的、成果物、材料、制約、完了条件を書いた</li>
-        <li class="chk"><input type="checkbox" /> 大きな作業では、先に計画を確認した</li>
+        <li class="chk">
+          <input type="checkbox" id="check-5" />
+          <label for="check-5">目的、成果物、材料、制約、完了条件を書いた</label>
+        </li>
+        <li class="chk">
+          <input type="checkbox" id="check-6" />
+          <label for="check-6">大きな作業では、先に計画を確認した</label>
+        </li>
       </ul>
       <p><strong>終わったあと</strong></p>
       <ul>
-        <li class="chk"><input type="checkbox" /> 成果物を自分の目で確認した</li>
         <li class="chk">
-          <input type="checkbox" /> 貼り付けた数値の単位が変わっていないか確認した
+          <input type="checkbox" id="check-7" />
+          <label for="check-7">成果物を自分の目で確認した</label>
         </li>
-        <li class="chk"><input type="checkbox" /> 不要な権限、コネクタ、定期タスクを停止した</li>
+        <li class="chk">
+          <input type="checkbox" id="check-8" />
+          <label for="check-8">貼り付けた数値の単位が変わっていないか確認した</label>
+        </li>
+        <li class="chk">
+          <input type="checkbox" id="check-9" />
+          <label for="check-9">不要な権限、コネクタ、定期タスクを停止した</label>
+        </li>
       </ul>
       <h3 id="1週間の練習プラン">1週間の練習プラン</h3>
       <div class="table-wrap">
@@ -1900,20 +1931,28 @@ description: 成果物を提出する前の確認手順。
             await mermaid.render(id + 'svg', e.textContent)
           ).svg;
         }
+        // 図の描画で見出しの位置が変わる。
+        markSection();
       })();
       const links = [...document.querySelectorAll('nav a')],
         nav = document.querySelector('nav');
-      const io = new IntersectionObserver(
-        (es) =>
-          es.forEach((x) => {
-            if (x.isIntersecting)
-              links.forEach((a) =>
-                a.classList.toggle('on', decodeURIComponent(a.hash.slice(1)) === x.target.id),
-              );
-          }),
-        { rootMargin: '-10% 0px -80% 0px' },
+      const heads = [...document.querySelectorAll('h2')];
+      // 表示中の章は、画面上端の近くまで来た最後の見出しの章。最下部では最後の章とする。
+      function markSection() {
+        const line = Math.max(80, innerHeight * 0.2);
+        const root = document.documentElement;
+        const isEnd = scrollY > 0 && scrollY + innerHeight >= root.scrollHeight - 2;
+        const current = isEnd
+          ? heads.at(-1)
+          : heads.findLast((h) => h.getBoundingClientRect().top <= line);
+        links.forEach((a) =>
+          a.classList.toggle('on', decodeURIComponent(a.hash.slice(1)) === current?.id),
+        );
+      }
+      ['scroll', 'resize', 'load'].forEach((type) =>
+        addEventListener(type, markSection, { passive: true }),
       );
-      document.querySelectorAll('h2').forEach((e) => io.observe(e));
+      markSection();
       document.querySelector('button').onclick = () => nav.classList.toggle('open');
       links.forEach((a) => (a.onclick = () => nav.classList.remove('open')));
       document

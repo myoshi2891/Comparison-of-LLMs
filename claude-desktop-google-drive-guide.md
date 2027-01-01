@@ -447,7 +447,7 @@ flowchart LR
 - [ ] 仕事の情報は、会社が許可したアカウントとプランで扱う
 - [ ] 共有・削除系は Always ask か Blocked にした
 - [ ] 出所が不明なファイルを読ませる前に、書き込み権限と、画面にある Web 関連の設定(**Web search**、コード実行とその外部通信、組み込みブラウザ、Claude in Chrome)を OFF にする。Web search を OFF にできない場合は読ませない。**これらを OFF にしても web fetch の経路は閉じない**ため、自分が共有していない URL の取得は拒否する(下の説明を参照)
-- [ ] 出所が不明なファイルを開く前に、コンピュータ操作(**Enable computer use**)を OFF にし、OFF になったことを確認する。個人向けプランでは **Settings > Capabilities**(項目がない場合は **Settings > System**)、Team / Enterprise では Owner が **Organization settings > Capabilities** で設定する。**OFF を確認できない場合は、そのセッションではファイルを開かない**
+- [ ] 出所が不明なファイルを開く前に、コンピュータ操作(**Enable computer use**)を OFF にし、OFF になったことを確認する。個人向けプランでは **Settings > Capabilities**(項目がない場合は **Settings > System**)、Team / Enterprise では、まず自分のデスクトップアプリの同じ場所で OFF にし、そのうえで Owner に **Organization settings > Capabilities** での OFF を依頼する。**OFF を確認できない場合は、そのセッションではファイルを開かない**
 - [ ] 使わないコネクタは、チャットごとに OFF にする
 - [ ] 承認画面では、対象ファイルと共有先を読んでから許可する
 - [ ] 依頼していない操作を始めたら、すぐに停止する
