@@ -484,6 +484,11 @@ class TestOpenAI:
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 / 1K tokens)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($TBD)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input: (USD $)</p>",
+            # 単位が別のテーブルセルに分割されている並び（後ろに別セルが続いてもセル境界で閉じる）。
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per hour</td><td>Output</td><td>$19.00</td></tr></table>"
+            "<p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p>"
+            "<table><tr><td>{name}</td><td>Output</td><td>$1.05</td><td>/ hour</td><td>Notes</td></tr></table>",
             # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
             "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
@@ -680,6 +685,10 @@ class TestOpenAI:
             ("<div><h2>Batch</h2><style>/* Input $1 Output $2 */</style></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><template><p>Input $1</p><p>Output $2</p></template></div><div>" + _TIER_ROWS + "</div>",
              None),
+            ("<div><h2>Batch</h2><noscript><p>Input $1</p><p>Output $2</p></noscript></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><noscript><p>Input $1</p><p>Output $2</p></noscript></div><div>"
+             + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
             ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
             # hidden 属性の要素とその中身は表示されないため、節の境界判定に含めず Standard 価格を選ぶ。
@@ -917,6 +926,11 @@ class TestOpenAI:
             "<template-card><p>{name} output: $15.10</p></template-card><template></template>",
             # 整形用の空白は、価格を探す範囲を使い切らない。
             "<div>{name}</div>\n" + " " * 100 + "<div>Input: $3.10</div><p>{name} output:" + "&nbsp;" * 30 + "$15.10</p>",
+            # 標準の 100 万トークン単価が td セル内にある場合は引き続き採用する。
+            "<table><tr><td>{name}</td><td>Input</td><td>$3.10 / 1M tokens</td></tr>"
+            "<tr><td>{name}</td><td>Output</td><td>$15.10 / 1M tokens</td></tr></table>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$3.10</td><td>/ 1M tokens</td></tr>"
+            "<tr><td>{name}</td><td>Output</td><td>$15.10</td><td>/ 1M tokens</td></tr></table>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -944,7 +958,7 @@ class TestOpenAI:
             "standard-unit-note", "standard-unit-note-split-divs",
             "next-input-note-after-colon", "next-output-note-after-colon", "next-cached-notes",
             "hidden-heading-template-script", "hidden-heading-style-comment", "hidden-heading-nested-template",
-            "similar-element-names", "formatting-whitespace",
+            "similar-element-names", "formatting-whitespace", "td-standard-per-1m", "td-split-standard-per-1m",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):

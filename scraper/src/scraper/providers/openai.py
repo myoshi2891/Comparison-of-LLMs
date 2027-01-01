@@ -110,17 +110,18 @@ _COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
 _COND_START = rf"{_COND_INTRO}(?={_COND_SEP}{_COND_WORD})"
 _COND_TOKEN = rf"(?!{_COND_START}){_COND_WORD}"
 _UNIT_CONDITION = rf"(?:{_COND_START}{_COND_SEP})+{_COND_TOKEN}(?:{_COND_SEP}{_COND_TOKEN}){{0,5}}+"
-_UNIT_QUALIFIER = rf"(?:(?!{_BLOCK_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
+_UNIT_END_TAG = rf"{_BLOCK_TAG}|</?t[dh]\b"
+_UNIT_QUALIFIER = rf"(?:(?!{_UNIT_END_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
 _UNIT_SUFFIX = (
     rf"{_UNIT_QUALIFIER}*+"
     rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+){{0,6}}"
-    rf"(?:(?!{_BLOCK_TAG})(?:[.;。]|&#?\w+;|<[^<>]*>|\s))*"
+    rf"(?:(?!{_UNIT_END_TAG})(?:[.;。]|&#?\w+;|<[^<>]*>|\s))*"
 )
 _UNIT_BLOCK = (
     rf"(?:(?!{RECORD_END_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\())*(?={_OTHER_UNIT})"
     rf"(?:(?:{_ONE_WORD_UNIT}|{_UNIT_TEXT}{{0,40}}?{_UNIT_NOUN})"
     rf"{_UNIT_SUFFIX}"
-    rf"{_BLOCK_TAG}|{_UNIT_TEXT}{{41}})"
+    rf"{_UNIT_END_TAG}|{_UNIT_TEXT}{{41}})"
 )
 _INLINE_SP = rf"(?:(?!{_BLOCK_TAG}|</?t[dh]\b)(?:\s|&nbsp;|<[^<>]*>))*"
 # 金額の $ の前に付く通貨の表記（"USD $15.10"・"US$15.10"）。
@@ -163,7 +164,7 @@ _NEXT_MODEL_GAP = (
 
 _HEADING = re.compile(r"<h([1-6])\b[^<>]*>(.*?)</h\1\s*>", re.IGNORECASE | re.DOTALL)
 # 画面に表示されない、コメントとスクリプトなどの要素の全体。template は、内側に別の template がないもの。
-_HIDDEN = re.compile(r"<!--.*?-->|<(script|style)(?=[\s/>]).*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_HIDDEN = re.compile(r"<!--.*?-->|<(script|style|noscript)(?=[\s/>]).*?</\1\s*>", re.IGNORECASE | re.DOTALL)
 _INNER_TEMPLATE = re.compile(
     r"<template(?=[\s/>])(?:(?!<template(?=[\s/>])).)*?</template\s*>", re.IGNORECASE | re.DOTALL
 )
