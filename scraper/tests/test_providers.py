@@ -483,6 +483,7 @@ class TestOpenAI:
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 cached)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 / 1K tokens)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($TBD)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($3.10 / 1M<sup>b</sup> images)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input: (USD $)</p>",
             # 単位が別のテーブルセルに分割されている並び（後ろに別セルが続いてもセル境界で閉じる）。
             "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per hour</td><td>Output</td><td>$19.00</td></tr></table>"
@@ -998,6 +999,9 @@ class TestOpenAI:
             "<p>{name} output: $15.10 / 1M tokens Input USD: (USD $<b>3.10</b> )</p><p>{name} input: $3.10</p>",
             "<p>{name} input: $3.10 / 1M tokens Output (text) ( $1,015.10 / 1M tokens)</p><p>{name} output: $15.10</p>",
             "<p>{name} input: $3.10 / 1M tokens Cached input: (text) ($0.31 per million)</p><p>{name} output: $15.10</p>",
+            # 括弧の中の単位に、注記が付いている並び。
+            "<p>{name} output: $15.10 / 1M tokens Input ($3.10 / 1M<sup>b</sup> tokens)</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M<sup>1</sup> Output ($15.10 / 1M<sup><a>b</a>, <a>c</a></sup>)</p><p>{name} output: $15.10</p>",
             # 新しい単位の名前で始まる説明文も、価格の単位ではない。
             "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
             "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
@@ -1073,6 +1077,7 @@ class TestOpenAI:
             "next-tier-tag-in-price", "next-tier-input-tag-in-price", "next-tier-inline-tag",
             "next-input-parenthesized", "next-input-parenthesized-currency", "next-output-parenthesized-unit",
             "next-cached-parenthesized-note",
+            "next-input-parenthesized-annotated-unit", "next-output-parenthesized-annotated-units",
             "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
             "later-block-prose-hyphen", "later-block-prose-note",
             "later-block-prose-session-separate", "later-block-prose-condition-sentence", "later-block-prose-period-and-label",

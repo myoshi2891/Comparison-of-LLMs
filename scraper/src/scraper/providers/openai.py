@@ -171,7 +171,7 @@ def _not_priced_as(label: str) -> str:
         rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
         rf"(?::{_RECORD_SP}{_CURRENCY}(?:\([^()$]*\){_RECORD_SP}{_CURRENCY})?)?"
         rf"(?:\${_INLINE_SP}\.?\d|\({_INLINE_SP}{_CURRENCY}\${_INLINE_SP}\.?\d[\d.,]*{_INLINE_SP}"
-        rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?)?\))))"
+        rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:{_NOTE_REF}{_INLINE_SP})?(?:tokens?\b{_INLINE_SP})?)?\))))"
     )
 
 
