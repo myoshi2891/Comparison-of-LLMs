@@ -1,0 +1,2473 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>デスクトップ版 Claude × Google Drive 活用ガイド(初学者向けベストプラクティス)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css"
+    />
+    <style>
+      :root {
+        --bg: #f3f6fb;
+        --card: #ffffff;
+        --ink: #1c2633;
+        --muted: #4a596d;
+        --line: #d6e1f0;
+        --line-strong: #8ba0bc;
+        --acc: #1a56c4;
+        --acc-d: #103b8c;
+        --soft: #ebf3fe;
+        --head: #f7fafe;
+        --link: #144da8;
+        --link-hover: #0c3378;
+        --warn-bg: #fff8eb;
+        --warn-border: #c47600;
+        --warn-ink: #7a4700;
+        --ok: #146c43;
+        --ok-soft: #e8f5ee;
+        --code-bg: #1e2430;
+        --code-head: #262e3d;
+        --code-border: #384357;
+        --code-ink: #e5eaf3;
+        --shadow: 0 1px 2px rgba(16, 42, 86, 0.05), 0 6px 20px rgba(16, 42, 86, 0.06);
+        --shadow-sm: 0 1px 3px rgba(16, 42, 86, 0.08);
+        --sidebar-w: 296px;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          1rem/1.85 'Noto Sans JP',
+          system-ui,
+          'Hiragino Sans',
+          'Yu Gothic UI',
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--link);
+        text-underline-offset: 3px;
+        text-decoration-thickness: 1.5px;
+      }
+      a:hover {
+        color: var(--link-hover);
+      }
+      :focus-visible {
+        outline: 2.5px solid var(--acc);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      .skip-link {
+        position: fixed;
+        top: -100px;
+        left: 16px;
+        z-index: 40;
+        background: var(--acc);
+        color: #fff;
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-weight: 700;
+        text-decoration: none;
+        box-shadow: var(--shadow);
+      }
+      .skip-link:focus {
+        top: 12px;
+      }
+
+      /* Sidebar TOC */
+      .toc-nav {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: var(--sidebar-w);
+        display: flex;
+        flex-direction: column;
+        background: var(--card);
+        border-right: 1px solid var(--line);
+        box-shadow: var(--shadow);
+        z-index: 20;
+      }
+      .toc-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 18px 16px 14px;
+        border-bottom: 1px solid var(--line);
+        background: linear-gradient(180deg, var(--head), var(--card));
+      }
+      .toc-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .toc-mark {
+        width: 10px;
+        height: 26px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #1a73e8 0%, #1a73e8 50%, #188038 50%, #188038 78%, #f9ab00 78%, #f9ab00 100%);
+        flex-shrink: 0;
+      }
+      .toc-title {
+        font-weight: 700;
+        font-size: 0.92rem;
+        color: var(--acc-d);
+        letter-spacing: 0.02em;
+        line-height: 1.3;
+      }
+      .toc-sub {
+        display: block;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .toc-close {
+        display: none;
+        background: var(--card);
+        color: var(--ink);
+        border: 1px solid var(--line-strong);
+        border-radius: 8px;
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .toc-links {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px 10px 24px;
+        scroll-target-group: auto;
+      }
+      .toc-links a {
+        display: block;
+        padding: 7px 11px;
+        margin: 2px 0;
+        color: var(--ink);
+        text-decoration: none;
+        border-left: 3px solid transparent;
+        border-radius: 0 8px 8px 0;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        transition:
+          background-color 0.15s ease,
+          color 0.15s ease,
+          border-color 0.15s ease;
+      }
+      .toc-links a:hover {
+        background: var(--soft);
+        color: var(--acc-d);
+      }
+      .toc-links a:is(:target-current, .on) {
+        border-left-color: var(--acc);
+        background: var(--soft);
+        color: var(--acc-d);
+        font-weight: 700;
+      }
+
+      /* Mobile menu toggle & backdrop */
+      #menu {
+        display: none;
+      }
+      .nav-backdrop {
+        display: none;
+      }
+
+      /* Main layout */
+      main {
+        margin-left: var(--sidebar-w);
+        min-width: 0;
+        padding-bottom: 56px;
+      }
+      header {
+        position: relative;
+        padding: 44px clamp(20px, 4vw, 56px) 36px;
+        border-bottom: 1px solid var(--line);
+        background:
+          radial-gradient(circle at 92% 8%, rgba(26, 86, 196, 0.12), transparent 44%),
+          radial-gradient(circle at 8% 95%, rgba(24, 128, 56, 0.06), transparent 36%),
+          linear-gradient(135deg, #ffffff 0%, var(--head) 55%, var(--soft) 100%);
+      }
+      header::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 4px;
+        background: linear-gradient(90deg, #1a73e8 0%, #1a73e8 68%, #188038 68%, #188038 86%, #f9ab00 86%, #f9ab00 100%);
+      }
+      .hero-inner {
+        width: 100%;
+      }
+      .hero-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.9);
+        border: 1px solid var(--line);
+        color: var(--acc-d);
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        box-shadow: var(--shadow-sm);
+      }
+      .hero-kicker-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--acc);
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: 'Noto Serif JP', 'Yu Mincho', serif;
+        line-height: 1.42;
+      }
+      h1 {
+        font-size: clamp(1.6rem, 2.7vw, 2.15rem);
+        margin: 0 0 20px;
+        color: var(--acc-d);
+        letter-spacing: 0.01em;
+      }
+      .sections-wrap {
+        width: 100%;
+        padding: 12px clamp(12px, 2vw, 32px) 0;
+      }
+      section {
+        margin: 22px 0;
+        padding: 32px clamp(20px, 3vw, 44px);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+        scroll-margin-top: 20px;
+        overflow-wrap: break-word;
+      }
+      section:focus {
+        outline: none;
+      }
+      section > :last-child {
+        margin-bottom: 0;
+      }
+      h2 {
+        font-size: clamp(1.32rem, 2vw, 1.58rem);
+        margin: 0 0 22px;
+        padding-bottom: 10px;
+        color: var(--ink);
+        border-bottom: 2px solid var(--line);
+        position: relative;
+      }
+      h2::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        bottom: -2px;
+        width: 88px;
+        height: 2px;
+        background: var(--acc);
+      }
+      .step {
+        display: inline-block;
+        font-family: 'Noto Sans JP', sans-serif;
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        background: var(--acc);
+        color: #ffffff;
+        padding: 2px 11px;
+        border-radius: 999px;
+        vertical-align: 0.14em;
+        margin: 0 2px;
+        white-space: nowrap;
+      }
+      h3 {
+        font-size: 1.18rem;
+        margin: 30px 0 12px;
+        padding-left: 12px;
+        border-left: 4px solid var(--acc);
+        color: var(--acc-d);
+      }
+      h2 + h3 {
+        margin-top: 18px;
+      }
+      p {
+        margin: 0.85em 0;
+      }
+      ul,
+      ol {
+        margin: 0.85em 0;
+        padding-left: 1.5em;
+      }
+      li {
+        margin: 0.42em 0;
+      }
+      li::marker {
+        color: var(--acc);
+        font-weight: 700;
+      }
+
+      /* Blockquotes / Callouts */
+      blockquote {
+        margin: 18px 0;
+        padding: 12px 18px;
+        background: var(--soft);
+        border: 1px solid rgba(26, 86, 196, 0.18);
+        border-left: 4px solid var(--acc);
+        border-radius: 0 12px 12px 0;
+        color: var(--ink);
+      }
+      blockquote p {
+        margin: 0;
+      }
+      blockquote.hero-meta {
+        background: rgba(255, 255, 255, 0.88);
+        border-color: var(--line);
+        border-left: 4px solid var(--acc);
+        box-shadow: var(--shadow-sm);
+        font-size: 0.94rem;
+        color: var(--muted);
+      }
+      blockquote.hero-meta strong {
+        color: var(--ink);
+      }
+      blockquote.callout-warn {
+        background: var(--warn-bg);
+        border-color: rgba(196, 118, 0, 0.25);
+        border-left: 4px solid var(--warn-border);
+      }
+      blockquote.callout-warn strong {
+        color: var(--warn-ink);
+      }
+
+      /* Tables */
+      .tw {
+        overflow-x: auto;
+        margin: 16px 0;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: var(--shadow-sm);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 500px;
+        background: var(--card);
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        padding: 10px 14px;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      .tw tr > :first-child {
+        border-left: 0;
+      }
+      .tw tr > :last-child {
+        border-right: 0;
+      }
+      .tw thead tr:first-child > * {
+        border-top: 0;
+      }
+      .tw tbody tr:last-child > * {
+        border-bottom: 0;
+      }
+      th {
+        background: var(--soft);
+        color: var(--acc-d);
+        font-weight: 700;
+        font-size: 0.93rem;
+        white-space: nowrap;
+      }
+      tbody tr:nth-child(even) td {
+        background: var(--head);
+      }
+      tbody tr:hover td {
+        background: var(--soft);
+      }
+
+      /* Inline code & Code blocks */
+      code {
+        font-family: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+        font-size: 0.92em;
+      }
+      :not(pre) > code {
+        background: var(--soft);
+        color: var(--acc-d);
+        border: 1px solid rgba(26, 86, 196, 0.16);
+        padding: 1px 6px;
+        border-radius: 5px;
+        overflow-wrap: anywhere;
+      }
+      .cb {
+        margin: 18px 0;
+        background: var(--code-bg);
+        border: 1px solid var(--code-border);
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: var(--shadow);
+      }
+      .cbh {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 14px;
+        background: var(--code-head);
+        border-bottom: 1px solid var(--code-border);
+      }
+      .cb-lang {
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #c7d5ec;
+      }
+      .copy-btn {
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        border: 1px solid #536480;
+        border-radius: 7px;
+        background: #1b2230;
+        color: #eef3fc;
+        padding: 3px 12px;
+        transition:
+          background-color 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease;
+      }
+      .copy-btn:hover {
+        background: var(--acc);
+        border-color: var(--acc);
+        color: #ffffff;
+      }
+      .copy-btn.copied {
+        background: var(--ok);
+        border-color: var(--ok);
+        color: #ffffff;
+      }
+      pre {
+        margin: 0;
+        overflow-x: auto;
+        background: var(--code-bg);
+      }
+      pre code,
+      pre code.hljs {
+        display: block;
+        padding: 16px 18px;
+        background: var(--code-bg);
+        color: var(--code-ink);
+        font-size: 0.94rem;
+        line-height: 1.75;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      /* Mermaid diagrams */
+      .dg {
+        overflow-x: auto;
+        display: flex;
+        justify-content: safe center;
+        align-items: center;
+        margin: 20px 0;
+        padding: 20px 16px;
+        min-width: 0;
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow-sm);
+      }
+      .dg svg {
+        flex-shrink: 0;
+        max-width: none !important;
+        overflow: visible;
+      }
+      .dg-fallback {
+        color: var(--muted);
+        font-size: 0.92rem;
+        padding: 12px;
+      }
+
+      /* Safety checklist & progress */
+      .ck-progress {
+        margin: 14px 0 12px;
+        padding: 12px 16px;
+        background: var(--head);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .ck-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 8px;
+        font-size: 0.9rem;
+      }
+      .ck-title {
+        font-weight: 700;
+        color: var(--acc-d);
+      }
+      .ck-count {
+        font-weight: 700;
+        color: var(--muted);
+      }
+      .ck-count.all-done {
+        color: var(--ok);
+      }
+      .ck-track {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .ck-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--acc);
+        border-radius: 999px;
+        transition:
+          width 0.2s ease,
+          background-color 0.2s ease;
+      }
+      .ck-fill.all-done {
+        background: var(--ok);
+      }
+      ul.ck-list {
+        list-style: none;
+        padding-left: 0;
+        margin: 12px 0 18px;
+      }
+      li.ck {
+        list-style: none;
+        margin: 8px 0;
+      }
+      li.ck label {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 11px 14px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        cursor: pointer;
+        transition:
+          background-color 0.15s ease,
+          border-color 0.15s ease;
+      }
+      li.ck label:hover {
+        background: var(--head);
+        border-color: var(--line-strong);
+      }
+      li.ck label:has(input:checked) {
+        background: var(--ok-soft);
+        border-color: rgba(20, 108, 67, 0.35);
+      }
+      li.ck input[type='checkbox'] {
+        flex-shrink: 0;
+        width: 1.15rem;
+        height: 1.15rem;
+        margin: 0.28em 0 0;
+        accent-color: var(--ok);
+        cursor: pointer;
+      }
+      li.ck input:checked + .ck-text {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+
+      /* Mobile responsive */
+      @media (max-width: 900px) {
+        .toc-nav {
+          transform: translateX(-100%);
+          transition: transform 0.22s ease;
+          width: min(310px, 84vw);
+          z-index: 30;
+        }
+        .toc-nav.open {
+          transform: translateX(0);
+        }
+        .toc-close {
+          display: inline-flex;
+          align-items: center;
+        }
+        .nav-backdrop {
+          position: fixed;
+          inset: 0;
+          background: rgba(16, 30, 54, 0.42);
+          z-index: 25;
+        }
+        .nav-backdrop.open {
+          display: block;
+        }
+        #menu {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          position: fixed;
+          top: 12px;
+          right: 12px;
+          z-index: 22;
+          background: var(--card);
+          color: var(--acc-d);
+          border: 1.5px solid var(--line-strong);
+          border-radius: 10px;
+          padding: 7px 14px;
+          font: inherit;
+          font-size: 0.92rem;
+          font-weight: 700;
+          cursor: pointer;
+          box-shadow: var(--shadow);
+        }
+        #menu:hover {
+          background: var(--soft);
+          border-color: var(--acc);
+        }
+        main {
+          margin-left: 0;
+        }
+        header {
+          padding: 62px 18px 28px;
+        }
+        .sections-wrap {
+          padding: 8px 10px 0;
+        }
+        section {
+          margin: 14px 0;
+          padding: 24px 16px;
+          border-radius: 12px;
+        }
+        th {
+          white-space: normal;
+        }
+      }
+
+      /* Reduced motion */
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+
+      /* Forced Colors Mode accessibility */
+      @media (forced-colors: active) {
+        .toc-nav,
+        section,
+        blockquote,
+        .tw,
+        .cb,
+        .dg,
+        li.ck label,
+        #menu,
+        .copy-btn {
+          border: 1px solid CanvasText;
+        }
+        .toc-links a:is(:target-current, .on) {
+          outline: 2px solid Highlight;
+        }
+      }
+
+      /* Print styles */
+      @media print {
+        .toc-nav,
+        #menu,
+        .nav-backdrop,
+        .copy-btn,
+        .ck-progress,
+        .skip-link {
+          display: none !important;
+        }
+        main {
+          margin-left: 0;
+        }
+        section {
+          box-shadow: none;
+          break-inside: avoid-page;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">本文へスキップ</a>
+    <button id="menu" type="button" aria-expanded="false" aria-controls="toc">☰ 目次</button>
+    <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
+    <nav class="toc-nav" id="toc" aria-label="目次">
+      <div class="toc-head">
+        <div class="toc-brand">
+          <span class="toc-mark" aria-hidden="true"></span>
+          <span class="toc-title">目次<span class="toc-sub">Claude × Google Drive</span></span>
+        </div>
+        <button id="toc-close" class="toc-close" type="button" aria-label="目次を閉じる">閉じる</button>
+      </div>
+      <div class="toc-links">
+          <a href="#s1">1. まず全体像をつかむ</a>
+          <a href="#s2">2. 事前準備</a>
+          <a href="#s3">3. STEP 1: Google Drive を接続する</a>
+          <a href="#s4">4. STEP 2: 権限を安全側に設定する</a>
+          <a href="#s5">5. STEP 3: はじめての検索と要約</a>
+          <a href="#s6">6. STEP 4: 成果が出る依頼文の型</a>
+          <a href="#s7">7. STEP 5: 成果物を Drive に保存し、Google ファイルを編集する</a>
+          <a href="#s8">8. STEP 6: プロジェクトで資料を常備する</a>
+          <a href="#s9">9. STEP 7(応用): Cowork と Drive for desktop</a>
+          <a href="#s10">10. Claude が探しやすい Drive の整え方</a>
+          <a href="#s11">11. セキュリティとプライバシー</a>
+          <a href="#s12">12. 実践ワークフロー集</a>
+          <a href="#s13">13. トラブルシューティング</a>
+          <a href="#s14">14. ベストプラクティス総まとめ</a>
+          <a href="#s15">15. 補足: 根拠となるソース一覧</a>
+      </div>
+    </nav>
+    <main id="main-content">
+      <header>
+        <div class="hero-inner">
+          <div class="hero-kicker">
+            <span class="hero-kicker-dot" aria-hidden="true"></span>
+            <span>初学者向けベストプラクティス</span>
+          </div>
+          <h1>デスクトップ版 Claude × Google Drive 活用ガイド(初学者向けベストプラクティス)</h1>
+      <blockquote class="hero-meta">
+        <p>
+          <strong>情報の基準日</strong>: 2027年1月2日 <strong>対象</strong>: デスクトップ版 Claude
+          アプリ(Windows / macOS)と Google Drive をはじめて連携させる人 <strong>表記</strong>:
+          画面のボタン名は英語表記です。Claude の UI
+          は頻繁に変わるため、名前が違う場合は近い項目を探してください。
+        </p>
+      </blockquote>
+        </div>
+      </header>
+      <div class="sections-wrap">
+      <section id="s1" tabindex="-1">
+        <h2>1. まず全体像をつかむ</h2>
+      <h3>1.1 連携すると何ができるか</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>できること</th>
+              <th>例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>探す</td>
+              <td>「先月の打ち合わせの議事録を探して」</td>
+            </tr>
+            <tr>
+              <td>読んで要約・比較する</td>
+              <td>「企画書 v2 と v3 の違いを表にして」</td>
+            </tr>
+            <tr>
+              <td>作って保存する</td>
+              <td>「要約を Google ドキュメントにして」</td>
+            </tr>
+            <tr>
+              <td>編集する</td>
+              <td>「このスプレッドシートに合計列を追加して」</td>
+            </tr>
+            <tr>
+              <td>知識として常備する</td>
+              <td>プロジェクトに社内規程を入れて質問する</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>1.2 連携方法は5種類</h3>
+      <p>「Claude と Drive の連携」は1つの機能ではありません。ここを区別すると迷わなくなります。</p>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>方法</th>
+              <th>主な役割</th>
+              <th>向いている場面</th>
+              <th>難易度</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>A. Google Drive コネクタ</td>
+              <td>検索・読み取り・アップロード・フォルダ作成</td>
+              <td>まず試すならこれ</td>
+              <td>易</td>
+            </tr>
+            <tr>
+              <td>B. Google Docs / Sheets / Slides コネクタ</td>
+              <td>チャット横の画面でライブ編集、新規作成</td>
+              <td>既存ファイルを直したい</td>
+              <td>中</td>
+            </tr>
+            <tr>
+              <td>C. プロジェクトに Drive ファイルを追加</td>
+              <td>資料を常備して何度も参照</td>
+              <td>継続する業務</td>
+              <td>易</td>
+            </tr>
+            <tr>
+              <td>D. Cowork + Google Drive for desktop</td>
+              <td>PC に同期したファイルをまとめて処理</td>
+              <td>大量の整理や一括変換</td>
+              <td>難</td>
+            </tr>
+            <tr>
+              <td>E. Claude for Google Workspace(アドオン)</td>
+              <td>Docs などの<strong>中</strong>にサイドバーを表示</td>
+              <td>ブラウザで開いているファイルを直す</td>
+              <td>易</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        E はデスクトップアプリではなく Google
+        側の機能なので、本ガイドでは参考扱いです(有料プラン向けのパブリックベータ)。
+      </p>
+      <h3>1.3 どれを使うか</h3>
+      <div class="dg" id="d0"></div>
+      </section>
+      <section id="s2" tabindex="-1">
+        <h2>2. 事前準備</h2>
+      <h3>2.1 必要なもの</h3>
+      <ul>
+        <li>Claude アカウントと、インストール済みのデスクトップアプリ</li>
+        <li>Google アカウント(仕事用と個人用のどちらをつなぐか先に決める)</li>
+        <li>会社や学校の場合は、管理者の許可が必要なことがあります</li>
+      </ul>
+      <h3>2.2 プランによる違い</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>機能</th>
+              <th>利用条件</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Gmail / Calendar / Drive コネクタ</td>
+              <td>すべてのユーザー</td>
+            </tr>
+            <tr>
+              <td>プロジェクト</td>
+              <td>全プラン(無料は最大5件)</td>
+            </tr>
+            <tr>
+              <td>プロジェクトの大容量モード(RAG)</td>
+              <td>有料プラン(※無料も対象とする版のページもあり、記載が揺れています)</td>
+            </tr>
+            <tr>
+              <td>Claude for Google Workspace アドオン</td>
+              <td>Pro / Max / Ultra / Team / Enterprise(ベータ)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Team / Enterprise では、Owner が組織で有効化していないとコネクタを使えない場合があります。
+      </p>
+      <h3>2.3 2027年の予定されている変更</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>内容</th>
+              <th>あなたがすること</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1月15日</td>
+              <td>Enterprise で Web 検索が既定で ON になる変更</td>
+              <td>管理者は組織の設定を確認する(11.3)</td>
+            </tr>
+            <tr>
+              <td>2月1日</td>
+              <td>
+                Google が、外部 AI エージェントに Google の MCP サーバーか公式 CLI
+                の利用を求める規則の適用を開始
+              </td>
+              <td>
+                公式の Drive コネクタは Google の MCP サーバーに接続すると報告されている。独自の
+                Drive 連携を使う場合は確認する
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      </section>
+      <section id="s3" tabindex="-1">
+        <h2>3. <span class="step">STEP 1</span>: Google Drive を接続する</h2>
+      <h3>3.1 接続の流れ</h3>
+      <div class="dg" id="d1"></div>
+
+      <h3>3.2 手順</h3>
+      <ol>
+        <li>
+          サイドバーの <strong>Plugins</strong> を開きます。以前の <strong>Customize</strong> は
+          Plugins に置き換わりました。一部の組織では Customize のままなので、その場合は
+          <strong>Customize &gt; Connectors</strong> です。
+        </li>
+        <li><strong>Google Drive</strong> を検索して開き、<strong>Connect</strong> を押します。</li>
+        <li>つなぎたい Google アカウントでログインし、表示される権限を読んで許可します。</li>
+        <li>
+          ライブ編集もしたい場合は、<strong>Google Docs / Google Sheets / Google Slides</strong>
+          も接続します。これらは Drive とは<strong>別のコネクタ</strong>です。
+        </li>
+        <li>
+          新しいチャットで <strong>+</strong> → <strong>Connectors</strong>(画面によっては
+          <strong>+ &gt; Plugins &gt; Connectors</strong>)を開き、<strong>Google Drive</strong> を
+          ON にします。
+        </li>
+      </ol>
+      <h3>3.3 会社の Google Workspace で止まる場合</h3>
+      <p>
+        「管理者の確認が必要」という趣旨のエラーが出たら、Google Workspace
+        の管理者に次の作業を依頼します。
+      </p>
+      <ol>
+        <li><a href="https://admin.google.com">admin.google.com</a> にアクセス</li>
+        <li>
+          <strong
+            >Security &gt; Access and data control &gt; API controls &gt; Manage third-party app
+            access</strong
+          >
+        </li>
+        <li>
+          <strong>Add app</strong> → <strong>OAuth App Name</strong> で「Claude」を検索し、<strong
+            >Trusted</strong
+          >
+          に設定
+        </li>
+        <li>反映まで約15分待って再接続</li>
+      </ol>
+      <h3>3.4 接続確認の一言</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">Google Drive で、私が直近1週間に更新したファイルを5件、
+ファイル名・種類・更新日の表にしてください。内容の変更はしないでください。
+</code></pre>
+        </div>
+      </section>
+      <section id="s4" tabindex="-1">
+        <h2>4. <span class="step">STEP 2</span>: 権限を安全側に設定する</h2>
+      <p>
+        接続したら、使い始める前に設定します。コネクタの詳細画面にある
+        <strong>Tool permissions</strong> で、操作ごとに選べます。
+      </p>
+      <h3>4.1 権限の種類</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>設定</th>
+              <th>意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Always allow</td>
+              <td>確認なしで実行</td>
+            </tr>
+            <tr>
+              <td>Needs approval</td>
+              <td>実行前に確認。ただし Auto モードでは確認なしで実行される場合がある</td>
+            </tr>
+            <tr>
+              <td>Always ask</td>
+              <td>どのモードでも毎回確認(表示されないアカウントもある)</td>
+            </tr>
+            <tr>
+              <td>Blocked</td>
+              <td>使わせない</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>画面や組織によって、表示される選択肢や名称が少し異なります。</p>
+      <h3>4.2 初学者向けの推奨設定</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>操作</th>
+              <th>推奨</th>
+              <th>理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>検索・読み取り</td>
+              <td><strong>Always ask</strong>。ない場合は Needs approval + Manual モード</td>
+              <td>何を読むのか、読む前に把握するため</td>
+            </tr>
+            <tr>
+              <td>作成・アップロード</td>
+              <td><strong>Always ask</strong>。ない場合は Needs approval + Manual モード</td>
+              <td>不要なファイルの増加を防ぐ</td>
+            </tr>
+            <tr>
+              <td>共有</td>
+              <td>Always ask または Blocked</td>
+              <td>情報漏えいに直結する</td>
+            </tr>
+            <tr>
+              <td>移動・ゴミ箱</td>
+              <td>Always ask または Blocked</td>
+              <td>業務への影響が大きい</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <strong>Needs approval だけでは、毎回の確認になりません。</strong>
+        必ず確認したい場合は、次のどちらかにします。
+      </p>
+      <ol>
+        <li>
+          検索・読み取りと作成・アップロードのツールを
+          <strong>Always ask</strong> にします。どのモードでも確認されます。
+        </li>
+        <li>
+          Always ask がない場合は <strong>Needs approval</strong> にして、メッセージ欄のモードを
+          <strong>Manual</strong> にします(Auto
+          のままだと、安全チェックが止めない限り確認なしで実行されます)。Chat と Cowork
+          を分けて選ぶ画面の Chat には Manual の切り替えがないため、Needs approval を選びます。
+        </li>
+      </ol>
+      <p>
+        モードは会話ごとに確認してください。Pro / Max / Ultra / Team の新しい会話は、通常 Auto
+        で始まります。
+      </p>
+      <p>ほかにも注意点が2つあります。</p>
+      <ul>
+        <li>
+          Cowork の自動承認モードでも、<strong
+            >Always allow にしたコネクタ操作は安全チェックの対象外</strong
+          >です(コネクタ側が破壊的操作と指定したものを除く)。
+        </li>
+        <li>
+          チャットやスマホで <strong>Always allow</strong> を選ぶと、Always ask
+          の設定が上書きされます。承認画面で勢いよく押さないでください。
+        </li>
+      </ul>
+      </section>
+      <section id="s5" tabindex="-1">
+        <h2>5. <span class="step">STEP 3</span>: はじめての検索と要約</h2>
+      <h3>5.1 ファイルを指定する4つの方法</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>方法</th>
+              <th>操作</th>
+              <th>おすすめ度と理由</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>URL を貼る</td>
+              <td>Drive のリンクを本文に貼る</td>
+              <td>★★★ 取り違えがない</td>
+            </tr>
+            <tr>
+              <td>添付する</td>
+              <td>
+                <strong>+</strong> → <strong>Add from Google Drive</strong>(画面により
+                <strong>+ &gt; Connectors</strong> や
+                <strong>+ &gt; Plugins &gt; Files</strong> の中)。選べるのは Google
+                ドキュメント・スプレッドシート・スライドのみ。PDF や Office
+                はコネクタで検索・読み取りを依頼
+              </td>
+              <td>★★★ 目で選べる</td>
+            </tr>
+            <tr>
+              <td>名前で指定</td>
+              <td>「〇〇という名前のファイルを読んで」</td>
+              <td>★★ 似た名前に注意</td>
+            </tr>
+            <tr>
+              <td>検索させる</td>
+              <td>「〇〇に関する資料を探して」</td>
+              <td>★ 便利だが漏れがあり得る</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <strong>コツ</strong>: 添付は追加時点のコピーが使われる場合があります。Drive
+        側で更新したら、コネクタが OFF のときはファイルを追加し直し、ON のときは「Drive
+        から最新版を読み直して」と頼みます(公式ページ間でも説明に差があります)。
+      </p>
+      <h3>5.2 読めるもの・読めないもの</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>対象</th>
+              <th>可否</th>
+              <th>補足</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google ドキュメント / スプレッドシート / スライド</td>
+              <td>可</td>
+              <td>テキストとして読む</td>
+            </tr>
+            <tr>
+              <td>PDF、Word、Excel、PowerPoint、OpenDocument</td>
+              <td>可</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>PNG / JPEG の画像ファイル</td>
+              <td>可</td>
+              <td></td>
+            </tr>
+            <tr>
+              <td>ドキュメントに埋め込まれた画像</td>
+              <td>不可</td>
+              <td>図の内容は文章で補う</td>
+            </tr>
+            <tr>
+              <td>約10MBを超える Google 形式ファイルの書き出し</td>
+              <td>中身は不可</td>
+              <td>名前などの情報のみ。分割する</td>
+            </tr>
+            <tr>
+              <td>非常に大きいファイル</td>
+              <td>一部欠ける可能性</td>
+              <td>章ごとに分ける</td>
+            </tr>
+            <tr>
+              <td>コメント・提案</td>
+              <td>可の場合あり</td>
+              <td>読ませたいときは「コメントも確認して」と書く</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        共有ドライブの中身が空で返るという報告もあります(2026年6月時点のコミュニティ情報)。起きた場合は、対象をマイドライブにコピーして試してください。
+      </p>
+      <h3>5.3 段階的に聞く</h3>
+      <p>いきなり全部を要約させず、3段階で進めると精度が上がります。</p>
+      <div class="dg" id="d2"></div>
+
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">ステップ1: 「2026年度予算」に関係するファイルを探し、
+ファイル名・更新日・場所の一覧だけを出してください。まだ要約はしないでください。
+</code></pre>
+        </div>
+      </section>
+      <section id="s6" tabindex="-1">
+        <h2>6. <span class="step">STEP 4</span>: 成果が出る依頼文の型</h2>
+      <h3>6.1 5つの要素</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>要素</th>
+              <th>書くこと</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>目的</td>
+              <td>何のために使うか</td>
+            </tr>
+            <tr>
+              <td>対象</td>
+              <td>どのファイル・期間・フォルダか</td>
+            </tr>
+            <tr>
+              <td>作業</td>
+              <td>要約、比較、抽出など</td>
+            </tr>
+            <tr>
+              <td>出力形式</td>
+              <td>表、箇条書き、文字数</td>
+            </tr>
+            <tr>
+              <td>根拠</td>
+              <td>出典ファイル名、不明点の扱い</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>6.2 コピーして使えるテンプレート</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">## 目的
+来週の会議で、前回からの進捗を5分で説明したい。
+
+## 対象
+次の2ファイル: [URL1] [URL2]
+
+## 作業
+決定事項・未決事項・担当者と期限を抜き出してください。
+
+## 出力形式
+表1つ。その後に重要な点を3行で。
+
+## ルール
+- 各行に出典のファイル名を付けてください
+- ファイルに書かれていないことは「記載なし」としてください
+- ファイルは変更しないでください
+</code></pre>
+        </div>
+      <h3>6.3 よくある悪い例と改善例</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>悪い例</th>
+              <th>改善例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>資料まとめて</td>
+              <td>「企画書A(URL)の課題と対策を表にして」</td>
+            </tr>
+            <tr>
+              <td>最新のやつ見て</td>
+              <td>「ファイル名が 2026-12 で始まる議事録のうち、最も新しいものを読んで」</td>
+            </tr>
+            <tr>
+              <td>整理して</td>
+              <td>「まず移動案を表で出して。私が承認するまで何も変更しないで」</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      </section>
+      <section id="s7" tabindex="-1">
+        <h2>7. <span class="step">STEP 5</span>: 成果物を Drive に保存し、Google ファイルを編集する</h2>
+      <h3>7.1 保存する</h3>
+      <ul>
+        <li>
+          「Google ドキュメントで作って」のように、<strong>Google の名前を出して</strong
+          >依頼します。単に「ドキュメント」「資料」と言うと、ダウンロード用のローカルファイルが作られます。
+        </li>
+        <li>
+          Claude が生成したファイルを Drive に保存するには、<strong
+            >code execution and file creation</strong
+          >
+          の有効化が必要です。
+        </li>
+        <li>アップロード時に Google 形式へ自動変換することもできます。</li>
+      </ul>
+      <h3>7.2 ライブ編集する</h3>
+      <ol>
+        <li>
+          <strong>+</strong> → <strong>Connectors</strong> で Docs / Sheets / Slides を ON にする
+        </li>
+        <li>編集したいファイルのリンクを貼って依頼する</li>
+        <li>
+          チャット横のペインでファイルが開く。<strong>あなたと Claude は同時に編集できます</strong>
+        </li>
+      </ol>
+      <p>
+        デスクトップアプリでペインを表示するには、<strong
+          >組み込みブラウザ(built-in browser)が ON</strong
+        >
+        である必要があります。
+      </p>
+      <ul>
+        <li>Enterprise などでは管理者の設定を確認してください</li>
+        <li>
+          ペインでは Google
+          へのログインを求められます。<strong>コネクタと同じアカウント</strong>でログインします
+        </li>
+        <li>
+          表示できないときは、ファイルカードの
+          <strong>Open in Google</strong> で通常のブラウザから開けます
+        </li>
+      </ul>
+      <h3>7.3 編集の制限</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>制限</th>
+              <th>内容</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>共有・移動・ゴミ箱</td>
+              <td>
+                <strong>Claude が作成したファイルのみ</strong>。あなたが作ったファイルは Drive
+                で自分で操作する
+              </td>
+            </tr>
+            <tr>
+              <td>スライド</td>
+              <td>グラフの追加は不可。編集がペインに即時反映されないことがある</td>
+            </tr>
+            <tr>
+              <td>権限</td>
+              <td>あなたが Google で開けない・編集できないファイルは扱えない</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>7.4 安全に編集するコツ</h3>
+      <ul>
+        <li>大事なファイルは、先に<strong>コピーを作って</strong>コピー側を編集させる</li>
+        <li>「まず変更案を表で出して。承認後に反映して」と2段階にする</li>
+        <li>編集後は変更履歴(版の履歴)と数値・数式を自分で確認する</li>
+      </ul>
+      </section>
+      <section id="s8" tabindex="-1">
+        <h2>8. <span class="step">STEP 6</span>: プロジェクトで資料を常備する</h2>
+      <p>毎回ファイルを添付する作業は、プロジェクトで省けます。</p>
+      <h3>8.1 追加手順</h3>
+      <ol>
+        <li>プロジェクトを作成(1プロジェクト=1テーマ)</li>
+        <li>
+          ファイル欄の <strong>+</strong>(または <strong>Add files</strong>)→ <strong>Drive</strong>
+        </li>
+        <li>検索するか、URL を貼って追加</li>
+        <li>プロジェクトの指示(instructions)を書く</li>
+      </ol>
+      <h3>8.2 知っておくこと</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>内容</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>共有プロジェクト</td>
+              <td>Drive からの追加は<strong>非公開プロジェクトのみ</strong></td>
+            </tr>
+            <tr>
+              <td>同期</td>
+              <td>
+                <strong>プロジェクトを開いたとき</strong
+                >に定期的に反映。最近の変更がなければ開き直す。大きいプロジェクトは数時間かかることがある
+              </td>
+            </tr>
+            <tr>
+              <td>変換形式</td>
+              <td>ドキュメントは Markdown、スプレッドシートは全タブを CSV、スライドはテキスト</td>
+            </tr>
+            <tr>
+              <td>RAG</td>
+              <td>知識量が増えると自動で検索方式に切り替わり、容量が最大約10倍になる</td>
+            </tr>
+            <tr>
+              <td>新版プロジェクト</td>
+              <td>ベータ版が順次展開中で、画面や挙動が異なる場合がある</td>
+            </tr>
+            <tr>
+              <td>削除</td>
+              <td>チャットを消しても、追加したファイルが消えるとは限らない(11.2)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>8.3 プロジェクト指示のテンプレート</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown"># このプロジェクトの役割
+社内の経費規程に関する質問に答える。
+
+# 回答ルール
+- 根拠となるファイル名と章・見出しを必ず示す
+- 資料にない内容は「資料にありません」と答える
+- 版が複数ある場合は、ファイル名の日付が新しいものを優先し、違いも知らせる
+
+# 対象外
+- 法務・税務の最終判断は担当部署に確認するよう案内する
+</code></pre>
+        </div>
+      </section>
+      <section id="s9" tabindex="-1">
+        <h2>9. <span class="step">STEP 7(応用)</span>: Cowork と Drive for desktop</h2>
+      <p>
+        大量のファイルをまとめて処理したい人向けです。<strong
+          >初学者は、STEP 1〜6 に慣れてから</strong
+        >にしてください。
+      </p>
+      <p>
+        <strong>前提条件</strong>: デスクトップ版の Cowork には<strong>有料プラン</strong>(Pro / Max
+        / Ultra / Team / Enterprise)が必要です。
+      </p>
+      <h3>9.1 仕組み</h3>
+      <p>
+        <strong>Google Drive for desktop</strong> で PC に同期したフォルダを、Cowork
+        に接続します。コネクタとは違い、PC 上のファイルを直接扱います。
+      </p>
+      <h3>9.2 つまずきやすい点</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>落とし穴</th>
+              <th>対策</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ストリーミング方式のファイルは実体が PC にない</td>
+              <td>対象を「オフラインで使用可能」にするか、ミラー方式にする</td>
+            </tr>
+            <tr>
+              <td><code>.gdoc</code> <code>.gsheet</code> は本文を含まない参照ファイル</td>
+              <td>Google 形式はコネクタで読む。一括処理は Office 形式などに書き出す</td>
+            </tr>
+            <tr>
+              <td>同期フォルダへの直接書き込みで競合・上書きの報告がある</td>
+              <td><strong>通常のローカル作業フォルダ</strong>にコピーして処理し、確認後に戻す</td>
+            </tr>
+            <tr>
+              <td>同期前にミラーフォルダを削除するとデータを失う恐れ</td>
+              <td>同期完了を確認してから操作する</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>9.3 推奨する安全な流れ</h3>
+      <div class="dg" id="d3"></div>
+      </section>
+      <section id="s10" tabindex="-1">
+        <h2>10. Claude が探しやすい Drive の整え方</h2>
+      <p>
+        AI
+        に渡す情報を選んで整える考え方は「<strong>コンテキストエンジニアリング</strong>」と呼ばれます。Anthropic
+        は、ファイル名・フォルダ構成・更新日時が、AI
+        にとって情報を探す手がかりになると説明しています。
+      </p>
+      <h3>10.1 命名ルール</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>改善前</th>
+              <th>改善後</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>議事録.docx</td>
+              <td>2026-12-15_営業定例_議事録</td>
+            </tr>
+            <tr>
+              <td>企画書_最新_本当の最新</td>
+              <td>2027春キャンペーン_企画書_v03_確定</td>
+            </tr>
+            <tr>
+              <td>data(1)</td>
+              <td>2026Q3_部門別経費_集計</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>10.2 フォルダと目次</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>フォルダ例</th>
+              <th>入れるもの</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>00_README</code></td>
+              <td>目次ドキュメント(どこに何があるか)</td>
+            </tr>
+            <tr>
+              <td><code>10_進行中</code></td>
+              <td>現在の案件</td>
+            </tr>
+            <tr>
+              <td><code>20_確定版</code></td>
+              <td>正式版のみ</td>
+            </tr>
+            <tr>
+              <td><code>90_アーカイブ</code></td>
+              <td>旧版</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        目次ドキュメントには「正式版はどれか」「略語の意味」「担当者」を短く書きます。最初にこのファイルを読ませると、探し間違いが減ります。
+      </p>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">まず「00_README_目次」を読んで、そこに書かれた正式版だけを使って回答してください。
+</code></pre>
+        </div>
+      <h3>10.3 量より質</h3>
+      <p>
+        フォルダ丸ごとではなく、<strong>必要なファイルだけ</strong>を渡します。関係のない情報が多いほど、重要な点が埋もれます。話題が変わったら新しいチャットを始めましょう。
+      </p>
+      </section>
+      <section id="s11" tabindex="-1">
+        <h2>11. セキュリティとプライバシー</h2>
+      <h3>11.1 プロンプトインジェクション</h3>
+      <p>
+        ファイルの中に、AI
+        をだます命令が隠されている攻撃です。外部の人が作った資料や、誰でも編集できる共有ファイルに注意してください。
+      </p>
+      <p>
+        開発者の Simon Willison 氏は、次の3つがそろうと情報が盗まれる危険があると指摘し、「<strong
+          >致命的な三要素(lethal trifecta)</strong
+        >」と名付けました。
+      </p>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>要素</th>
+              <th>Drive 連携での例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>非公開データへのアクセス</td>
+              <td>自分の Drive 全体</td>
+            </tr>
+            <tr>
+              <td>信頼できない内容への接触</td>
+              <td>取引先の添付資料、Web ページ</td>
+            </tr>
+            <tr>
+              <td>外部へ送る手段</td>
+              <td>共有、メール送信、Web アクセス</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="dg" id="d4"></div>
+
+      <p>
+        2026年1月には、セキュリティ企業 PromptArmor が、Cowork
+        で仕込まれたファイルから情報を持ち出せることを実証しました。対策は進んでいますが、この種の攻撃を完全に防げる方法はまだありません。
+      </p>
+      <h3>11.2 データの扱い</h3>
+      <ul>
+        <li>
+          Claude
+          は、接続したアカウントで<strong>あなたが元々見られる範囲</strong>にアクセスします。特定フォルダだけに限定する機能だと思わないでください
+        </li>
+        <li>コネクタのデータは、モデルの学習には使われないと公式に説明されています</li>
+        <li>
+          ただし個人向けプランで学習への利用を許可している場合、<strong>コピー&amp;ペーストした内容や、コネクタ由来の情報を含む回答</strong>は学習に使われる可能性があります。プライバシー設定を確認してください
+        </li>
+        <li>
+          チャット中に<strong>コネクタが取得したデータ</strong>はチャットとともに保存され、チャットを削除すると消せます(Claude
+          Duet のタスクやメモリには残る場合があります)
+        </li>
+        <li>
+          <strong>プロジェクトに追加したファイル</strong
+          >は対象外です。チャットを削除しても残ると考えてください
+        </li>
+      </ul>
+      <blockquote class="callout-warn">
+        <p>
+          <strong>注意</strong>:
+          プロジェクトを新版へ移行済みの場合、元のプロジェクトを削除すると、移行先のチャットも完全に削除されます。
+        </p>
+      </blockquote>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>やりたいこと</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ファイルを1つ外す</td>
+              <td>プロジェクト画面右側のファイル欄で削除し、消えたことを確認</td>
+            </tr>
+            <tr>
+              <td>すべて消す</td>
+              <td>
+                Projects 一覧の「…」→ <strong>Delete</strong> →
+                <strong>Yes, delete</strong
+                >。チャット・ファイル・指示が消え、<strong>元に戻せない</strong>。アーカイブでは消えない
+              </td>
+            </tr>
+            <tr>
+              <td>Drive の元ファイルを消す</td>
+              <td>
+                プロジェクト側も消えるとは限らないので、<strong>プロジェクト側でも外す</strong>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>11.3 安全チェックリスト</h3>
+      <div class="ck-progress" role="status" aria-live="polite">
+          <div class="ck-meta">
+            <span class="ck-title">確認進捗</span>
+            <span class="ck-count" id="ck-count">0 / 8 項目を確認済み</span>
+          </div>
+          <div class="ck-track" aria-hidden="true"><div class="ck-fill" id="ck-fill"></div></div>
+        </div>
+        <ul class="ck-list">
+          <li class="ck">
+          <label
+            ><input type="checkbox" /> <span class="ck-text">仕事の情報は、会社が許可したアカウントとプランで扱う</span></label
+          >
+        </li>
+        <li class="ck">
+          <label><input type="checkbox" /> <span class="ck-text">共有・削除系は Always ask か Blocked にした</span></label>
+        </li>
+        <li class="ck">
+          <label
+            ><input type="checkbox" /> <span class="ck-text">出所が不明なファイルを読ませる前に、書き込み権限と Web
+            関連設定(<strong>Web search</strong>、コード実行とその外部通信、組み込みブラウザ、Claude
+            in Chrome)を OFF にする</span></label
+          >
+        </li>
+        <li class="ck">
+          <label
+            ><input type="checkbox" /> <span class="ck-text">同じく <strong>Enable computer use</strong> を OFF
+            にし、確認する。個人は <strong>Settings &gt; Capabilities</strong>(なければ
+            <strong>System</strong>)。Team / Enterprise は自分のアプリで OFF にしたうえで、Owner に
+            <strong>Organization settings &gt; Capabilities</strong> での OFF を依頼。<strong
+              >確認できなければファイルを開かない</strong
+            ></span></label
+          >
+        </li>
+        <li class="ck">
+          <label><input type="checkbox" /> <span class="ck-text">使わないコネクタは、チャットごとに OFF にする</span></label>
+        </li>
+        <li class="ck">
+          <label
+            ><input type="checkbox" /> <span class="ck-text">承認画面では、対象ファイルと共有先を読んでから許可する</span></label
+          >
+        </li>
+        <li class="ck">
+          <label><input type="checkbox" /> <span class="ck-text">依頼していない操作を始めたら、すぐに停止する</span></label>
+        </li>
+        <li class="ck">
+          <label
+            ><input type="checkbox" />
+            <span class="ck-text">マイナンバー、パスワード、APIキーを含むファイルは対象にしない</span></label
+          >
+        </li>
+      </ul>
+      <p>
+        <strong>書き込み権限を OFF にするだけでは足りません。</strong> 隠された命令は、内容を URL
+        に埋め込んで Web にアクセスさせる方法でも情報を送れます。
+      </p>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>対策</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>必須: Web 検索と外部通信を OFF</td>
+              <td>
+                チャットの <strong>+</strong> で
+                <strong>Web search</strong> のチェックを外す。切り替えがない場合、Team / Enterprise
+                は Owner が組織設定で OFF。コード実行は別設定(個人は
+                <strong>Settings &gt; Capabilities</strong>、組織は Owner
+                に依頼)。組み込みブラウザと Claude in Chrome も使わせない
+              </td>
+            </tr>
+            <tr>
+              <td>追加: 1件ずつ承認</td>
+              <td>
+                <strong>Manual</strong> モードを使う。<strong
+                  >自分が共有していない URL の取得は必ず拒否</strong
+                >し、<strong>Allow all for this website</strong> は選ばない
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>
+          Web search を OFF にしても止まるのは検索だけで、<strong
+            >web fetch の経路は閉じません</strong
+          >。これを無効化する公式記載の設定はありません。
+        </li>
+        <li>
+          <strong>Web 関連設定を OFF にできない場合は、そのファイルを読ませないでください。</strong>
+        </li>
+        <li>
+          Manual
+          でも、自分が貼ったリンクや読み込んだページと同じサイトへのリンクは確認なしで開かれます。ファイル内のリンクを自分で貼らないでください。
+        </li>
+        <li>
+          これは PC 上で動くタスクの説明に基づきます。クラウドのタスクでは異なる場合があります。
+        </li>
+      </ul>
+      </section>
+      <section id="s12" tabindex="-1">
+        <h2>12. 実践ワークフロー集</h2>
+      <h3>12.1 議事録を横断して ToDo を整理</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">2026年12月の営業定例の議事録を探して一覧にしてください。
+私の確認後、未完了のToDoを「担当・内容・期限・出典ファイル」の表にしてください。
+</code></pre>
+        </div>
+      <h3>12.2 予算シートの確認</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">このスプレッドシート(URL)の予算と実績を比べ、超過している項目を表にしてください。
+計算はコード実行で行い、使ったタブ名と列名も示してください。ファイルは変更しないでください。
+</code></pre>
+        </div>
+      <p>大きな表の集計は、目分量ではなく<strong>コード実行で計算させる</strong>のが安全です。</p>
+      <h3>12.3 資料からスライドの下書き</h3>
+      <div class="cb">
+          <div class="cbh"><span class="cb-lang">プロンプト例</span><button type="button" class="copy-btn" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">この企画書(URL)をもとに、Google スライドで6枚の提案資料を作ってください。
+先に各スライドの見出しと要点を提示し、承認を得てから作成してください。
+</code></pre>
+        </div>
+      <h3>12.4 週次ふりかえり</h3>
+      <div class="dg" id="d5"></div>
+      </section>
+      <section id="s13" tabindex="-1">
+        <h2>13. トラブルシューティング</h2>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>症状</th>
+              <th>主な原因</th>
+              <th>対処</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google Drive が一覧にない</td>
+              <td>組織で未有効</td>
+              <td>Owner に有効化を依頼</td>
+            </tr>
+            <tr>
+              <td>接続済みなのに検索しない</td>
+              <td>チャットで OFF</td>
+              <td><strong>+ &gt; Connectors</strong> で ON。「Drive を検索して」と明示</td>
+            </tr>
+            <tr>
+              <td>管理者の確認が必要と出る</td>
+              <td>Workspace 側で未許可</td>
+              <td>3.3 の手順を管理者に依頼</td>
+            </tr>
+            <tr>
+              <td>再接続を求めるエラー</td>
+              <td>認証切れ</td>
+              <td>
+                Disconnect して再接続。直らなければ
+                <a href="https://myaccount.google.com/connections">Google の接続管理</a> で Claude
+                の連携を削除(Claude ログイン用の項目は残す)
+              </td>
+            </tr>
+            <tr>
+              <td>内容が古い</td>
+              <td>追加時のコピーを参照</td>
+              <td>コネクタ OFF なら追加し直す。ON なら最新版の読み直しを依頼</td>
+            </tr>
+            <tr>
+              <td>中身が読めない</td>
+              <td>10MB超、画像内の文字など</td>
+              <td>分割、テキスト化</td>
+            </tr>
+            <tr>
+              <td>移動や共有に失敗</td>
+              <td>Claude が作成していないファイル</td>
+              <td>Drive で自分で操作</td>
+            </tr>
+            <tr>
+              <td>編集ペインが出ない</td>
+              <td>組み込みブラウザが OFF</td>
+              <td>有効化するか <strong>Open in Google</strong></td>
+            </tr>
+            <tr>
+              <td>Google ファイルでなく添付ファイルができた</td>
+              <td>依頼に Google の名前がない</td>
+              <td>「Google ドキュメントで」と指定</td>
+            </tr>
+            <tr>
+              <td>回答が怪しい</td>
+              <td>取り違え、読み落とし</td>
+              <td>出典を開いて照合。ファイルを絞って再依頼</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      </section>
+      <section id="s14" tabindex="-1">
+        <h2>14. ベストプラクティス総まとめ</h2>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>No.</th>
+              <th>ベストプラクティス</th>
+              <th>主な根拠</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>読み取りから始め、書き込みは後で許可する</td>
+              <td>Cowork safety、lethal trifecta</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>共有・削除系は Always ask か Blocked</td>
+              <td>公式の権限設定</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>重要な作業は URL でファイルを指定する</td>
+              <td>取り違え防止(本ガイドの推奨)</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>探す → 選ぶ → 読む → 確かめる、の順で進める</td>
+              <td>コンテキストエンジニアリング</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td>必要なファイルだけを渡す</td>
+              <td>Anthropic Engineering</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td>分かりやすいファイル名を付ける</td>
+              <td>RAG の公式推奨</td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td>目的・対象・作業・形式・根拠を書く</td>
+              <td>本ガイドの推奨</td>
+            </tr>
+            <tr>
+              <td>8</td>
+              <td>「記載なし」と答えてよいと指示する</td>
+              <td>推測による誤りの抑制(本ガイドの推奨)</td>
+            </tr>
+            <tr>
+              <td>9</td>
+              <td>編集はコピーで試し、案を承認してから反映</td>
+              <td>同上</td>
+            </tr>
+            <tr>
+              <td>10</td>
+              <td>同期フォルダへの直接の一括書き込みを避ける</td>
+              <td>コミュニティの事例</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>最初の30分の練習メニュー</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>時間</th>
+              <th>やること</th>
+              <th>合格の目安</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>0〜5分</td>
+              <td>接続と権限設定</td>
+              <td>共有・削除系が制限されている</td>
+            </tr>
+            <tr>
+              <td>5〜10分</td>
+              <td>最近のファイルを一覧表示</td>
+              <td>Drive の実在ファイルが出る</td>
+            </tr>
+            <tr>
+              <td>10〜20分</td>
+              <td>1ファイルを要約し、原文と照合</td>
+              <td>事実の誤りを自分で確認できた</td>
+            </tr>
+            <tr>
+              <td>20〜30分</td>
+              <td>要約を Google ドキュメントに保存</td>
+              <td>承認画面を読んでから許可した</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      </section>
+      <section id="s15" tabindex="-1">
+        <h2>15. 補足: 根拠となるソース一覧</h2>
+      <h3>15.1 公式情報(最優先で確認)</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>内容</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Google Workspace コネクタ</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors"
+                  >https://support.claude.com/en/articles/10166901-use-google-workspace-connectors</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Google Drive コネクタ(対応形式・制限)</td>
+              <td>
+                <a href="https://claude.com/docs/connectors/google/drive"
+                  >https://claude.com/docs/connectors/google/drive</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>コネクタと権限</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities"
+                  >https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Plugins ページへの移行</td>
+              <td>
+                <a href="https://claude.com/changelog/plugins-page-on-enterprise-plans"
+                  >https://claude.com/changelog/plugins-page-on-enterprise-plans</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Cowork の安全な使い方(ヘルプ)</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/13364135-use-claude-cowork-safely"
+                  >https://support.claude.com/en/articles/13364135-use-claude-cowork-safely</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Cowork の安全な使い方(Docs)</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/safety"
+                  >https://claude.com/docs/cowork/safety</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>組み込みブラウザ</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/16607400"
+                  >https://support.claude.com/en/articles/16607400</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>組み込みブラウザの管理者設定</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/browser-setup"
+                  >https://claude.com/docs/cowork/browser-setup</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>プロジェクト</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/9517075"
+                  >https://support.claude.com/en/articles/9517075</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>プロジェクトの RAG</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/11473015-retrieval-augmented-generation-rag-for-projects"
+                  >https://support.claude.com/en/articles/11473015-retrieval-augmented-generation-rag-for-projects</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Claude for Google Workspace アドオン</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/16951679-use-claude-in-google-docs-sheets-and-slides"
+                  >https://support.claude.com/en/articles/16951679-use-claude-in-google-docs-sheets-and-slides</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Cowork の始め方</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/13345190-get-started-with-cowork"
+                  >https://support.claude.com/en/articles/13345190-get-started-with-cowork</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Web 検索の ON / OFF</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/10684626"
+                  >https://support.claude.com/en/articles/10684626</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>コード実行と通信の設定</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/12111783"
+                  >https://support.claude.com/en/articles/12111783</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>コンピュータ操作の ON / OFF</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork"
+                  >https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>プロジェクトの作成・削除</td>
+              <td>
+                <a
+                  href="https://support.claude.com/en/articles/9519177-how-can-i-create-and-manage-projects"
+                  >https://support.claude.com/en/articles/9519177-how-can-i-create-and-manage-projects</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Web リンクを開くときの確認</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/guide/web-links.md"
+                  >https://claude.com/docs/cowork/guide/web-links.md</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Drive コネクタの掲載ページ</td>
+              <td>
+                <a href="https://claude.com/connectors/google-drive"
+                  >https://claude.com/connectors/google-drive</a
+                >
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>15.2 著名な開発者・エンジニアリングチームの発信</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>発信者</th>
+              <th>学べること</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Simon Willison(Django 共同開発者)</td>
+              <td>致命的な三要素</td>
+              <td>
+                <a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/"
+                  >https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Simon Willison</td>
+              <td>Cowork のファイル持ち出し事例の紹介</td>
+              <td>
+                <a href="https://simonwillison.net/2026/Jan/14/claude-cowork-exfiltrates-files/"
+                  >https://simonwillison.net/2026/Jan/14/claude-cowork-exfiltrates-files/</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Simon Willison(Andrej Karpathy 氏の発言も紹介)</td>
+              <td>コンテキストエンジニアリング</td>
+              <td>
+                <a href="https://simonwillison.net/2025/Jun/27/context-engineering/"
+                  >https://simonwillison.net/2025/Jun/27/context-engineering/</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Anthropic Engineering</td>
+              <td>必要な情報を必要な時に取り込む設計</td>
+              <td>
+                <a href="https://www.anthropic.com/news/effective-context-engineering-for-ai-agents"
+                  >https://www.anthropic.com/news/effective-context-engineering-for-ai-agents</a
+                >
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        これらは、コンテキストやセキュリティの一般原則を述べたものです。Drive
+        連携専用の解説ではないため、本ガイドでは原則を Drive に当てはめています。
+      </p>
+      <h3>15.3 コミュニティの体験談(参考情報。公式の保証はありません)</h3>
+      <div class="tw" tabindex="0" role="region" aria-label="比較・詳細テーブル">
+        <table>
+          <thead>
+            <tr>
+              <th>内容</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Drive for desktop と Cowork の相性(Caleb Hunter 氏)</td>
+              <td>
+                <a
+                  href="https://dev.to/hellocaleb/i-use-google-drive-as-my-primary-file-system-heres-how-i-got-claude-cowork-to-play-nice-with-it-4f8l"
+                  >https://dev.to/hellocaleb/i-use-google-drive-as-my-primary-file-system-heres-how-i-got-claude-cowork-to-play-nice-with-it-4f8l</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Cowork と Drive の3つの連携パターン</td>
+              <td>
+                <a href="https://greenflagdigital.com/learning-ai/claude-cowork-google-drive/"
+                  >https://greenflagdigital.com/learning-ai/claude-cowork-google-drive/</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Claude Code と Drive(<code>.gdoc</code> や共有ドライブの注意)</td>
+              <td>
+                <a href="https://ccforeveryone.com/guides/connect-claude-code-to-google-drive"
+                  >https://ccforeveryone.com/guides/connect-claude-code-to-google-drive</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>Claude Code から Google Workspace を安全に使う工夫(Chris Webster 氏)</td>
+              <td>
+                <a href="https://www.chriswebster.me/p/how-we-let-claude-code-access-google"
+                  >https://www.chriswebster.me/p/how-we-let-claude-code-access-google</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>自分のファイルを移動・削除できないという報告(GitHub Issue)</td>
+              <td>
+                <a href="https://github.com/anthropics/claude-ai-mcp/issues/1357"
+                  >https://github.com/anthropics/claude-ai-mcp/issues/1357</a
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>2027年の Google の規則と Drive MCP</td>
+              <td>
+                <a href="https://www.enrichlabs.ai/blog/google-drive-mcp"
+                  >https://www.enrichlabs.ai/blog/google-drive-mcp</a
+                >
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>15.4 情報の注意点</h3>
+      <ul>
+        <li>
+          コメントの読み取り、添付ファイルの更新反映、RAG
+          の対象プランなどは、公式ページ間や更新時期によって説明に差があります。重要な用途では、少数のテストファイルで実際の挙動を確認してください。
+        </li>
+        <li>本ガイドは実機での全手順の検証ではなく、公開情報の調査に基づいています。</li>
+      </ul>
+      </section>
+      </div>
+    </main>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.14.0/dist/mermaid.min.js"></script>
+    <script>
+      const D = [
+        'flowchart TD\n    Start(["Drive のファイルで何をしたい?"]) --> Q1{"内容を直接<br/>書き換えたい?"}\n    Q1 -->|"はい"| B["B: Docs / Sheets / Slides<br/>コネクタで編集"]\n    Q1 -->|"いいえ"| Q2{"同じ資料を<br/>何度も使う?"}\n    Q2 -->|"はい"| C["C: プロジェクトに追加"]\n    Q2 -->|"いいえ"| Q3{"数百ファイルの<br/>一括処理?"}\n    Q3 -->|"はい"| D["D: Cowork と<br/>ローカル同期フォルダ"]\n    Q3 -->|"いいえ"| A["A: Drive コネクタで<br/>検索・要約"]\n',
+        'flowchart TD\n    A(["デスクトップアプリを開く"]) --> B["サイドバーの Plugins を開く"]\n    B --> C["Google Drive を検索して開く"]\n    C --> D["Connect を押す"]\n    D --> E["Google にログインして<br/>権限を確認・許可"]\n    E --> F{"成功した?"}\n    F -->|"はい"| G["チャットでコネクタを ON"]\n    F -->|"いいえ"| H["13章のトラブル<br/>シューティングへ"]\n',
+        'flowchart LR\n    S1["1. 探す<br/>候補を一覧にする"] --> S2["2. 選ぶ<br/>人が対象を確定する"]\n    S2 --> S3["3. 読む<br/>要約・比較・抽出"]\n    S3 --> S4["4. 確かめる<br/>出典を開いて照合"]\n',
+        'flowchart TD\n    A["対象フォルダを<br/>バックアップ"] --> B["ローカルの作業フォルダへ<br/>コピー"]\n    B --> C["Cowork に作業フォルダだけを接続"]\n    C --> D["変更計画を出させる"]\n    D --> E{"人が承認?"}\n    E -->|"いいえ"| D\n    E -->|"はい"| F["少数のファイルで試行"]\n    F --> G["全体を実行して結果を確認"]\n    G --> H["Drive へ戻す"]\n',
+        'flowchart LR\n    X["細工された資料"] --> Y["Claude が読み込む"]\n    Y --> Z{"隠し命令に<br/>従ってしまう?"}\n    Z -->|"従う"| W{"外部への操作が<br/>許可されている?"}\n    W -->|"はい"| R["情報漏えいの危険"]\n    W -->|"承認が必要"| S["人が気づいて拒否できる"]\n    Z -->|"無視する"| T["被害なし"]\n',
+        'sequenceDiagram\n    participant U as あなた\n    participant C as Claude\n    participant D as Google Drive\n    U->>C: 今週更新した資料をまとめて\n    C->>D: 最近の変更を一覧取得\n    D-->>C: ファイル一覧\n    C-->>U: 対象候補を提示\n    U->>C: この3件を読んで\n    C->>D: 内容を取得\n    D-->>C: 本文\n    C-->>U: 要約と出典\n    U->>C: Google ドキュメントに保存して\n    C->>U: 作成の承認を依頼\n    U->>C: 許可\n    C->>D: ドキュメントを作成\n',
+      ];
+      if (window.hljs) {
+        document.querySelectorAll('pre code').forEach((e) => hljs.highlightElement(e));
+      }
+
+      // Copy code buttons
+      document.querySelectorAll('.cb .copy-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const code = btn.closest('.cb').querySelector('code').textContent;
+          const finish = (label, ok) => {
+            btn.textContent = label;
+            btn.classList.toggle('copied', ok);
+            setTimeout(() => {
+              btn.textContent = 'コピー';
+              btn.classList.remove('copied');
+            }, 1600);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(
+              () => finish('コピーしました', true),
+              () => finish('選択してコピーしてください', false),
+            );
+          } else {
+            finish('選択してコピーしてください', false);
+          }
+        });
+      });
+
+      // Safety checklist progress
+      (() => {
+        const boxes = [...document.querySelectorAll('li.ck input[type="checkbox"]')];
+        const countEl = document.getElementById('ck-count');
+        const fillEl = document.getElementById('ck-fill');
+        if (!boxes.length || !countEl || !fillEl) return;
+        const update = () => {
+          const done = boxes.filter((b) => b.checked).length;
+          const total = boxes.length;
+          const allDone = done === total;
+          countEl.textContent = `${done} / ${total} 項目を確認済み`;
+          countEl.classList.toggle('all-done', allDone);
+          fillEl.style.width = `${(done / total) * 100}%`;
+          fillEl.classList.toggle('all-done', allDone);
+        };
+        boxes.forEach((b) => b.addEventListener('change', update));
+        update();
+      })();
+
+      // Scrollspy (CSS scroll-target-group + JS aria-current & IntersectionObserver fallback)
+      (() => {
+        const links = [...document.querySelectorAll('.toc-links a')];
+        const sections = [...document.querySelectorAll('main section[id]')];
+        const supportsNative = CSS.supports && CSS.supports('scroll-target-group: auto');
+
+        const syncAriaOnly = (activeLink) => {
+          links.forEach((a) => {
+            const isCurrent = a === activeLink;
+            if (isCurrent) {
+              a.setAttribute('aria-current', 'true');
+            } else {
+              a.removeAttribute('aria-current');
+            }
+          });
+        };
+
+        const setActive = (activeLink) => {
+          links.forEach((a) => {
+            const isCurrent = a === activeLink;
+            a.classList.toggle('on', isCurrent);
+            if (isCurrent) {
+              a.setAttribute('aria-current', 'true');
+            } else {
+              a.removeAttribute('aria-current');
+            }
+          });
+        };
+
+        if (supportsNative) {
+          const syncNative = () => {
+            const current = document.querySelector('.toc-links a:target-current') || links[0];
+            syncAriaOnly(current);
+          };
+          syncNative();
+          document.addEventListener('scrollend', syncNative);
+          window.addEventListener('hashchange', syncNative);
+        } else {
+          const updateByScroll = () => {
+            let current = sections[0];
+            for (const sec of sections) {
+              if (sec.getBoundingClientRect().top <= window.innerHeight * 0.25) {
+                current = sec;
+              }
+            }
+            if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) {
+              current = sections.at(-1);
+            }
+            const active = links.find((a) => a.hash === '#' + current.id) || links[0];
+            setActive(active);
+          };
+          let ticking = false;
+          window.addEventListener(
+            'scroll',
+            () => {
+              if (!ticking) {
+                ticking = true;
+                requestAnimationFrame(() => {
+                  updateByScroll();
+                  ticking = false;
+                });
+              }
+            },
+            { passive: true },
+          );
+          updateByScroll();
+        }
+      })();
+
+      // Mobile drawer with modality & keyboard support
+      (() => {
+        const toc = document.getElementById('toc');
+        const menuBtn = document.getElementById('menu');
+        const closeBtn = document.getElementById('toc-close');
+        const backdrop = document.getElementById('nav-backdrop');
+        const mainEl = document.getElementById('main-content');
+        const mq = window.matchMedia('(max-width: 900px)');
+
+        const setOpen = (open) => {
+          const isMobile = mq.matches;
+          const active = open && isMobile;
+          toc.classList.toggle('open', active);
+          backdrop.classList.toggle('open', active);
+          menuBtn.setAttribute('aria-expanded', String(active));
+          if (isMobile) {
+            mainEl.inert = active;
+            if (active) {
+              toc.setAttribute('role', 'dialog');
+              toc.setAttribute('aria-modal', 'true');
+              closeBtn.focus();
+            } else {
+              toc.removeAttribute('role');
+              toc.removeAttribute('aria-modal');
+            }
+          } else {
+            mainEl.inert = false;
+            toc.removeAttribute('role');
+            toc.removeAttribute('aria-modal');
+          }
+        };
+
+        menuBtn.addEventListener('click', () => setOpen(!toc.classList.contains('open')));
+        closeBtn.addEventListener('click', () => {
+          setOpen(false);
+          menuBtn.focus();
+        });
+        backdrop.addEventListener('click', () => {
+          setOpen(false);
+          menuBtn.focus();
+        });
+        toc.querySelectorAll('a').forEach((a) =>
+          a.addEventListener('click', () => {
+            if (mq.matches) setOpen(false);
+          }),
+        );
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && toc.classList.contains('open')) {
+            setOpen(false);
+            menuBtn.focus();
+          }
+        });
+        mq.addEventListener('change', () => setOpen(false));
+      })();
+
+      // Mermaid light-mode rendering (waits for webfonts to prevent clipped labels)
+      (async () => {
+        if (!window.mermaid) {
+          D.forEach((s, i) => {
+            const el = document.getElementById('d' + i);
+            el.innerHTML =
+              '<p class="dg-fallback">図を表示するにはインターネット接続が必要です</p>';
+          });
+          return;
+        }
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'base',
+          fontFamily: "'Noto Sans JP', system-ui, sans-serif",
+          themeVariables: {
+            fontSize: '15px',
+            background: '#ffffff',
+            primaryColor: '#ebf3fe',
+            primaryTextColor: '#182433',
+            primaryBorderColor: '#1a56c4',
+            secondaryColor: '#f3f7fc',
+            secondaryBorderColor: '#6b85a8',
+            secondaryTextColor: '#182433',
+            tertiaryColor: '#fff8eb',
+            tertiaryBorderColor: '#c47600',
+            tertiaryTextColor: '#182433',
+            lineColor: '#4a5f7a',
+            textColor: '#182433',
+            edgeLabelBackground: '#ffffff',
+            actorBkg: '#ebf3fe',
+            actorBorder: '#1a56c4',
+            actorTextColor: '#103b8c',
+            actorLineColor: '#7b92b2',
+            signalColor: '#2c3e54',
+            signalTextColor: '#182433',
+            labelBoxBkgColor: '#f6f9fe',
+            labelBoxBorderColor: '#b8cae2',
+            labelTextColor: '#182433',
+            noteBkgColor: '#fff8eb',
+            noteBorderColor: '#d99018',
+            noteTextColor: '#182433',
+          },
+          flowchart: { useMaxWidth: false, htmlLabels: true, curve: 'basis', padding: 16 },
+          sequence: { useMaxWidth: false, mirrorActors: true, noteMargin: 10 },
+        });
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        for (let i = 0; i < D.length; i++) {
+          const host = document.getElementById('d' + i);
+          const { svg } = await mermaid.render('m' + i, D[i]);
+          host.innerHTML = svg;
+          const svgEl = host.querySelector('svg');
+          if (svgEl) {
+            svgEl.style.overflow = 'visible';
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>
