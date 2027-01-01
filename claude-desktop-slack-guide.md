@@ -453,6 +453,7 @@ flowchart TD
     2. ワークスペースやチャンネルのページで、スイッチの下に **Set for this workspace** や **Set for this channel** と表示されていたら、横の **Use inherited setting** を押します。個別の設定は 1 より優先されるため、残っていると、オフにしてもその場所ではClaudeが応答します。
     3. 各試用チャンネルのページだけで、**Enable Claude Tag in this channel** をオンにします。
   - **Respond in channels** のスイッチが1つだけ表示される場合は、チャンネルを個別に選べません。**blocked channel patterns** に、試用対象外のチャンネル名のパターンを登録して除外します。
+- **グループDMでの応答も制限するため、Ownerが管理画面で「Allow direct messages」をオフにします。** この設定をオフにすると、1対1のDMもあわせて無効になります。
 - **Enterprise Gridでは、blocked channel patternsだけで除外できるとは限りません。** アプリをSlackの組織全体にインストールしている場合、頼れるのは、1つのワークスペースに属するチャンネルで、次の3つをすべて満たすときだけです。
   - パターンを、管理画面の **Slack** ページに登録している(ワークスペースのページではない)
   - Gridを、`enterprise_` で始まるコードで接続している
