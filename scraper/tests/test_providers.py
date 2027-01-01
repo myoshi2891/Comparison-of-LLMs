@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import date, datetime
 from unittest.mock import MagicMock, patch
 
@@ -375,6 +376,132 @@ class TestOpenAI:
             "</table><p>{name} output $19.00</p>",
             "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch</td><td>: $5.05</td></tr></table>"
             "<p>{name} output $19.00</p>",
+            # 単位だけのブロックは、手前の価格の単位。
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div>/ 1K tokens</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div><span>per 1K input tokens</span></div>"
+            "<p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output</div><div>$1.05</div><div>per image</div>",
+            "<div>{name}</div><div>Input</div><div>$1.05</div><div>/ hour</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output</div><div>$1.05</div><div>per 2 <b>hours</b></div>",
+            "<div>Input $1.05 {name}</div><div>per hour</div><p>Output $19.00 {name}</p>",
+            # 単位だけの見出しも同じ。
+            "<h3>{name}</h3><div>Input: $1.05</div><h4>per image</h4><p>{name} output $19.00</p>",
+            "<h3>{name}</h3><h4>Input: $1.05</h4><h5>/ <span>1K tokens</span></h5><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>per image</h4>",
+            "<div>Output $1.05 {name}</div><h4>per hour</h4><p>Input $9.00 {name}</p>",
+            # 単位だけの見出しの後ろにも金額があると、どちらの価格の単位か決められない。
+            "<h3>{name}</h3><div>Input: $1.05</div><h4>Per image</h4><div>$0.04</div><p>{name} output $19.00</p>",
+            # 単位の後ろの &nbsp; は空白と同じ。
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour&nbsp;</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>(per 1K tokens&nbsp;)&nbsp;</div>",
+            # 1 語だけの単位は、名前を問わない。
+            "<div>{name}</div><div>Input: $1.05</div><div>per session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per day</div>",
+            "<div>{name}</div><div>Input: $1.05</div><div>/&nbsp;<b>GB-day</b></div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>Per 1K lookups</h4>",
+            "<div>Input $1.05 {name}</div><div>per session</div><p>Output $19.00 {name}</p>",
+            # 2 語以上は、単位の名前で終わるもの。
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per user per month</div>",
+            # 単位の後ろに、句読点や注記の記号が付いている並び。
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour.</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>(per 1K tokens).</div>",
+            "<p>{name} input $9.00</p><h3>{name}</h3><div>Output: $1.05</div><h4>per image.&nbsp;</h4>",
+            "<div>{name}</div><div>Input: $1.05</div><div><b>per agent session</b>;</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>/ GB-day*</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent&nbsp;session.</div><p>{name} output $19.00</p>",
+            "<div>Input $1.05 {name}</div><div>per hour。</div><p>Output $19.00 {name}</p>",
+            # 単位の中の、ハイフンでつながる語は、説明文の語ではない。
+            "<div>{name}</div><div>Input: $1.05</div><div>per on-demand session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per on-demand session</div>",
+            "<div>Input $1.05 {name}</div><div>per on-demand session</div><p>Output $19.00 {name}</p>",
+            "<div>Output $1.05 {name}</div><div>per on-demand session</div><p>Input $9.00 {name}</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per add-on seat</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per on\u2011<b>demand</b> session</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per on<b>-demand</b> session</div><p>{name} output $19.00</p>",
+            # 単位の後ろに、括弧の中の寸法や条件、注記の番号が付いている並び。
+            "<div>{name}</div><div>Input: $1.05</div><div>per image (1024x1024)</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per image (1024x1024)</div>",
+            "<div>Input $1.05 {name}</div><div>per hour [1]</div><p>Output $19.00 {name}</p>",
+            "<div>Output $1.05 {name}</div><div>per hour [1]</div><p>Input $9.00 {name}</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>/ image (standard <b>quality</b>) [1][2].</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image（1024×1024）</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image (1024x1024 [HD] only)</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image, 1,024 x 1,024 px</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image at 1024x1024</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image \u2013 1024x1024</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour<sup><a>1</a>,2</sup></div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour<sup>a</sup></div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour &#91;1&#93;</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per hour¹</div><p>{name} output $19.00</p>",
+            # 単位の後ろに、括弧なしで短い条件が続く並び。
+            "<div>{name}</div><div>Input: $1.05</div><div>per container with 1 GB RAM</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per container with 1 GB RAM</div>",
+            "<div>Input $1.05 {name}</div><div>per session with 1 GB RAM</div><p>Output $19.00 {name}</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per container with up to 4 GB RAM [1].</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per container (default) with 1.5 GB <b>RAM</b></div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent session, with 1 GB RAM</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image at high quality</div><p>{name} output $19.00</p>",
+            # 条件が 2 つ以上続く並び。
+            "<div>{name}</div><div>Input: $1.05</div><div>per container with 1 GB RAM with 2 CPUs</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per container with 1 GB RAM with 2 CPUs</div>",
+            "<div>Input $1.05 {name}</div><div>per container with 1 GB RAM with 2 CPUs</div><p>Output $19.00 {name}</p>",
+            "<div>Output $1.05 {name}</div><div>per container with 1 GB RAM with 2 CPUs</div><p>Input $9.00 {name}</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per session, with 4 GB <b>RAM</b> (default), with 20 GB disk [1].</div>"
+            "<p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
+            "<div>per image at high quality with transparent background with alpha for up to 20 min</div>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per image at very high output quality for large 1024x1024 canvas sizes</div>"
+            "<p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div>per user with 1 seat for ages 18 and over</div><p>{name} output $19.00</p>",
+            # 単位の前に、注記や条件が付いている並び。
+            "<p>{name} input: $1.05 [1] per image generated by the API</p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05* per hour, billed by the second</p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05<sup><a>1</a></sup> per hour</p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05 (HD) per image</p><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05 [1]</div><div>(HD) per image</div><p>{name} output $19.00</p>",
+            "<div>{name}</div><div>Input: $1.05</div><div><sup>1</sup> per image</div><p>{name} output $19.00</p>",
+            # 整形用の空白は、単位や区分を探す範囲を使い切らない。
+            "<div>{name}</div><div>Input: $1.05</div><div>per agent" + " " * 60 + "session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>per agent\n" + "\t" * 60 + "session</div>",
+            "<div>Input $1.05 {name}</div><div>per agent" + "&nbsp;" * 60 + "session</div><p>Output $19.00 {name}</p>",
+            "<div>Output $1.05 {name}</div><div>per agent" + " " * 60 + "session</div><p>Input $9.00 {name}</p>",
+            "<p>{name} input: $1.05" + " " * 100 + "Batch</p><p>{name} output $19.00</p>",
+            # 区分名の後ろの $ に金額の数字がなければ、手前の価格の区分。
+            "<p>{name} input: $1.05 / 1M tokens Batch: $TBD</p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05 / 1M tokens Batch: USD $</p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05 / 1M tokens Batch: USD $&nbsp;<b>TBD</b></p><p>{name} output $19.00</p>",
+            "<p>{name} input: $1.05 / 1M tokens Flex input: $ TBD</p><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 Priority: $.</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>Batch: $</td><td>5.05</td></tr></table>"
+            "<p>{name} output $19.00</p>",
+            # 区分名のコロンの後ろで段落やセルが終われば、後ろの金額は区分名のものとは限らない。
+            "<div>{name}</div><div>Input: $1.05 / 1M tokens Batch:</div><div>USD $0.55</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05 Batch:</div><div>$0.55</div>",
+            "<table><tr><td>{name}</td><td>Input: $1.05 Flex:</td><td>$0.55</td></tr></table><p>{name} output $19.00</p>",
+            # 括弧の中が金額と標準の単位だけでなければ、次の欄の金額ではない。
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 cached)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 / 1K tokens)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($TBD)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input: (USD $)</p>",
+            # 単位が別のテーブルセルに分割されている並び（後ろに別セルが続いてもセル境界で閉じる）。
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per hour</td><td>Output</td><td>$19.00</td></tr></table>"
+            "<p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p>"
+            "<table><tr><td>{name}</td><td>Output</td><td>$1.05</td><td>/ hour</td><td>Notes</td></tr></table>",
+            # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
+            "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
+            "<div>per dedicated long-running background agent session</div>",
+            "<div>Input $1.05 {name}</div><div>per dedicated long-running background agent session</div>"
+            "<p>Output $19.00 {name}</p>",
+            # 数量と単位名が空白なしで続く表記（"per 1GB"・"/ 1GB" など）は、ストレージ単価等として fallback にする。
+            "<div>{name}</div><div>Input: $1.05</div><div>per 1GB</div><p>{name} output $19.00</p>",
+            "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>/ 1GB</div>",
+            "<div>Input $1.05 {name}</div><div>per 1GB</div><p>Output $19.00 {name}</p>",
+            "<p>Input $9.00 {name}</p><div>Output $1.05 {name}</div><div>/ 1GB</div>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per 100MB</td></tr></table>"
+            "<p>{name} output $19.00</p>",
         ],
     )
     def test_other_tier_or_unit_keeps_fallback_in_other_layouts(self, own):
@@ -383,6 +510,24 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
         assert model.scrape_status == "fallback"
+
+    # 入れ子の sup が続いても、注記の読み方が分岐して指数的に後戻りしないこと。
+    @pytest.mark.parametrize("note", ["<sup><sup>1</sup></sup>", "<sup><b><sup>a</sup></b></sup>"])
+    def test_nested_sup_notes_do_not_backtrack_exponentially(self, note):
+        name = "GPT-6.2 Sol"
+
+        def scrape(own):
+            with patch("scraper.providers.openai.get_page_text", return_value=own.format(name=name, notes=note * 40)):
+                return _find(openai.scrape(), name)
+
+        scrape("")  # 正規表現のコンパイル時間を計測に含めない。
+        started = time.perf_counter()
+        standard = scrape("<div>{name}</div><div>Input: $3.10{notes}</div><p>{name} output: $15.10{notes} / 1M tokens</p>")
+        other_unit = scrape("<div>{name}</div><div>Input: $1.05{notes} per hour</div><p>{name} output $19.00</p>")
+        next_block = scrape("<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div><div>{notes} per hour{notes}</div>")
+        assert time.perf_counter() - started < 2.0
+        assert (standard.price_in, standard.price_out, standard.scrape_status) == (3.10, 15.10, "success")
+        assert other_unit.scrape_status == next_block.scrape_status == "fallback"
 
     # 桁区切りのある価格は、全体を読むか fallback にし、先頭の桁だけを採用しないこと。
     @pytest.mark.parametrize(
@@ -428,6 +573,50 @@ class TestOpenAI:
             "<p>{name} Input: TBD, $10.10 / 1M tokens output</p><p>{name} output: $10.10</p>",
             "<p>{name} Input: TBD, $0.21 / 1M cached input</p><p>{name} output: $10.10</p>",
             "<p>{name} Input: TBD, $0.21 / 1M cached</p><p>{name} output: $10.10</p>",
+            # 後ろのラベルは、コロンがあっても金額が続かなければ、手前の価格のもの。
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: standard</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M tokens input (text): TBD</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M output: standard</p><p>{name} output: $10.10</p>",
+            "<p>{name} Input: TBD, $0.21 / 1M cached input: standard</p><p>{name} output: $10.10</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input USD</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: USD $ TBD</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (standard)</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (text) $ TBD</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M output: (text) TBD</p><p>{name} output: $10.10</p>",
+            # 後ろのラベルのコロン先読みは段落の終わりを越えて次段落の金額を借りない。
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input:</p><p>$10.10</p>",
+            "<p>{name} $2.10 / 1M input</p><p>{name} Output: TBD, $2.10 / 1M input: (text)</p><p>$10.10</p>",
+            "<p>{name} Input: TBD, $10.10 / 1M output:</p><p>$2.10</p><p>{name} output: $10.10</p>",
+            # モデル名と価格の間に、別の節の見出しがある。
+            "<div>{name}</div><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h2>Fees</h2><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4 class=\"input\">Fine-tuning</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4>Input fees</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<h3>{name}</h3><h4>Input cost calculator</h4><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<p>{name} input: $2.10</p><div>{name}</div><h2>Fees</h2><div>Output: $10.10</div>",
+            # 標準の単位で始まっても、ほかの語が続く見出しと、別の単位の見出しは、別の節。
+            "<div>{name}</div><h3>1M tokens free</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>1M token context</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>Get 1M tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>1M</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>1M</h3><h3>Tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>1M requests</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>1K tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>128M tokens</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<p>{name} input: $2.10</p><div>{name}</div><h3>1M tokens free</h3><div>Output: $10.10</div>",
+            # 通貨の表記で始まっても、同じ見出しの中に金額が続かなければ、別の節。
+            "<div>{name}</div><h3>USD pricing guide</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>US regions</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>USD</h3><div>$2.10 / 1M input</div><p>{name} output: $10.10</p>",
+            "<div>{name}</div><h3>EUR $</h3><div>Input: $2.10</div><p>{name} output: $10.10</p>",
+            # 表示されない部分の価格。
+            "<div>{name}</div><template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
+            "<div>{name}</div><template><template></template><p>Input: $2.10</p></template><p>{name} output: $10.10</p>",
+            "<script type='x'>'{name} input: $2.10'</script><p>{name} output: $10.10</p>",
+            "<style>/* {name} input: $2.10 */</style><p>{name} output: $10.10</p>",
+            "<p>{name} input: $2.10</p><!-- <p>{name} output: $10.10</p> -->",
+            # 表示されない見出しを除いても、表示される見出しは節の境界のまま。
+            "<div>{name}</div><template><h2>A</h2></template><h2>Fees</h2><div>Input: $2.10</div><p>{name} output: $10.10</p>",
         ],
     )
     def test_missing_price_is_not_taken_from_another_field(self, own):
@@ -439,6 +628,7 @@ class TestOpenAI:
 
     # 見出しだけが別単価の区分を示す節の価格は、標準価格として採用しないこと。
     _TIER_ROWS = "<p>{name} input: $1.05 / 1M tokens</p><p>{name} output: $5.05 / 1M tokens</p>"
+    _OTHER_ROWS = "<p>GPT-5.4 input: $1.25</p><p>GPT-5.4 output: $7.50</p>"
     _STANDARD_ROWS = "<p>{name} input: $3.10 / 1M tokens</p><p>{name} output: $15.10 / 1M tokens</p>"
 
     @pytest.mark.parametrize(
@@ -456,6 +646,96 @@ class TestOpenAI:
             # 除いた節の前にあるモデル名を、後ろの節の価格と結び付けない。
             ("<div>{name}</div><h2>Batch</h2>" + _TIER_ROWS
              + "<h2>Fees</h2><div>Input: $9.05</div><p>{name} output: $15.10</p>", None),
+            # 区分の節を囲む要素が閉じたら、見出しのない後ろのブロックは標準価格。
+            ("<section><h2>Batch</h2>" + _TIER_ROWS + "</section><div>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ("<section><h2>Batch</h2>" + _TIER_ROWS + "</section><div><h3>Models</h3>" + _STANDARD_ROWS + "</div>",
+             (3.10, 15.10)),
+            ("<div><div><h2>Batch</h2><p>Half price</p></div><div>" + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            ("<ul><li><h3>Flex</h3>" + _TIER_ROWS + "</li><li>" + _STANDARD_ROWS + "</li></ul>", (3.10, 15.10)),
+            ("<div>{name}</div><div><h2>Batch</h2>" + _TIER_ROWS
+             + "</div><div>Input: $9.05</div><p>{name} output: $15.10</p>", None),
+            # 節の途中の要素・スクリプト・コメント・下位の区分は、節の終わりではない。
+            ("<section><h2>Batch</h2><div>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section>", None),
+            ("<section><h2>Batch</h2>" + _OTHER_ROWS + "<script>'</section>'</script><!-- </section> -->" + _TIER_ROWS
+             + "</section>", None),
+            ("<h2>Batch</h2><h3>Flex</h3>" + _OTHER_ROWS + "<h3>Models</h3>" + _TIER_ROWS, None),
+            # 価格を含まずに閉じた要素は、見出しの飾りで、節はまだ続いている。
+            ("<div><h2>Batch</h2><p>Input and output from $1</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>$1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2></section>" + _TIER_ROWS, None),
+            # 入力と出力をまとめて述べる説明文は、それぞれの価格ではない。
+            ("<div><h2>Batch</h2><p>Input and output cost $1 instead of $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Save on input and output: $1 off every $2</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Input/output from $1, was $2</p></div><div>" + _TIER_ROWS + "</div><h2>Standard</h2>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>Was $4, now $2 for input &amp; output</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2><p>Input and output cost $1 instead of $2</p></section><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p><b>Cached</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Input and output: $1</p><p>$2 / 1M tokens</p></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><p>Save up to $2</p><p>Input and output: $1</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Output costs $1 per input, was $2</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><div>$1</div><div>$2</div></div><div>" + _TIER_ROWS + "</div>", None),
+            # 節が、行・見出しと価格の列・価格が先の並びのどれで価格を示していても、要素が閉じれば終わる。
+            ("<div><h2>Batch</h2><div>{name}</div><div>$1.05 / 1M input</div><div>$5.05 / 1M output</div></div>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>{name} <b>$</b>1.05&nbsp;/ 1M <i>input</i>, $5.05 / 1M output</p></div>"
+             + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><div>Input (text) price</div><div>$1.05</div><div>Output per 1M tokens is US$5.05</div>"
+             "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><table><tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr>"
+             "<tr><td>{name}</td><td>$1.05</td><td>$0.10</td><td>$5.05</td></tr></table></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            # スクリプト・スタイル・テンプレート・コメントの中の価格は、節の価格ではない。
+            ("<div><h2>Batch</h2><script type='x'>'Input $1 <b>Output</b> $2'</script></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><style>/* Input $1 Output $2 */</style></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><template><p>Input $1</p><p>Output $2</p></template></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><noscript><p>Input $1</p><p>Output $2</p></noscript></div><div>" + _TIER_ROWS + "</div>",
+             None),
+            ("<div><h2>Batch</h2><noscript><p>Input $1</p><p>Output $2</p></noscript></div><div>"
+             + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><!-- <p>Input $1</p><p>Output $2</p> --></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><script>'Input $1'</script>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # hidden 属性の要素とその中身は表示されないため、節の境界判定に含めず Standard 価格を選ぶ。
+            ("<div><h2>Batch</h2><div hidden><p>Input $1</p><p>Output $2</p></div></div><div>"
+             + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><div hidden><p>Input $1</p><p>Output $2</p></div></div><div>"
+             + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ('<div><h2>Batch</h2><section hidden="until-found"><div><p>Input $1</p><p>Output $2</p></div></section>'
+             "</div><div>" + _TIER_ROWS + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div hidden><h2>Batch</h2>" + _TIER_ROWS + "</div><div>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ('<div><h2>Batch</h2><div data-hidden="false">' + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            # 引用符付き属性内の `>` に続く擬似価格は節の価格とみなさず、実テキストの価格は認識する。
+            ('<div><h2>Batch</h2><span title="a > Input $1 Output $2">Half price</span></div><div>'
+             + _TIER_ROWS + "</div>", None),
+            ("<section><h2>Batch</h2><div data-tip='a > Input $1 Output $2'>Half price</div></section><div>"
+             + _TIER_ROWS + "</div>", None),
+            ('<div><h2>Batch</h2><p data-tip="a > b">Input $1 Output $2</p></div>' + _STANDARD_ROWS, (3.10, 15.10)),
+            # 見出しと一部の価格だけを囲む div が閉じても、区分の節は、それを囲む要素が閉じるまで続く。
+            ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section>", None),
+            ("<section><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></section><div>"
+             + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
+            ("<div><div><h2>Batch</h2>" + _OTHER_ROWS + "</div><div>" + _TIER_ROWS + "</div></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
+            ("<ul><li><div><h3>Flex</h3>" + _OTHER_ROWS + "</div>" + _TIER_ROWS + "</li><li>" + _STANDARD_ROWS
+             + "</li></ul>", (3.10, 15.10)),
+            ("<section><h4>New</h4><script>'<h1>Input $1 Output $2</h1>'</script><div><h2>Batch</h2>" + _OTHER_ROWS
+             + "</div>" + _TIER_ROWS + "</section>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<section><h2>Batch</h2>" + _OTHER_ROWS + "<div><h2>Flex</h2>" + _OTHER_ROWS + "</div>" + _TIER_ROWS
+             + "</section>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # 外側の要素が、別の見出しや標準価格で始まる場合は、区分の節ではない。
+            ("<section><h2>Pricing</h2><div><h3>Batch</h3>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS + "</section>",
+             (3.10, 15.10)),
+            ("<section>" + _OTHER_ROWS + "<div><h2>Batch</h2>" + _TIER_ROWS + "</div>" + _STANDARD_ROWS + "</section>",
+             (3.10, 15.10)),
+            ("<div><section><h2>Batch</h2>" + _TIER_ROWS + "</section>" + _STANDARD_ROWS + "</div>", (3.10, 15.10)),
         ],
     )
     def test_tier_section_is_not_standard(self, page, expected):
@@ -464,6 +744,44 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == (expected or openai._FALLBACKS[name])
         assert model.scrape_status == ("success" if expected else "fallback")
+
+    @pytest.mark.parametrize(
+        ("snippet", "expected"),
+        [
+            ('<span title="a > Input $1 Output $2">Half price</span>', False),
+            ("<div data-tip='a > Input $1 Output $2'>Half price</div>", False),
+            ('<p data-tip="a > Input $1 Output $2">Note</p>', False),
+            ('<div data-tip="a > b">Input $1 Output $2</div>', True),
+            ("<p>Input $1 Output $2</p>", True),
+            ("Input $1 Output $2", True),
+        ],
+    )
+    def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
+        assert openai._has_rates(snippet) is expected
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            "Input {note}: $1 Output: $2",
+            "<p>Input {note} $1 / 1M tokens</p><p>Output $2 / 1M tokens</p>",
+            "$1 / 1M {note} input, $2 / 1M output",
+            "<table><tr><th>Input {note}</th><th>Output</th></tr><tr><td>$1</td><td>$2</td></tr></table>",
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("note", "expected"),
+        [
+            ("(text)", True),
+            ("(non-cached)", True),
+            ("(uncached)", True),
+            ("(cached)", False),
+            ("(Cached)", False),
+            ("(cache hit)", False),
+            ("(text, cached)", False),
+        ],
+    )
+    def test_has_rates_ignores_cached_qualifier(self, layout, note, expected):
+        assert openai._has_rates(layout.format(note=note)) is expected
 
     # 前後に別モデルがあっても、自分のレコードの価格は取得できること。
     @pytest.mark.parametrize("name", ["GPT-6.3 Astra", "GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6.1 Terra"])
@@ -520,6 +838,110 @@ class TestOpenAI:
             "<div>{name} output: $15.10 / 1M tokens</div><h3>Priority</h3>",
             "<div>{name}</div><div>Input: $3.10</div><div>Flex processing is available</div>"
             "<div>{name}</div><div>Output: $15.10</div><ul><li>Batch API</li></ul>",
+            # 単位が、価格とは別の後ろのブロックの説明や価格に付いている並び。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per image pricing is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per image: $0.04</div>",
+            "<div>Input $3.10 {name}</div><div>Per request fees apply</div>"
+            "<div>Output $15.10 {name}</div><div>/ 1K requests: $5.00</div>",
+            # モデル名や欄のラベルが見出しになっている並び。
+            "<h3>{name}</h3><div>Input: $3.10</div><h3>{name}</h3><div>Output: $15.10</div>",
+            "<h3>{name}</h3><h4>Input</h4><div>$3.10</div><h3>{name}</h3><h4><b>Output</b> tokens</h4><div>$15.10</div>",
+            "<h2>{name}</h2><h3>Price</h3><div>Input:</div><div>$3.10 / 1M tokens</div>"
+            "<h2>{name}</h2><h3>Pricing per 1M tokens</h3><div>Output:</div><div>$15.10</div>",
+            "<h2>{name}</h2><h3>Input: $3.10</h3><h2>{name}</h2><h3>Output</h3><h4>$15.10</h4>",
+            # 次の欄のラベルと金額が、ブロックで分かれている並び。
+            "<p>{name} input: $3.10</p><div>{name} output: $15.10 / 1M tokens Input:</div><div>$3.10</div>",
+            # 欄の見出しに cost が付いている並び。
+            "<h3>{name}</h3><h4>Input cost</h4><div>$3.10</div><h3>{name}</h3><h4>Output <b>costs</b></h4><div>$15.10</div>",
+            "<h3>{name}</h3><h4>Cost per 1M tokens</h4><div>Input: $3.10</div><h3>{name}</h3><h4>Cost</h4><div>Output: $15.10</div>",
+            # 見出しの金額に、通貨の表記が付いている並び。
+            "<h3>{name}</h3><h4>Input USD $3.10</h4><h3>{name}</h3><h4>Output <b>USD</b>&nbsp;<i>$15.10</i></h4>",
+            "<h3>{name}</h3><h4>Input cost US$3.10</h4><h3>{name}</h3><h4>Output</h4><h5>USD $15.10</h5>",
+            # 単位で始まる見出しでも、ほかの語が続けば、価格の単位ではない。
+            "<h3>{name}</h3><div>Input: $3.10</div><h4>Per image pricing</h4>"
+            "<h3>{name}</h3><div>Output: $15.10</div><h4>Per hour pricing is separate</h4>",
+            "<h3>{name}</h3><div>Input: $3.10</div><h4>per 1M tokens</h4>"
+            "<h3>{name}</h3><div>Output: $15.10</div><h4>/ 1M tokens</h4>",
+            # 標準の単位だけの見出し。
+            "<h3>{name}</h3><h4>1M tokens</h4><div>Input: $3.10</div><h3>{name}</h3><h4>1M tokens</h4><div>Output: $15.10</div>",
+            "<h3>{name}</h3><h4><b>1</b> million&nbsp;tokens </h4><div>$3.10 / 1M input</div>"
+            "<h3>{name}</h3><h4>1,000,000 <i>tokens</i></h4><div>Output: $15.10</div>",
+            "<h3>{name}</h3><h4>1 MTok</h4><div>Input: $3.10</div><h3>{name}</h3><h4>One million tokens</h4><div>Output: $15.10</div>",
+            "<h3>{name}</h3><h4>Input 1M tokens</h4><div>$3.10 input</div><h3>{name}</h3><h4>MTok</h4><div>Output: $15.10</div>",
+            # 次の欄の金額で、$ と数字の間にタグや空白がある並び。
+            "<p>{name} input: $3.10 / 1M tokens Output: $<b>15.10</b></p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input: <b>$</b> 0.31</p><p>{name} output: $15.10</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input (text) $&nbsp;<span>3.10</span></p><p>{name} input: $3.10</p>",
+            # 次の欄の金額に、通貨の表記が付いている並び。
+            "<p>{name} input: $3.10 / 1M tokens Output: USD $15.10</p><p>{name} output: $15.10</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input USD: US$3.10</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input <b>USD</b>&nbsp;$0.31</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Batch: USD $1.55</p><p>{name} output: $15.10</p>",
+            # 区分の金額で、$ と数字の間にタグや空白がある並び。
+            "<p>{name} input: $3.10 / 1M tokens Batch: USD <b>$</b>&nbsp;1.55</p><p>{name} output: $15.10 Flex: $.75</p>",
+            "<p>{name} input: $3.10 / 1M tokens Batch input: $<b>1.55</b></p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Batch:&nbsp;<b>USD</b> $1.55</p><p>{name} output: $15.10</p>",
+            # 次の欄の金額が、括弧で囲まれている並び。
+            "<p>{name} output: $15.10 / 1M tokens Input ($3.10)</p><p>{name} input: $3.10 / 1M tokens Output: ($.75)</p>",
+            "<p>{name} output: $15.10 / 1M tokens Input USD: (USD $<b>3.10</b> )</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Output (text) ( $1,015.10 / 1M tokens)</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input: (text) ($0.31 per million)</p><p>{name} output: $15.10</p>",
+            # 新しい単位の名前で始まる説明文も、価格の単位ではない。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
+            "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
+            # 句読点で終わる説明文も同じ。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per image pricing is separate.</div>"
+            "<div>{name} output: $15.10</div><div>Per hour. Limits apply.</div>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Per minute limits apply to requests.</div>"
+            "<div>{name} output: $15.10</div><div>Per image. Once a month.</div>",
+            # ハイフンでつながる語や注記があっても、説明文は価格の単位ではない。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per on-demand session pricing is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per-minute limits apply</div>",
+            "<div>Input $3.10 {name}</div><div>Per image (1024x1024) pricing is separate</div>"
+            "<div>Output $15.10 {name}</div><div>Per hour [1] limits apply</div>",
+            # 条件付きや説明文の並びでも、独立した説明文・次欄のラベルは価格の単位ではない。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per container with 1 GB RAM pricing is separate</div>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Per session with volume discounts is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per session with 1 GB RAM. Limits apply.</div>",
+            "<div>{name}</div><div>Input: $3.10</div><div>Per session. With 1 GB RAM included.</div>"
+            "<div>{name} output: $15.10</div><div>Per container with 1 GB RAM: $0.03</div>",
+            # 条件が 2 つ以上続いても、説明文と、自分の金額を持つ次の欄のラベルは、価格の単位ではない。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per container with 1 GB RAM with 2 CPUs pricing is separate</div>"
+            "<div>{name} output: $15.10</div><div>Per container with 1 GB RAM with 2 CPUs: $0.03</div>",
+            "<div>Input $3.10 {name}</div><div>Per image with HD quality with alpha. Limits apply.</div>"
+            "<div>Output $15.10 {name}</div><div>Per container with 1 GB RAM with 2 CPUs ($0.03)</div>",
+            "<div>{name}</div><div>Input: $3.10</div>"
+            "<div>Per session with volume discounts our enterprise customers also negotiate directly</div>"
+            "<div>{name} output: $15.10</div>",
+            # 注記の後ろに自分の金額がある単位は、次の欄のラベル。
+            "<div>{name}</div><div>Input: $3.10</div><div>Per image (HD): $0.04</div>"
+            "<div>{name} output: $15.10</div><div>Per image ($0.04)</div>",
+            # 標準の単位と、その前後の注記。
+            "<p>{name} input: $3.10 [1] / 1M tokens (text/image)</p><p>{name} output: $15.10<sup>1</sup> / 1M tokens</p>",
+            "<div>{name}</div><div>Input: $3.10</div><div>per 1M tokens (text) [1]</div>"
+            "<div>{name} output: $15.10*</div><div>/ 1M tokens (standard)</div>",
+            # 次の欄のラベルの注記が、コロンの後ろにある並び。
+            "<p>{name} output: $15.10 / 1M tokens Input: (text) $3.10</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Output: <i>(text)</i> USD $15.10</p><p>{name} output: $15.10</p>",
+            "<p>{name} input: $3.10 / 1M tokens Cached input (text): (short) $0.31</p><p>{name} output: $15.10</p>",
+            # 表示されない部分の見出しは、節の境界ではない。
+            "<div>{name}</div><template><h2>Fees</h2></template><div>Input: $3.10</div>"
+            "<div>{name}</div><script>'<h2>Fees</h2>'</script><div>Output: $15.10</div>",
+            "<div>{name}</div><style>/* <h2>Fees</h2> */</style><div>Input: $3.10</div>"
+            "<div>{name}</div><!-- <h2>Fees</h2> --><div>Output: $15.10</div>",
+            "<div>{name}</div><template><template><p>A</p></template><h2>Fees</h2></template><div>Input: $3.10</div>"
+            "<p>{name} output: $15.10</p>",
+            # 名前が似ているだけの要素は、表示される。
+            "<style-guide><p>{name} input: $3.10</p></style-guide><style></style>"
+            "<template-card><p>{name} output: $15.10</p></template-card><template></template>",
+            # 整形用の空白は、価格を探す範囲を使い切らない。
+            "<div>{name}</div>\n" + " " * 100 + "<div>Input: $3.10</div><p>{name} output:" + "&nbsp;" * 30 + "$15.10</p>",
+            # 標準の 100 万トークン単価が td セル内にある場合は引き続き採用する。
+            "<table><tr><td>{name}</td><td>Input</td><td>$3.10 / 1M tokens</td></tr>"
+            "<tr><td>{name}</td><td>Output</td><td>$15.10 / 1M tokens</td></tr></table>",
+            "<table><tr><td>{name}</td><td>Input</td><td>$3.10</td><td>/ 1M tokens</td></tr>"
+            "<tr><td>{name}</td><td>Output</td><td>$15.10</td><td>/ 1M tokens</td></tr></table>",
         ],
         ids=[
             "per-1m", "per-million", "reverse", "reverse-row", "split-divs",
@@ -530,6 +952,24 @@ class TestOpenAI:
             "next-record-tier-and-unit", "label-before-output", "input-label-after-output", "input-cell-after-output",
             "output-label-after-input", "cached-label-after-input", "cached-price-after-input",
             "later-block-tier", "later-block-tier-split-divs",
+            "later-block-unit", "later-block-unit-reverse", "model-heading", "field-heading", "price-heading",
+            "price-in-heading", "next-field-split-divs",
+            "cost-heading", "cost-only-heading", "currency-heading", "currency-heading-cost", "later-heading-unit", "standard-unit-heading",
+            "unit-only-heading", "unit-only-heading-tags", "unit-only-heading-mtok", "unit-only-heading-label",
+            "next-output-tag-in-price", "next-cached-tag-in-price", "next-input-space-in-price",
+            "next-output-currency", "next-input-currency", "next-cached-currency", "next-tier-currency",
+            "next-tier-tag-in-price", "next-tier-input-tag-in-price", "next-tier-inline-tag",
+            "next-input-parenthesized", "next-input-parenthesized-currency", "next-output-parenthesized-unit",
+            "next-cached-parenthesized-note",
+            "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
+            "later-block-prose-hyphen", "later-block-prose-note",
+            "later-block-prose-session-separate", "later-block-prose-condition-sentence", "later-block-prose-period-and-label",
+            "later-block-conditions-and-label", "later-block-conditions-and-parenthesized-price", "later-block-long-condition",
+            "later-block-noted-label",
+            "standard-unit-note", "standard-unit-note-split-divs",
+            "next-input-note-after-colon", "next-output-note-after-colon", "next-cached-notes",
+            "hidden-heading-template-script", "hidden-heading-style-comment", "hidden-heading-nested-template",
+            "similar-element-names", "formatting-whitespace", "td-standard-per-1m", "td-split-standard-per-1m",
         ],
     )
     def test_complete_record_keeps_own_prices(self, name, own):

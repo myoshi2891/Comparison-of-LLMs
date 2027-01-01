@@ -603,7 +603,7 @@ Playwright ブラウザバイナリ（`/root/.cache/ms-playwright/`）はバイ�
 - **グローバルナビは件数が増えても画面内に収まる構造を CSS で保つ**（2026-12-20、2026-12-28 更新）:
   - サブグループを持つドロップダウン（Providers）には、`SiteHeader.tsx` が `.ch-dropdown-mega`／`.ch-megamenu`／`.ch-subdropdown-default` を付ける。DOM は `div.ch-megamenu > ul.ch-megamenu-rail > li.ch-subdropdown`。`globals.css` はこれをメガメニューとして描く（レールと多列グリッド）。
   - 表示の優先順位は、開いたカテゴリ > パネル内にキーボードフォーカスがあるカテゴリ > ホバー > 既定。`globals.css` の `:has()` と、`SiteHeaderClient.tsx` の `aria-expanded` の同期が同じ順を使うため、**変更するときは両方をそろえる**。
-  - パネルは必ず画面の高さで打ち切り、`overflow-y: auto` にする。**`.ch-megamenu` と素の `.ch-submenu` には overflow を付けない**（内側の絶対配置パネルが切り取られるため）。カテゴリの一覧は `.ch-megamenu-rail` だけをスクロールする。**レールに `position` を付けない**（パネルの基準がレールに移り、切り取られるため）。
+  - パネルは必ず画面の高さで打ち切り、`overflow-y: auto` にする。**`.ch-megamenu` と素の `.ch-submenu` には overflow を付けない**（内側の絶対配置パネルが切り取られるため）。カテゴリの一覧は `.ch-megamenu-rail` だけをスクロールする。**レールに `position` を付けない**（パネルの基準がレールに移り、切り取られるため）。レールの `direction: rtl` は、スクロールバーを左端に置くためのもの（右端にあると、パネルへ移る途中でホバーが外れる）。
   - `.ch-nav` の `backdrop-filter` が backdrop root になるので、内側のパネルの `backdrop-filter` は効かない。パネルの背景は `--ch-panel-bg`（不透明度 0.98）で描く。
   - ヘッダーのブレークポイントは 1200px／1201px。トップ行が約 1,200px を必要とするためで、免責バナーの 768px／480px とは独立している。
   - 契約は `web-next/tests/site-header-css.test.ts`（postcss でメディア条件ごとの宣言を完全一致で照合し、表示の規則は実際のセレクターを DOM で評価）にある。

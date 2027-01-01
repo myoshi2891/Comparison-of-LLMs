@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Helium ベストプラクティス完全ガイド(中級〜上級者向け)</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/atom-one-dark.min.css">
+<style>
+:root{--bg:#07111e;--panel:#0c1a2d;--line:#1d3152;--fg:#dce6f6;--muted:#9fb2d1;--ac:#7c9eff;--sun:#ffd866;color-scheme:dark}
+*{box-sizing:border-box}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.9 "Noto Sans JP",system-ui,sans-serif}
+a{color:var(--ac)}:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+#bar{position:fixed;top:0;left:0;height:3px;width:100%;background:var(--sun);transform-origin:0 0;transform:scaleX(0);z-index:4}
+nav{position:fixed;top:0;bottom:0;left:0;width:296px;overflow-y:auto;background:#091628;border-right:1px solid var(--line);padding:24px 12px}
+nav>strong{display:block;padding:0 10px 16px;font-size:1.2rem}
+nav a{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:8px;color:var(--muted);text-decoration:none;line-height:1.55}
+nav a b{flex:0 0 28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;font-weight:700;margin-top:-1px}
+nav a.extra b{border:0}nav a.extra b::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+nav a.step+a.extra{margin-top:14px;border-top:1px solid var(--line);border-radius:0;padding-top:16px}
+nav a:hover{color:#fff;background:#10223d}nav a.on{color:#fff;background:#152a4b}
+nav a.on b{background:var(--sun);border-color:var(--sun);color:#1a1400}nav a.extra.on b{background:none;color:var(--sun)}
+main{margin-left:296px;padding:56px max(clamp(16px,4vw,56px),calc((100% - 296px - 1040px)/2)) 96px;overflow-wrap:break-word}
+header{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+.tile{width:132px;height:148px;flex:none;display:flex;flex-direction:column;justify-content:space-between;padding:8px 12px;border:2px solid var(--sun);border-radius:10px;background:radial-gradient(circle at 50% 55%,rgba(255,170,130,.22),transparent 70%)}
+.tile strong{font-size:4rem;line-height:1;text-align:center;color:var(--sun)}.tile small{font-size:1rem;line-height:1.4;color:var(--muted)}
+.tile small:last-child{text-align:center}
+header>div:last-child{flex:1;min-width:240px}
+h1{margin:0;font-size:clamp(2rem,4.6vw,3.3rem);line-height:1.2;letter-spacing:-.01em}
+h1 span{display:block;font-size:.55em;color:var(--muted);margin-top:8px}header p{margin:8px 0 0;color:var(--ac)}
+figure{margin:28px 0 24px}figcaption{color:var(--muted);margin-top:6px}
+.spectrum{position:relative;height:34px;background:#030812;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.spectrum i{position:absolute;top:0;bottom:0;width:3px;background:var(--c);box-shadow:0 0 10px 2px var(--c)}
+blockquote.meta{margin:0 0 28px;padding:16px 22px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+blockquote.meta p{margin:0}
+section{scroll-margin-top:20px}
+h2{display:flex;gap:14px;align-items:center;margin:72px 0 20px;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:1.65rem;line-height:1.45}
+h2 b{flex:none;min-width:44px;height:44px;display:grid;place-items:center;border-radius:10px;background:var(--ac);color:#07111e;font-size:1.3rem}
+h3{margin:36px 0 12px;font-size:1.2rem;line-height:1.6;color:#fff;padding-left:12px;border-left:4px solid var(--ac)}
+li{margin:4px 0}li::marker{color:var(--ac)}strong{color:#fff}
+.note{padding:12px 18px;background:rgba(255,216,102,.08);border:1px solid rgba(255,216,102,.35);border-radius:10px}.note strong{color:var(--sun)}
+:not(pre)>code{background:#14274a;padding:1px 6px;border-radius:5px;font-size:1rem;overflow-wrap:anywhere}
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;line-height:1.7}table:has(th:nth-child(3)){min-width:560px}
+th{background:#1a2f57;color:#fff;text-align:left}th,td{padding:11px 16px;vertical-align:top;overflow-wrap:anywhere;min-width:6em}
+td{border-top:1px solid var(--line)}tbody tr:hover{background:#112440}
+.tag{display:inline-block;padding:0 10px;margin-right:4px;border-radius:99px;font-weight:700;white-space:nowrap}
+.tag.o{background:#16325f;color:#a9c1ff}.tag.t{background:#3a2a52;color:#dcc2ff}.tag.r{background:#3d3416;color:var(--sun)}
+.cite{display:inline-block;margin:0 1px;padding:0 6px;border-radius:5px;background:#10213c;color:var(--ac);text-decoration:none;line-height:1.5;white-space:nowrap}
+.cite:hover{background:var(--ac);color:#07111e}
+.code-block{margin:16px 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#050d19}
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;background:#10213c;color:var(--muted)}
+button{font:inherit;color:var(--fg);background:#1a2f57;border:1px solid #2c4777;border-radius:7px;padding:2px 14px;cursor:pointer}button:hover{background:#24407a}
+pre{margin:0;overflow-x:auto}pre code,pre code.hljs{display:block;min-width:max-content;padding:16px 18px;background:transparent;font:1rem/1.65 "JetBrains Mono",monospace;white-space:pre}
+.diagram-card{overflow-x:auto;margin:18px 0;padding:24px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel) radial-gradient(#1b2f50 1px,transparent 1px) 0 0/22px 22px}
+.diagram{width:max-content;margin:0 auto}.mermaidTooltip{font-size:1rem!important}
+li.task{list-style:none;margin-left:-1.4em}input[type=checkbox]{width:1.1em;height:1.1em;font-size:1rem;vertical-align:-2px;accent-color:var(--ac)}
+li.task:has(:checked){color:var(--muted);text-decoration:line-through}
+#menu{display:none;position:fixed;right:14px;bottom:14px;z-index:3;padding:8px 18px}
+@media(max-width:900px){nav{transform:translateX(-100%);visibility:hidden;pointer-events:none;z-index:2;transition:transform .2s}body.open nav{transform:none;visibility:visible;pointer-events:auto;box-shadow:0 0 0 100vmax rgba(0,0,0,.6)}main{margin-left:0;padding:28px 16px 90px}#menu{display:block}.tile{width:104px;height:120px}.tile strong{font-size:3rem}h2{font-size:1.4rem}}
+</style></head><body>
+<div id="bar"></div>
+<nav id="toc" aria-label="章の一覧"><strong>Gemini Helium</strong><a href="#s0" class="step"><b>0</b><span>3分でつかむ Gemini Helium</span></a><a href="#s1" class="step"><b>1</b><span>使うべきか判断する</span></a><a href="#s2" class="step"><b>2</b><span>最初の呼び出し</span></a><a href="#s3" class="step"><b>3</b><span>思考レベルを設計する(最重要)</span></a><a href="#s4" class="step"><b>4</b><span>プロンプトとコンテキストを設計する</span></a><a href="#s5" class="step"><b>5</b><span>構造化出力とツール利用</span></a><a href="#s6" class="step"><b>6</b><span>ハルシネーション対策</span></a><a href="#s7" class="step"><b>7</b><span>マルチモーダル入力</span></a><a href="#s8" class="step"><b>8</b><span>長文脈・長大出力・キャッシュ</span></a><a href="#s9" class="step"><b>9</b><span>マルチモデル構成</span></a><a href="#s10" class="step"><b>10</b><span>エージェント開発ツールで使う</span></a><a href="#s11" class="step"><b>11</b><span>移行ガイド</span></a><a href="#s12" class="step"><b>12</b><span>セキュリティ</span></a><a href="#s13" class="step"><b>13</b><span>コストと本番運用</span></a><a href="#s14" class="extra"><b></b><span>公開後に報告されている問題</span></a><a href="#s15" class="extra"><b></b><span>アンチパターン早見表</span></a><a href="#s16" class="extra"><b></b><span>補足: 開発者・利用企業の声とその他のベストプラクティス</span></a><a href="#s17" class="extra"><b></b><span>参考ソース</span></a></nav>
+<button id="menu" type="button" aria-controls="toc" aria-expanded="false">章の一覧</button>
+<main><header><div class="tile" aria-hidden="true"><small>2</small><strong>He</strong><small>4.0026</small></div>
+<div><h1>Gemini Helium<span>ベストプラクティス完全ガイド</span></h1><p>中級〜上級者向け</p></div></header>
+<figure><div class="spectrum"><i style="left:14.7%;--c:#5b7bff" title="447.1 nm"></i><i style="left:22.3%;--c:#27b2ff" title="471.3 nm"></i><i style="left:28.8%;--c:#1fe5cf" title="492.2 nm"></i><i style="left:31.8%;--c:#45f59a" title="501.6 nm"></i><i style="left:58.6%;--c:#ffd866" title="587.6 nm"></i><i style="left:83.7%;--c:#ff5a48" title="667.8 nm"></i><i style="left:95.8%;--c:#e0404a" title="706.5 nm"></i></div><figcaption>ヘリウムの可視域の輝線(447〜707 nm)</figcaption></figure>
+<blockquote class="meta">
+<p><strong>情報の基準日</strong>: 2026年12月30日<br />
+<strong>対象読者</strong>: Gemini API / Google AI Studio / Google Antigravity を使う中級〜上級の開発者<br />
+<strong>名称の注意</strong>: 「Gemini 4 Helium」は発表前の噂で使われた呼び名です。正式名称は <strong>Gemini Helium</strong>、モデル ID は <strong><code>gemini-helium</code></strong> です(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a><a class="cite" href="https://roo.beehiiv.com/p/gemini-4-helium" target="_blank" rel="noopener">S15</a>)。</p>
+</blockquote>
+<h3>このガイドの読み方</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ラベル</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="tag o">公式</span></td>
+<td>Google の発表・ドキュメントに記載された内容</td>
+</tr>
+<tr>
+<td><span class="tag t">第三者</span></td>
+<td>外部の測定・開発者の投稿に基づく内容</td>
+</tr>
+<tr>
+<td><span class="tag r">推奨</span></td>
+<td>上記を根拠にした本ガイドの提案(自分の評価データで検証してください)</td>
+</tr>
+</tbody>
+</table></div>
+<p><code><a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a></code> などの番号は、末尾の「参考ソース」に対応します。</p>
+
+<section id="s0"><h2><b>0</b><span>3分でつかむ Gemini Helium</span></h2>
+<p>2026年12月18日に一般提供が始まったモデルで、Gemini 4 Hydrogen の後継です。大量処理、並列サブエージェント、日常的なコーディングや業務タスク向けに位置づけられています(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<h3>主な仕様(公式)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>モデル ID</td>
+<td><code>gemini-helium</code></td>
+</tr>
+<tr>
+<td>コンテキスト</td>
+<td>1,048,576 トークン(入力・思考・出力の<strong>合算</strong>)</td>
+</tr>
+<tr>
+<td>1リクエストの最大出力</td>
+<td>65,536 トークン(long decode で最大 1,048,576)</td>
+</tr>
+<tr>
+<td>思考レベル</td>
+<td><code>minimal</code> / <code>low</code> / <code>medium</code> / <code>high</code>(既定) / <code>xhigh</code></td>
+</tr>
+<tr>
+<td>入力</td>
+<td>テキスト、コード、画像、音声、動画、PDF、Office、OpenDocument</td>
+</tr>
+<tr>
+<td>出力</td>
+<td>テキストのみ</td>
+</tr>
+<tr>
+<td>知識カットオフ</td>
+<td>2026年3月(分野によってはさらに古い可能性)</td>
+</tr>
+<tr>
+<td>リージョン(Cloud API)</td>
+<td><code>global</code>、<code>us</code>(<code>eu</code> は非対応)</td>
+</tr>
+<tr>
+<td>非対応</td>
+<td>明示的キャッシュ、Live API、チューニング、画像・音声の生成</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a></p>
+<h3>Hydrogen からの主な変化</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>観点</th>
+<th>変化</th>
+<th>区分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>効率</td>
+<td>既定設定で Hydrogen の最高知能スコアに並び、出力トークンは40%超削減</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a></td>
+</tr>
+<tr>
+<td>コーディング</td>
+<td>社内テストで、依頼していない操作が半分未満、ファイル再読み込みが54%減</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a></td>
+</tr>
+<tr>
+<td>思考レベル</td>
+<td><code>minimal</code> が追加(API のみ)</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a></td>
+</tr>
+<tr>
+<td>動画</td>
+<td>処理モードの既定が <code>AUTO</code></td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a></td>
+</tr>
+<tr>
+<td>PDF</td>
+<td>既定ではページ画像のみを送る</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></td>
+</tr>
+<tr>
+<td>事実性</td>
+<td>ハルシネーション率が悪化(詳細は Step 6)</td>
+<td><span class="tag t">第三者</span> <a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a><a class="cite" href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">S8</a></td>
+</tr>
+</tbody>
+</table></div>
+
+</section><section id="s1"><h2><b>1</b><span>使うべきか判断する</span></h2>
+<h3>モデルの選び分け</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>モデル</th>
+<th>向いている仕事</th>
+<th>標準料金(入力 / 出力、100万トークン)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini Helium</td>
+<td>日常コーディング、並列サブエージェント、文書・動画の大量処理</td>
+<td>$1.50 / $7.50</td>
+</tr>
+<tr>
+<td>Gemini Neon</td>
+<td>高度な推論、複雑なソフトウェア開発や知的業務</td>
+<td>$3 / $15</td>
+</tr>
+<tr>
+<td>Gemini Carbon</td>
+<td>難しい設計・デバッグ・科学・セキュリティ検証、長時間の調査</td>
+<td>$4 / $20</td>
+</tr>
+<tr>
+<td>Gemini 3.5 Flash-Lite</td>
+<td>大量の分類・ルーティング、1秒未満の応答目標</td>
+<td>公式の料金表を参照</td>
+</tr>
+</tbody>
+</table></div>
+<p>用途の区分は <a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>、Neon と Carbon の料金は <a class="cite" href="https://simonwillison.net/2026/Nov/18/llm-gemini/" target="_blank" rel="noopener">S11</a> を参照しています。料金は変わりやすいため、本番前に公式の料金ページで確認してください。</p>
+<p>Google DeepMind の Philipp Schmid 氏は、Hydrogen の代わりに Helium を、Argon の代わりに Carbon か Neon を使うよう案内しています(<a class="cite" href="https://x.com/_philschmid/status/2133964396422664378" target="_blank" rel="noopener">S20</a> <a class="cite" href="https://cellcog.ai/blog/gemini-helium/" target="_blank" rel="noopener">S21</a>)。API の非推奨ページでは、12月下旬の時点で <code>gemini-4-hydrogen</code> の終了日は示されていません(<a class="cite" href="https://aistudio.google.com/docs/deprecations" target="_blank" rel="noopener">S19</a>)。EU リージョンが必要な場合は、Hydrogen か Neon が候補です(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</p>
+<div class="diagram-card"><div class="diagram" id="d0"></div></div>
+<h3>ベンチマークの読み方</h3>
+<p>公式発表の主な数値です(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ベンチマーク</th>
+<th>Helium</th>
+<th>Hydrogen</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Artificial Analysis Intelligence Index v5.1(xhigh)</td>
+<td>55</td>
+<td>50</td>
+</tr>
+<tr>
+<td>Code Arena: WebDev(Elo)</td>
+<td>1,755</td>
+<td>1,699</td>
+</tr>
+<tr>
+<td>AutomationBench v1.5</td>
+<td>52.0%</td>
+<td>44.0% <a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a></td>
+</tr>
+<tr>
+<td>Agents' Last Exam</td>
+<td>74.3%</td>
+<td>67.3%</td>
+</tr>
+<tr>
+<td>GraphWalks(256k〜1M トークン)</td>
+<td>86.8%</td>
+<td>58.5%</td>
+</tr>
+<tr>
+<td>HLE-Diamond(xhigh)</td>
+<td>64.7%</td>
+<td>58.8%</td>
+</tr>
+</tbody>
+</table></div>
+<p class="note"><strong>推奨</strong>: すべての指標で首位ではありません。たとえば Terminal-Bench 4.1 では、モデルカードの比較で Claude Sonnet 5.5 が上回ると報じられています(<a class="cite" href="https://nycdatascience.com/learn/gemini-helium-explained/" target="_blank" rel="noopener">S13</a>)。採用判断は自分のタスクの評価セットで行ってください。</p>
+
+</section><section id="s2"><h2><b>2</b><span>最初の呼び出し</span></h2>
+<p>公式は新しい Interactions API のクイックスタートを示しています。<code>GenerateContent</code> も使えます(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>API</th>
+<th>向いている場面</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interactions API</td>
+<td>サーバー側で会話状態を保持したい、非同期実行したい</td>
+</tr>
+<tr>
+<td>GenerateContent</td>
+<td>ステートレス処理、履歴を自分で管理したい</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block"><div class="code-head"><span>bash</span><button type="button">コピー</button></div><pre><code class="language-bash">pip install --upgrade google-genai
+export GEMINI_API_KEY=&quot;your-api-key&quot;
+</code></pre></div>
+<p class="note"><strong>Google Cloud 側の API を使う場合</strong>: <code>genai.Client(enterprise=True, project=..., location=...)</code> で接続する例(Step 7、Step 8)は、<code>GEMINI_API_KEY</code> だけでは動きません。ADC(<code>gcloud auth application-default login</code>)を設定してください(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。<code>gs://</code> のファイルには読み取り権限も必要です。</p>
+<h3>Python</h3>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
+
+client = genai.Client()  # 環境変数 GEMINI_API_KEY を読み込む
+
+first = client.interactions.create(
+    model=&quot;gemini-helium&quot;,
+    input=&quot;Go でスレッドセーフなトークンバケット式レートリミッターを書いてください。&quot;,
+    generation_config={&quot;thinking_level&quot;: &quot;medium&quot;},
+)
+if first.status != &quot;completed&quot;:
+    raise RuntimeError(f&quot;1回目の応答が完了しませんでした(status: {first.status}, id: {first.id})&quot;)
+print(first.output_text)
+
+# 会話の継続(状態と thought signature はサーバー側で保持される)
+second = client.interactions.create(
+    model=&quot;gemini-helium&quot;,
+    input=&quot;並行アクセスとバースト上限を検証するテストを追加してください。&quot;,
+    previous_interaction_id=first.id,
+)
+print(second.output_text)
+</code></pre></div>
+<h3>TypeScript</h3>
+<div class="code-block"><div class="code-head"><span>typescript</span><button type="button">コピー</button></div><pre><code class="language-typescript">import { GoogleGenAI } from &quot;@google/genai&quot;;
+
+const client = new GoogleGenAI({});
+
+const design = `
+- API サーバー3台が、それぞれのメモリでトークンバケットを管理する
+- 上限は API キーごとに毎分100リクエスト、バーストは20リクエスト
+- 上限を超えたリクエストには、本文のない 429 を返す
+`;
+
+const interaction = await client.interactions.create({
+  model: &quot;gemini-helium&quot;,
+  input: `次のレート制限の設計について、弱点を3つ挙げてください。\n${design}`,
+  generation_config: { thinking_level: &quot;medium&quot; },
+});
+
+if (interaction.status !== &quot;completed&quot;) {
+  throw new Error(
+    `応答が完了しませんでした(status: ${interaction.status}, id: ${interaction.id})`,
+  );
+}
+if (!interaction.output_text?.trim()) {
+  throw new Error(`応答本文が空でした(id: ${interaction.id})`);
+}
+console.log(interaction.output_text);
+</code></pre></div>
+<h3>REST</h3>
+<div class="code-block"><div class="code-head"><span>bash</span><button type="button">コピー</button></div><pre><code class="language-bash">curl &quot;https://generativelanguage.googleapis.com/v1beta/interactions&quot; \
+  -H &quot;x-goog-api-key: $GEMINI_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d &#x27;{
+    &quot;model&quot;: &quot;gemini-helium&quot;,
+    &quot;input&quot;: &quot;冪等性キーの役割を簡潔に説明してください。&quot;,
+    &quot;generation_config&quot;: {&quot;thinking_level&quot;: &quot;low&quot;}
+  }&#x27;
+</code></pre></div>
+
+</section><section id="s3"><h2><b>3</b><span>思考レベルを設計する(最重要)</span></h2>
+<p>思考レベルは、品質・速度・コストを左右する主な調整手段です(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<h3>使い分け</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>レベル</th>
+<th>主な用途</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>minimal</code></td>
+<td>抽出、分類、ルーティング、即応チャット</td>
+<td>Antigravity では選べない。事実質問には不向き</td>
+</tr>
+<tr>
+<td><code>low</code></td>
+<td>要約、軽いツール呼び出し、大量処理</td>
+<td>事実性の確認が必要</td>
+</tr>
+<tr>
+<td><code>medium</code></td>
+<td>対話型コーディング、UI 試作、computer use</td>
+<td>Hydrogen の medium とは調整が異なるため再測定</td>
+</tr>
+<tr>
+<td><code>high</code>(既定)</td>
+<td>複雑なコーディング、エージェント実行、文書分析</td>
+<td>まずここから始める</td>
+</tr>
+<tr>
+<td><code>xhigh</code></td>
+<td><code>high</code> で解けない難問</td>
+<td>遅く、トークンも多い</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
+<h3>コストとスコアの実測(第三者)</h3>
+<p>Artificial Analysis の測定値を紹介する記事によるものです(<a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a><a class="cite" href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">S8</a><a class="cite" href="https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1" target="_blank" rel="noopener">S9</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>設定</th>
+<th>指数スコア</th>
+<th>1タスクあたりコスト</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Helium <code>high</code></td>
+<td>50</td>
+<td>$2.28</td>
+</tr>
+<tr>
+<td>Helium <code>xhigh</code></td>
+<td>55</td>
+<td>$3.80</td>
+</tr>
+<tr>
+<td>Hydrogen <code>xhigh</code>(参考)</td>
+<td>50</td>
+<td>$3.61</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>minimal</code> の指数スコアは21と報じられています(<a class="cite" href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">S8</a>)。レベルを下げると能力も大きく変わります。</p>
+<p>前世代 Hydrogen の例ですが、Simon Willison 氏の SVG 生成テストでは、<code>high</code> が出力5,311トークン(3.99セント)、<code>xhigh</code> が31,477トークン(23.61セント)でした(<a class="cite" href="https://simonwillison.net/2026/Nov/20/llm-gemini/" target="_blank" rel="noopener">S10</a>)。1つの例でも約6倍の差が出ています。</p>
+<h3>決め方</h3>
+<div class="diagram-card"><div class="diagram" id="d1"></div></div>
+<p>公式も、大きめの <code>max_output_tokens</code> で全レベルを評価し、基準を満たす最低レベルを選ぶよう案内しています(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<h3>評価スクリプトの例</h3>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">import time
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+
+CASES = [
+    {&quot;prompt&quot;: &quot;17 * 23 の答えを数字だけで返してください。&quot;, &quot;expected&quot;: &quot;391&quot;},
+    # 実際の業務データに近いケースを追加する
+]
+
+for level in [&quot;MINIMAL&quot;, &quot;LOW&quot;, &quot;MEDIUM&quot;, &quot;HIGH&quot;, &quot;XHIGH&quot;]:
+    passed = output_tokens = 0
+    elapsed = 0.0
+    for case in CASES:
+        start = time.perf_counter()
+        res = client.models.generate_content(
+            model=&quot;gemini-helium&quot;,
+            contents=case[&quot;prompt&quot;],
+            config=types.GenerateContentConfig(
+                thinking_config=types.ThinkingConfig(thinking_level=level),
+                max_output_tokens=65536,
+            ),
+        )
+        elapsed += time.perf_counter() - start
+        usage = res.usage_metadata
+        if usage is None:
+            raise RuntimeError(f&quot;usage_metadata が取得できませんでした(level={level})&quot;)
+        output_tokens += (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+        passed += (res.text or &quot;&quot;).strip() == case[&quot;expected&quot;]
+
+    print(f&quot;{level:8} pass={passed}/{len(CASES)} out_tokens={output_tokens} sec={elapsed:.1f}&quot;)
+</code></pre></div>
+
+</section><section id="s4"><h2><b>4</b><span>プロンプトとコンテキストを設計する</span></h2>
+<h3>基本原則</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>原則</th>
+<th>内容</th>
+<th>区分</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>明確で具体的に書く</td>
+<td>目的、範囲、前提を言葉にする。曖昧な形容詞は測れる条件に置き換える</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+</tr>
+<tr>
+<td>必要な資料は渡す</td>
+<td>社内規程やデータは、モデルが知っている前提にしない</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+</tr>
+<tr>
+<td>思考手順を細かく指示しない</td>
+<td>思考機能を使うなら、推論の進め方は指定せずに試す</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+</tr>
+<tr>
+<td>感情的な圧力を避ける</td>
+<td>お世辞や脅しなどは取り除く</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+</tr>
+<tr>
+<td>詰め込みすぎない</td>
+<td>要約・抽出・翻訳・作文などは必要に応じて分割する</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+</tr>
+<tr>
+<td>固定内容を先頭に置く</td>
+<td>システム指示、ツール定義、参照資料を先頭にしてキャッシュを効かせる</td>
+<td><span class="tag o">公式</span> <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a></td>
+</tr>
+<tr>
+<td>完了条件を書く</td>
+<td>何を確認できたら終了かを示す</td>
+<td><span class="tag r">推奨</span></td>
+</tr>
+</tbody>
+</table></div>
+<h3>コーディング依頼テンプレート(推奨)</h3>
+<div class="code-block"><div class="code-head"><span>markdown</span><button type="button">コピー</button></div><pre><code class="language-markdown">## 目的
+注文 API の二重決済を防ぐ。
+
+## 範囲
+- 変更してよい: src/payments/ 配下
+- 変更してはいけない: DB スキーマ、公開 API の型
+
+## 前提
+- Go を使用。既存のロギング規約に従う。
+
+## 完了条件
+- 並行リクエストの再現テストが通る
+- 既存テストがすべて通る
+
+## 報告
+- 変更点の要約
+- 未検証の点と、置いた仮定
+</code></pre></div>
+<p>Helium は周辺コードを書き直さず、狙った変更にとどめる方向へ改善したとされています(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。それでも範囲の明記は有効です。</p>
+
+</section><section id="s5"><h2><b>5</b><span>構造化出力とツール利用</span></h2>
+<h3>構造化出力</h3>
+<p>「JSON で返して」と文章で頼むのではなく、スキーマを指定します。公式は、生の JSON をプロンプトで要求すると、壊れたツール呼び出しや空応答が起こりうるとしています(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</p>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from typing import Literal
+from pydantic import BaseModel
+from google import genai
+from google.genai import types
+
+class Ticket(BaseModel):
+    category: Literal[&quot;billing&quot;, &quot;bug&quot;, &quot;feature&quot;, &quot;other&quot;]
+    urgency: Literal[&quot;low&quot;, &quot;medium&quot;, &quot;high&quot;]
+    summary: str
+    needs_human: bool
+
+client = genai.Client()
+
+res = client.models.generate_content(
+    model=&quot;gemini-helium&quot;,
+    contents=&quot;請求が2回されています。今日中に返金してください。&quot;,
+    config=types.GenerateContentConfig(
+        system_instruction=&quot;問い合わせを分類してください。判断材料が足りなければ needs_human を true にします。&quot;,
+        response_mime_type=&quot;application/json&quot;,
+        response_schema=Ticket,
+        thinking_config=types.ThinkingConfig(thinking_level=&quot;LOW&quot;),
+    ),
+)
+print(res.parsed)
+</code></pre></div>
+<h3>function calling の必須ルール</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>ルール</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>thought_signature</code> を元の <code>Part</code> のまま返す</td>
+<td>欠落や改変は HTTP 400 になる</td>
+</tr>
+<tr>
+<td>呼び出しと応答の <code>id</code>、<code>name</code>、順序を一致させる</td>
+<td>対応関係が必要</td>
+</tr>
+<tr>
+<td>会話の末尾は user か function の応答にする</td>
+<td>モデル応答の事前入力(prefill)は非対応</td>
+</tr>
+<tr>
+<td>ツールは必ず宣言する</td>
+<td>独自の生テキスト形式で呼ばせない</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
+<div class="diagram-card"><div class="diagram" id="d2"></div></div>
+<h3>安全なエージェントループ</h3>
+<p>次の例は読み取り専用ツールのみを扱います。引数の検証に使う <code>jsonschema</code> は、<code>pip install jsonschema</code> で追加します。</p>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
+from google.genai import types
+from jsonschema import ValidationError, validate
+
+client = genai.Client()
+
+def get_order_status(order_id: str) -&gt; dict:
+    return {&quot;order_id&quot;: order_id, &quot;status&quot;: &quot;shipped&quot;}  # ダミー実装
+
+ALLOWED = {&quot;get_order_status&quot;: get_order_status}
+
+declaration = types.FunctionDeclaration(
+    name=&quot;get_order_status&quot;,
+    description=&quot;注文番号から配送状況を取得する(読み取り専用)&quot;,
+    parameters_json_schema={
+        &quot;type&quot;: &quot;object&quot;,
+        &quot;properties&quot;: {&quot;order_id&quot;: {&quot;type&quot;: &quot;string&quot;}},
+        &quot;required&quot;: [&quot;order_id&quot;],
+    },
+)
+SCHEMAS = {declaration.name: declaration.parameters_json_schema}
+config = types.GenerateContentConfig(
+    tools=[types.Tool(function_declarations=[declaration])],
+    thinking_config=types.ThinkingConfig(thinking_level=&quot;MEDIUM&quot;),
+)
+
+history = [types.Content(role=&quot;user&quot;, parts=[types.Part(text=&quot;注文 A-1001 の状況は?&quot;)])]
+
+for _ in range(8):  # ループ回数に上限を設ける
+    res = client.models.generate_content(model=&quot;gemini-helium&quot;, contents=history, config=config)
+    if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+        reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+        print(f&quot;応答がありません(block_reason: {reason})&quot;)
+        break
+    candidate = res.candidates[0]
+    # MAX_TOKENS などで途中で切れた応答は、回答にも履歴にも使わない
+    if candidate.finish_reason != types.FinishReason.STOP:
+        print(f&quot;応答は完結していません(finish_reason: {candidate.finish_reason})&quot;)
+        break
+    history.append(candidate.content)  # thought_signature を含めてそのまま保持
+
+    if not res.function_calls:
+        print(res.text)
+        break
+
+    parts = []
+    for call in res.function_calls:
+        func, args = ALLOWED.get(call.name), call.args or {}
+        try:
+            if func:  # 宣言したスキーマに合わない引数では、ツールを実行しない
+                validate(args, SCHEMAS[call.name])
+            result = func(**args) if func else {&quot;error&quot;: &quot;許可されていないツールです&quot;}
+        except ValidationError as exc:
+            result = {&quot;error&quot;: f&quot;引数がスキーマに合いません: {exc.message}&quot;}
+        except Exception as exc:
+            result = {&quot;error&quot;: str(exc)}
+        parts.append(types.Part(function_response=types.FunctionResponse(
+            id=call.id, name=call.name, response=result,
+        )))
+    history.append(types.Content(role=&quot;user&quot;, parts=parts))
+else:
+    print(&quot;上限に達したため停止しました&quot;)
+</code></pre></div>
+
+</section><section id="s6"><h2><b>6</b><span>ハルシネーション対策</span></h2>
+<h3>何が起きているか(第三者)</h3>
+<p>AA-Omniscience は、検索を使わず記憶だけで難問に答えさせるテストです。ここでの「ハルシネーション率」は、正解できなかった問題のうち、「分からない」と控えずに誤答した割合です(<a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a>)。全回答の誤り率ではありません。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>設定</th>
+<th>ハルシネーション率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hydrogen(最上位設定)</td>
+<td>約8%</td>
+</tr>
+<tr>
+<td>Helium <code>xhigh</code></td>
+<td>約18%</td>
+</tr>
+<tr>
+<td>Helium <code>low</code></td>
+<td>約30%</td>
+</tr>
+<tr>
+<td>Helium <code>minimal</code></td>
+<td>約59%</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a><a class="cite" href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">S8</a><a class="cite" href="https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1" target="_blank" rel="noopener">S9</a>。モデルカードも、ハルシネーションを既知の限界に挙げています(<a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a>)。</p>
+<h3>公式の安全性報告書と、別の測定</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>測定</th>
+<th>Helium</th>
+<th>Hydrogen</th>
+<th>出どころ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AA-Omniscience ハルシネーション率</td>
+<td>18.1%</td>
+<td>8.5%</td>
+<td>Google の安全性報告書 <a class="cite" href="https://aitoolsreview.co.uk/insights/gemini-helium" target="_blank" rel="noopener">S23</a></td>
+</tr>
+<tr>
+<td>AA-Omniscience 正答率</td>
+<td>55.9%</td>
+<td>50.5%</td>
+<td>Google の安全性報告書 <a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a></td>
+</tr>
+<tr>
+<td>架空の引用 ID(low、Web なし)</td>
+<td>583件中104件</td>
+<td>248件中1件</td>
+<td>TrueStandard の1日の試験 <a class="cite" href="https://fourweekmba.com/ai-gemini-helium-made-up-104-citations-in-test-hydrogen-made-1/" target="_blank" rel="noopener">S24</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>一方で Google は、コーディングの社内評価では捏造した主張がほぼ半減したと説明しています(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。測っている対象が違うため、<strong>コーディングの改善を事実質問の信頼性とは読み替えないでください</strong>。</p>
+<p>引用 ID は、渡した資料の一覧と機械的に照合できます(推奨)。</p>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">import re
+
+def unknown_citations(answer: str, allowed: set[str]) -&gt; set[str]:
+    &quot;&quot;&quot;回答に含まれる引用 ID のうち、渡していないものを返す。&quot;&quot;&quot;
+    return set(re.findall(r&quot;\[(DOC-\d+)\]&quot;, answer)) - allowed
+
+print(unknown_citations(&quot;根拠は [DOC-1] と [DOC-9] です。&quot;, {&quot;DOC-1&quot;, &quot;DOC-2&quot;}))  # {&#x27;DOC-9&#x27;}
+</code></pre></div>
+<h3>対策(推奨)</h3>
+<ol>
+<li>事実質問には <code>minimal</code> を使わない。</li>
+<li>2026年3月以降の情報が必要なら、Search グラウンディングを使う(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a>)。</li>
+<li>社内情報は資料として渡し、「資料にない場合は不明と答える」と指示する。</li>
+<li>引用元を画面に表示し、重要な数値は元資料と照合する。</li>
+<li>コードはテスト・型検査・静的解析で検証する。</li>
+</ol>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
+from google.genai import types
+
+client = genai.Client()
+
+res = client.models.generate_content(
+    model=&quot;gemini-helium&quot;,
+    contents=&quot;Gemini API の gemini-helium の最新の料金改定を、根拠とともに教えてください。&quot;,
+    config=types.GenerateContentConfig(
+        tools=[types.Tool(google_search=types.GoogleSearch())],
+        system_instruction=&quot;確認できない事項は「確認できませんでした」と明記してください。&quot;,
+    ),
+)
+if not res.candidates:  # プロンプトがブロックされると、候補は返らない
+    reason = res.prompt_feedback.block_reason if res.prompt_feedback else None
+    raise RuntimeError(f&quot;応答がありません(block_reason: {reason})&quot;)
+candidate = res.candidates[0]
+if candidate.finish_reason != types.FinishReason.STOP:
+    raise RuntimeError(f&quot;応答は完結していません(finish_reason: {candidate.finish_reason})&quot;)
+print(res.text)
+
+meta = candidate.grounding_metadata
+for chunk in (meta.grounding_chunks or []) if meta else []:
+    if chunk.web:
+        print(chunk.web.title, chunk.web.uri)
+</code></pre></div>
+<p class="note"><strong>注意</strong>: AI Studio / Gemini API の無料枠では、Search グラウンディングは使えません。有料枠は月5,000件まで無料(Gemini 3 以降で共有)、超過分は1,000件あたり $14 です(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。この件数は Gemini へのリクエスト数ではなく、実行された<strong>検索クエリの数</strong>です。1リクエストで複数回課金されることがあります(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a> <a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<p>有料枠の検索には、既定で<strong>1プロジェクトあたり1日1,500リクエスト</strong>の上限もあります。AI Studio から引き上げを申請できます(<a class="cite" href="https://aistudio.google.com/docs/google-search" target="_blank" rel="noopener">S18</a>)。</p>
+
+</section><section id="s7"><h2><b>7</b><span>マルチモーダル入力</span></h2>
+<h3>動画</h3>
+<p>既定の <code>AUTO</code> は、短い動画を1回で処理する <code>STATIC</code>、長い動画を複数回サンプリングする <code>AGENTIC</code> に振り分けます(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>状況</th>
+<th>指定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>短い・長いが混在する</td>
+<td><code>AUTO</code>(既定)</td>
+</tr>
+<tr>
+<td><code>fps</code> や開始・終了位置を指定する</td>
+<td><code>STATIC</code> を明示</td>
+</tr>
+<tr>
+<td>短くても動きが速い、数を数える</td>
+<td><code>AGENTIC</code></td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
+from google.genai import types
+
+# ADC と、バケットの読み取り権限が必要(Step 2 を参照)
+client = genai.Client(enterprise=True, project=&quot;PROJECT_ID&quot;, location=&quot;global&quot;)
+
+clip = types.Part(
+    file_data=types.FileData(file_uri=&quot;gs://BUCKET_NAME/demo.mp4&quot;, mime_type=&quot;video/mp4&quot;),
+    media_processing=&quot;STATIC&quot;,
+    video_metadata=types.VideoMetadata(fps=5, start_offset=&quot;30s&quot;, end_offset=&quot;60s&quot;),
+)
+
+res = client.models.generate_content(
+    model=&quot;gemini-helium&quot;,
+    contents=[clip, &quot;この区間の操作手順を時系列で列挙してください。&quot;],
+)
+print(res.text)
+</code></pre></div>
+<p>落とし穴は次のとおりです。</p>
+<ul>
+<li>古い SDK や直接の REST 呼び出しでは、省略時に <code>STATIC</code> になる場合があります。Cloud の Interactions API で <code>background=True</code> を使う場合も同じです(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+<li>ステートレスな複数ターンでは、<code>AGENTIC</code> が返す処理ステップも次のターンに渡します(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</li>
+<li>Cloud 側の1リクエストの上限は、画像と文書が合計3,000点、音声1本(約8.4時間)、動画10本(音声ありで約45分、なしで約1時間)です。いずれもコンテキスト内に収める必要があります(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+</ul>
+<h3>PDF と Office ファイル</h3>
+<ul>
+<li>処理オプションを省略した PDF は、288 DPI のページ画像のみが送られます。埋め込みテキストも必要なら <code>content_layers</code> に <code>page_image</code> と <code>page_text</code> を指定します。テキスト分は課金されます(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</li>
+<li><code>page_text</code> だけを指定すると、ページ画像は送られません(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</li>
+<li>Cloud 側では <code>.docx</code>、<code>.pptx</code>、<code>.xlsx</code>、OpenDocument などを直接渡せます(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+</ul>
+
+</section><section id="s8"><h2><b>8</b><span>長文脈・長大出力・キャッシュ</span></h2>
+<h3>コンテキスト予算</h3>
+<p>1,048,576 トークンは入力・思考・出力の合算です。<code>high</code> や <code>xhigh</code> の思考トークンも <code>max_output_tokens</code> に含まれます(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</p>
+<ul>
+<li><code>max_output_tokens</code> を低く固定しない。回答が途中で切れる原因になります。</li>
+<li>圧縮(compaction)の閾値が低すぎると、ファイルを読み直すループが起こりえます(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+</ul>
+<h3>long decode(65,536 トークン超)</h3>
+<p>大規模な複数ファイル改修などに限って使います(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。次の例は Cloud 開発者ガイドに沿い、<strong>Google Cloud 側のクライアント</strong>で接続します。AI Studio の API キーで使う場合は、<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a> の手順(Interactions API の <code>background=True</code> など)を確認してください。</p>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from google import genai
+from google.genai import types
+
+client = genai.Client(enterprise=True, project=&quot;PROJECT_ID&quot;, location=&quot;global&quot;)
+
+stream = client.models.generate_content_stream(
+    model=&quot;gemini-helium&quot;,
+    contents=&quot;添付の設計に沿って、移行コードを生成してください。(設計本文をここに入れる)&quot;,
+    config=types.GenerateContentConfig(
+        max_output_tokens=256000,  # 65536 を超えると long decode が有効
+        thinking_config=types.ThinkingConfig(thinking_level=&quot;HIGH&quot;),
+    ),
+)
+finish_reason = None
+for chunk in stream:
+    if chunk.text:
+        print(chunk.text, end=&quot;&quot;, flush=True)
+    if chunk.candidates and chunk.candidates[0].finish_reason:
+        finish_reason = chunk.candidates[0].finish_reason
+
+if finish_reason != types.FinishReason.STOP:
+    print(f&quot;\n[未完了] finish_reason: {finish_reason}&quot;)
+</code></pre></div>
+<ul>
+<li>自動で継続するには <code>google-genai</code> 2.34.0 以上が必要です(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+<li>long decode では <code>stream_function_call_arguments</code> は使えません。<code>GenerateContent</code> では、すべてのセグメントにツールを渡します(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+</ul>
+<h3>暗黙的キャッシュ</h3>
+<ul>
+<li>4,096 トークン以上の共通の先頭部分が、自動でキャッシュの対象になります。ヒットした分の読み取りは95%割引です(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+<li>ヒットと割引は保証されません。保存はベストエフォートです(<a class="cite" href="https://aistudio.google.com/docs/caching" target="_blank" rel="noopener">S17</a>)。</li>
+<li>明示的キャッシュ(<code>cached_content</code>)は使えません。</li>
+<li>先頭部分に時刻やリクエスト ID など、毎回変わる値を混ぜないでください(推奨)。</li>
+<li>ヒット量は <code>usage_metadata.cached_content_token_count</code> で確認します。</li>
+</ul>
+
+</section><section id="s9"><h2><b>9</b><span>マルチモデル構成</span></h2>
+<p>公式は、Neon や Carbon が計画と検証を担い、Helium が編集・調査・テストを並列実行する構成を案内しています(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<div class="diagram-card"><div class="diagram" id="d3"></div></div>
+<p>次のコードは「計画 → 並列の提案 → 統合」だけを示す簡略版です。ワーカーは<strong>提案を文章で返すだけ</strong>で、調査・実装・テストは実行しません。実行させるには、ファイルの内容とツールを渡し、Step 5 のループで動かします。</p>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">from concurrent.futures import ThreadPoolExecutor
+from google import genai
+
+client = genai.Client()
+
+def completed(step: str, interaction):
+    &quot;&quot;&quot;完了した応答だけを返す。上限で切れた incomplete や failed は、後の手順に渡さず止める。&quot;&quot;&quot;
+    if interaction.status != &quot;completed&quot; or not interaction.output_text:
+        raise RuntimeError(f&quot;{step}の応答を使えません(status: {interaction.status}, id: {interaction.id})&quot;)
+    return interaction
+
+plan = completed(&quot;計画&quot;, client.interactions.create(
+    model=&quot;gemini-4-neon&quot;,
+    store=True,
+    input=&quot;REST の注文サービスを gRPC へ移行する計画を、独立した3タスクに分けてください。&quot;,
+))
+
+def propose(task_no: int) -&gt; str:
+    result = completed(f&quot;タスク{task_no}の提案&quot;, client.interactions.create(
+        model=&quot;gemini-helium&quot;,
+        input=f&quot;計画のタスク{task_no}だけについて、変更案とテスト案を提案してください。仮定と未検証点も書いてください。&quot;,
+        previous_interaction_id=plan.id,
+    ))
+    return result.output_text
+
+with ThreadPoolExecutor(max_workers=3) as pool:
+    proposals = list(pool.map(propose, [1, 2, 3]))  # 1つでも完了しなければ、ここで例外になる
+
+review = completed(&quot;統合&quot;, client.interactions.create(
+    model=&quot;gemini-4-neon&quot;,
+    input=&quot;次の提案を統合し、矛盾と不足を指摘してください。\n\n&quot; + &quot;\n\n---\n\n&quot;.join(proposals),
+    previous_interaction_id=plan.id,
+))
+print(review.output_text)
+</code></pre></div>
+<p>設計上の注意は次のとおりです。</p>
+<ul>
+<li>モデルを切り替えると、前のモデルの thought signature は破棄されます。引き継ぐ内容は明示的な状態要約にします(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+<li>並列ワーカーには、編集するファイルを重ならないように割り当てます(推奨)。</li>
+<li>Hacker News では、大型モデルと小型モデルを組み合わせる構成の費用対効果を評価する声がありました(<a class="cite" href="https://news.ycombinator.com/item?id=50953587" target="_blank" rel="noopener">S12</a>。個人の感想です)。</li>
+</ul>
+
+</section><section id="s10"><h2><b>10</b><span>エージェント開発ツールで使う</span></h2>
+<h3>Google Antigravity</h3>
+<ul>
+<li>Helium を利用できます。ただし <code>minimal</code> は選べません(<a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a>)。</li>
+<li>公式は、並列サブエージェントと組み合わせると SWE-sweep の結果が伸びると報告しています(Antigravity CLI で 18.9%、Hydrogen は 13.5%)(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。</li>
+<li>12月20日には、Helium で動くリモートエージェントが無料ユーザーにも開放されたと報じられています(<a class="cite" href="https://cellcog.ai/blog/gemini-helium/" target="_blank" rel="noopener">S21</a>)。</li>
+</ul>
+<h3>コーディングエージェントで移行する</h3>
+<p><code>gemini-api-dev</code> スキルを導入すると、次のように依頼できます(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。</p>
+<div class="code-block"><div class="code-head"><span>text</span><button type="button">コピー</button></div><pre><code class="language-text">/gemini-api-dev migrate my app to Gemini Helium
+</code></pre></div>
+<h3>プロジェクトのルールファイル例(推奨)</h3>
+<div class="code-block"><div class="code-head"><span>markdown</span><button type="button">コピー</button></div><pre><code class="language-markdown">## 作業ルール
+- 依頼された範囲だけを変更する。周辺のリファクタリングは提案にとどめる。
+- 編集の前に、未確認の仮定を列挙する。
+- 変更後はテストと型検査を実行し、結果をそのまま報告する。
+- 削除、デプロイ、外部送信は、実行前に人間の承認を得る。
+</code></pre></div>
+
+</section><section id="s11"><h2><b>11</b><span>移行ガイド</span></h2>
+<h3>パラメータの変化</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>挙動</th>
+<th>対応</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>thinking_budget</code></td>
+<td>Cloud 側では HTTP 400</td>
+<td><code>thinking_level</code> に置き換える</td>
+</tr>
+<tr>
+<td><code>temperature</code>、<code>top_p</code></td>
+<td>範囲内の値は無視(範囲外は 400)</td>
+<td>削除する</td>
+</tr>
+<tr>
+<td><code>top_k</code></td>
+<td>AI Studio の案内では Interactions API で 400、Cloud の案内では無視</td>
+<td>削除する</td>
+</tr>
+<tr>
+<td><code>frequency_penalty</code>、<code>presence_penalty</code></td>
+<td>HTTP 400</td>
+<td>削除する</td>
+</tr>
+<tr>
+<td>モデル応答の prefill</td>
+<td>HTTP 400</td>
+<td>user または function 応答で終える</td>
+</tr>
+<tr>
+<td><code>cached_content</code></td>
+<td>非対応</td>
+<td>暗黙的キャッシュに任せる</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
+<div class="code-block"><div class="code-head"><span>diff</span><button type="button">コピー</button></div><pre><code class="language-diff"> response = client.models.generate_content(
+-    model=&quot;gemini-4-hydrogen&quot;,
++    model=&quot;gemini-helium&quot;,
+     contents=conversation_history,
+     config=types.GenerateContentConfig(
+-        temperature=0.2,
+         thinking_config=types.ThinkingConfig(
+-            thinking_budget=8192,
++            thinking_level=&quot;HIGH&quot;,
+         ),
+     ),
+ )
+</code></pre></div>
+<h3>チェックリスト</h3>
+<ul>
+<li class="task"><label><input type="checkbox"> モデル ID を <code>gemini-helium</code> に変更した</label></li>
+<li class="task"><label><input type="checkbox"> <code>eu</code> エンドポイントに依存していないか確認した</label></li>
+<li class="task"><label><input type="checkbox"> 非対応パラメータを削除した</label></li>
+<li class="task"><label><input type="checkbox"> <code>medium</code> を使う処理を再測定した</label></li>
+<li class="task"><label><input type="checkbox"> 3.x Flash からの移行では、既定が <code>medium</code> から <code>high</code> に変わる点を確認した</label></li>
+<li class="task"><label><input type="checkbox"> 動画の <code>AUTO</code> と PDF の既定変更の影響を確認した</label></li>
+<li class="task"><label><input type="checkbox"> 旧来の入力64K出力という前提をやめ、合算1Mで設計し直した</label></li>
+<li class="task"><label><input type="checkbox"> long decode を使う場合は、<code>google-genai</code> を 2.34.0 以上に更新した</label></li>
+<li class="task"><label><input type="checkbox"> 動画の <code>AUTO</code> を既定にする場合は、Python SDK を GenerateContent なら 3.7.0 以上、Interactions API なら 2.34.0 以上にした</label></li>
+<li class="task"><label><input type="checkbox"> Cloud の Interactions API で <code>background=True</code> を使う動画は、<code>processing=&quot;auto&quot;</code> を明示した(AI Studio の案内 <a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a> では <code>background</code> でも既定は <code>auto</code>)</label></li>
+</ul>
+<p>出典: <a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
+
+</section><section id="s12"><h2><b>12</b><span>セキュリティ</span></h2>
+<h3>プロンプトインジェクション</h3>
+<p>公式によると、Gray Swan の Indirect Prompt Injection Benchmark 2.0 で、15回の試行に対する攻撃成功率は1.3%です(Hydrogen は3.7%)(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。改善していますが、ゼロではありません。</p>
+<p>これは攻撃1件ごとの成功率ではありません。シナリオごとに「最大15種類の攻撃のうち1つ以上が成功する確率」を求め、平均した値です(<a class="cite" href="https://grayswan.ai/hazards/prompt-injection" target="_blank" rel="noopener">S16</a>)。</p>
+<p>Simon Willison 氏は、次の3つが同時に揃う構成を「致命的な三要素(lethal trifecta)」と呼び、避けるよう勧めています(<a class="cite" href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener">S14</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>要素</th>
+<th>例</th>
+<th>切り離し方(推奨)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>非公開データへのアクセス</td>
+<td>メール、社内 DB</td>
+<td>最小権限、読み取り範囲の限定</td>
+</tr>
+<tr>
+<td>信頼できない内容への接触</td>
+<td>Web ページ、受信メール、添付ファイル</td>
+<td>別のエージェントに隔離する</td>
+</tr>
+<tr>
+<td>外部への送信手段</td>
+<td>HTTP リクエスト、メール送信</td>
+<td>送信先の許可リスト、人間の承認</td>
+</tr>
+</tbody>
+</table></div>
+<div class="diagram-card"><div class="diagram" id="d4"></div></div>
+<h3>データと鍵の扱い</h3>
+<ul>
+<li>AI Studio / Gemini API の<strong>無料枠のデータは製品改善に使われます</strong>。有料枠は使われません(<a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a>)。機密データは無料枠に送らないでください。</li>
+<li>API キーはクライアント側のコードに埋め込まず、シークレット管理を使います(推奨)。</li>
+<li>防御目的の「Helium for cyber」は、承認された Fairwind Program アカウント向けです(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。</li>
+</ul>
+
+</section><section id="s13"><h2><b>13</b><span>コストと本番運用</span></h2>
+<h3>料金(USD、100万トークンあたり)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>区分</th>
+<th>入力</th>
+<th>出力(思考を含む)</th>
+<th>キャッシュ読み取り</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard</td>
+<td>$1.50</td>
+<td>$7.50</td>
+<td>$0.075</td>
+</tr>
+<tr>
+<td>Batch / Flex</td>
+<td>$0.75</td>
+<td>$3.75</td>
+<td>$0.0375</td>
+</tr>
+<tr>
+<td>Priority</td>
+<td>$2.70</td>
+<td>$13.50</td>
+<td>$0.135</td>
+</tr>
+</tbody>
+</table></div>
+<p>出典: <a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></p>
+<h3>試算の例</h3>
+<p>入力20万トークン(うち18万がキャッシュ)、出力8,000トークンの場合です。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>条件</th>
+<th>1回の費用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard、キャッシュなし</td>
+<td>$0.3600</td>
+</tr>
+<tr>
+<td>Standard、キャッシュあり</td>
+<td>$0.1035(約71%減)</td>
+</tr>
+<tr>
+<td>Batch、キャッシュあり</td>
+<td>約 $0.0518</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block"><div class="code-head"><span>python</span><button type="button">コピー</button></div><pre><code class="language-python">def estimate_cost(prompt: int, cached: int, output: int, batch: bool = False) -&gt; float:
+    &quot;&quot;&quot;prompt はキャッシュ分を含む。output は思考トークンを含む。&quot;&quot;&quot;
+    in_rate, out_rate, cache_rate = (0.75, 3.75, 0.0375) if batch else (1.50, 7.50, 0.075)
+    return ((prompt - cached) * in_rate + cached * cache_rate + output * out_rate) / 1_000_000
+
+print(estimate_cost(200_000, 180_000, 8_000))              # 約 0.1035
+print(estimate_cost(200_000, 180_000, 8_000, batch=True))  # 約 0.0518
+</code></pre></div>
+<h3>本番チェックリスト(推奨)</h3>
+<ul>
+<li class="task"><label><input type="checkbox"> 単価ではなく「成功した1タスクあたりの費用」で比較している</label></li>
+<li class="task"><label><input type="checkbox"> 思考レベルを処理の経路ごとに設定している</label></li>
+<li class="task"><label><input type="checkbox"> 急がない処理は Batch か Flex に回している</label></li>
+<li class="task"><label><input type="checkbox"> タイムアウト、指数バックオフ付きの再試行を実装している(モデルカードは遅延やタイムアウトの可能性に触れています <a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a>)</label></li>
+<li class="task"><label><input type="checkbox"> 書き込み系ツールの再試行は冪等にしている</label></li>
+<li class="task"><label><input type="checkbox"> エージェントのターン数と費用に上限がある</label></li>
+<li class="task"><label><input type="checkbox"> モデルや設定を変えるたびに回帰評価を実行している</label></li>
+</ul>
+
+</section><section id="s14"><h2>公開後に報告されている問題</h2>
+<p>2026年12月30日までの検索で見つかった報告です。多くは個人の報告で、再現性や範囲は確認されていません。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>報告</th>
+<th>状況</th>
+<th>実践での備え</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini アプリで、選んだモデルや思考レベルが Auto や Low に戻る</td>
+<td>12月27日時点で修正の発表は確認されていない <a class="cite" href="https://www.notebookcheck.net/Google-Gemini-ignores-the-model-some-paying-users-pick-What-helps.1488675.0.html" target="_blank" rel="noopener">S25</a> <a class="cite" href="https://www.gsmgotech.com/2026/12/google-gemini-bug-reportedly-overrides.html" target="_blank" rel="noopener">S26</a></td>
+<td>応答の詳細で使われたモデルを確認する。一時チャットで起きやすいとされる</td>
+</tr>
+<tr>
+<td>Hydrogen より回答が冗長になり、取得できないページの扱いが悪い</td>
+<td>公式フォーラムの利用者の投稿 <a class="cite" href="https://discuss.ai.google.dev/t/gemini-helium-web/216295" target="_blank" rel="noopener">S28</a></td>
+<td>自分の評価セットで比較してから切り替える</td>
+</tr>
+<tr>
+<td>厳密な事実確認では置き換えにならないので Hydrogen を残してほしい</td>
+<td>公式フォーラムの要望 <a class="cite" href="https://discuss.ai.google.dev/t/feedback-please-keep-gemini-4-hydrogen-available-in-google-ai-studio-legacy-paid-tier-helium-is-not-a-safe-1-1-replacement-for-strict-fact-checking-complex-prompts/215984" target="_blank" rel="noopener">S27</a></td>
+<td>事実確認の経路は別に評価する</td>
+</tr>
+<tr>
+<td>Google ドライブの処理が止まる</td>
+<td>公式フォーラムの利用者の投稿 <a class="cite" href="https://discuss.ai.google.dev/t/gemini-stalling-in-helium-at-the-point-of-accessing-g-drive/217096" target="_blank" rel="noopener">S29</a></td>
+<td>タイムアウトと件数の分割を実装する</td>
+</tr>
+</tbody>
+</table></div>
+</section><section id="s15"><h2>アンチパターン早見表</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>やりがちなこと</th>
+<th>問題</th>
+<th>代わりに</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>すべて <code>xhigh</code></td>
+<td>費用と待ち時間が増える</td>
+<td>評価して最低限のレベルを選ぶ</td>
+</tr>
+<tr>
+<td>事実質問に <code>minimal</code></td>
+<td>誤答が増えやすい</td>
+<td><code>high</code> とグラウンディング</td>
+</tr>
+<tr>
+<td>「JSON で返して」だけ</td>
+<td>壊れた出力の原因になる</td>
+<td><code>response_schema</code></td>
+</tr>
+<tr>
+<td>履歴から signature を削る</td>
+<td>HTTP 400</td>
+<td>応答の <code>content</code> をそのまま保持</td>
+</tr>
+<tr>
+<td><code>video_metadata</code> を付けて <code>AUTO</code> を明示</td>
+<td>エラーや指定の無視が起こる</td>
+<td><code>STATIC</code> を明示</td>
+</tr>
+<tr>
+<td>無料枠に機密データ</td>
+<td>製品改善に利用される</td>
+<td>有料枠を使う</td>
+</tr>
+<tr>
+<td>モデル切り替えで思考の引き継ぎを期待</td>
+<td>signature は破棄される</td>
+<td>状態要約を渡す</td>
+</tr>
+</tbody>
+</table></div>
+
+</section><section id="s16"><h2>補足: 開発者・利用企業の声とその他のベストプラクティス</h2>
+<h3>公式発表に掲載されたパートナーの声</h3>
+<p>Google が選んで掲載した事例のため、好意的な内容に偏る可能性があります(<a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a>)。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>発言者</th>
+<th>要点</th>
+<th>実践への示唆</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nick Frolov 氏(JetBrains)</td>
+<td>社内評価で、medium は32〜39%少ないトークンで同等以上、high は最大55%削減</td>
+<td>レベルごとにトークン量を測り直す</td>
+</tr>
+<tr>
+<td>David Petrou 氏(Continua AI)</td>
+<td>レビュー判定では <code>low</code> でも Hydrogen を精度と速度で上回った</td>
+<td>検証タスクは低いレベルから試す価値がある</td>
+</tr>
+<tr>
+<td>Brian Tanner 氏(Artificial Agency)</td>
+<td>軽い思考レベルでも Python のバグ修正課題をすべて解いた</td>
+<td>自社の課題で確認する</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Google の開発者の発信</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>発言者</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Philipp Schmid 氏</td>
+<td>料金は Hydrogen と同じで思考レベルは5段階。約40%少ない出力トークンで同等の知能と説明 <a class="cite" href="https://x.com/_philschmid/status/2133964396422664378" target="_blank" rel="noopener">S20</a></td>
+</tr>
+<tr>
+<td>Logan Kilpatrick 氏</td>
+<td>日常作業向けの新モデルで、実利用ではより安くなると紹介 <a class="cite" href="https://x.com/OfficialLoganK/status/2133964666783367649" target="_blank" rel="noopener">S22</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3>独立した開発者の知見</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>知見</th>
+<th>ソース</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>思考レベルで出力量と費用が大きく変わる(Hydrogen での実験)</td>
+<td>Simon Willison <a class="cite" href="https://simonwillison.net/2026/Nov/20/llm-gemini/" target="_blank" rel="noopener">S10</a></td>
+</tr>
+<tr>
+<td>エージェントでは三要素の組み合わせを避ける</td>
+<td>Simon Willison <a class="cite" href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener">S14</a></td>
+</tr>
+<tr>
+<td>大型モデルと小型モデルの組み合わせは費用対効果が高いという感想</td>
+<td>Hacker News <a class="cite" href="https://news.ycombinator.com/item?id=50953587" target="_blank" rel="noopener">S12</a></td>
+</tr>
+<tr>
+<td>発表日の独自試験と公式資料の突き合わせ</td>
+<td>OpenAgents <a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3>本ガイドで確認できなかったこと</h3>
+<ul>
+<li>Simon Willison 氏による Helium 単体の検証記事は、今回の調査では確認できませんでした。</li>
+<li>Google の安全性報告書は直接取得できず、紹介記事を通じて数値を確認しています。</li>
+<li>Artificial Analysis の数値は、同社ページを直接ではなく、紹介記事を通じて確認しています。</li>
+<li>コード例は公式ドキュメントと SDK の形式に基づきますが、実際の API では実行していません。</li>
+</ul>
+
+</section><section id="s17"><h2>参考ソース</h2>
+<h3>公式</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>番号</th>
+<th>内容</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a class="cite" href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">S1</a></td>
+<td>発表ブログ(2026-12-18、12-23 更新)</td>
+<td><a href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener">https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">S2</a></td>
+<td>Google Cloud 開発者ガイド</td>
+<td><a href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium" target="_blank" rel="noopener">https://docs.cloud.google.com/gemini/platform/models/guides/gemini-helium</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">S3</a></td>
+<td>AI Studio「What's new in Gemini Helium」(料金・移行)</td>
+<td><a href="https://aistudio.google.com/docs/whats-new-gemini-helium" target="_blank" rel="noopener">https://aistudio.google.com/docs/whats-new-gemini-helium</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">S4</a></td>
+<td>Google DeepMind モデルカード</td>
+<td><a href="https://deepmind.google/models/model-cards/gemini-helium/" target="_blank" rel="noopener">https://deepmind.google/models/model-cards/gemini-helium/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium" target="_blank" rel="noopener">S5</a></td>
+<td>Google Cloud モデル仕様ページ</td>
+<td><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium" target="_blank" rel="noopener">https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">S6</a></td>
+<td>プロンプト設計戦略(Gemini 共通)</td>
+<td><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies" target="_blank" rel="noopener">https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/prompts/prompt-design-strategies</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://aistudio.google.com/docs/caching" target="_blank" rel="noopener">S17</a></td>
+<td>AI Studio: コンテキストキャッシュ</td>
+<td><a href="https://aistudio.google.com/docs/caching" target="_blank" rel="noopener">https://aistudio.google.com/docs/caching</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://aistudio.google.com/docs/google-search" target="_blank" rel="noopener">S18</a></td>
+<td>AI Studio: Google 検索グラウンディング</td>
+<td><a href="https://aistudio.google.com/docs/google-search" target="_blank" rel="noopener">https://aistudio.google.com/docs/google-search</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://aistudio.google.com/docs/deprecations" target="_blank" rel="noopener">S19</a></td>
+<td>AI Studio: モデルの非推奨予定</td>
+<td><a href="https://aistudio.google.com/docs/deprecations" target="_blank" rel="noopener">https://aistudio.google.com/docs/deprecations</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3>第三者・開発者</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>番号</th>
+<th>内容</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a class="cite" href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">S7</a></td>
+<td>OpenAgents: 公式資料と独立測定の突き合わせ</td>
+<td><a href="https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained" target="_blank" rel="noopener">https://openagents.org/blog/posts/2026-12-20-gemini-helium-explained</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">S8</a></td>
+<td>DEV Community: 思考レベル別の比較</td>
+<td><a href="https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi" target="_blank" rel="noopener">https://dev.to/huang_stephen/gemini-helium-same-price-43-fewer-output-tokens-2npi</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1" target="_blank" rel="noopener">S9</a></td>
+<td>BigGo Finance: Artificial Analysis の結果紹介</td>
+<td><a href="https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1" target="_blank" rel="noopener">https://finance.biggo.com/news/3f5cf853-1c70-4bc7-ac7e-0d93a73724a1</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://simonwillison.net/2026/Nov/20/llm-gemini/" target="_blank" rel="noopener">S10</a></td>
+<td>Simon Willison: xhigh の影響(Hydrogen)</td>
+<td><a href="https://simonwillison.net/2026/Nov/20/llm-gemini/" target="_blank" rel="noopener">https://simonwillison.net/2026/Nov/20/llm-gemini/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://simonwillison.net/2026/Nov/18/llm-gemini/" target="_blank" rel="noopener">S11</a></td>
+<td>Simon Willison: Neon と料金の整理</td>
+<td><a href="https://simonwillison.net/2026/Nov/18/llm-gemini/" target="_blank" rel="noopener">https://simonwillison.net/2026/Nov/18/llm-gemini/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://news.ycombinator.com/item?id=50953587" target="_blank" rel="noopener">S12</a></td>
+<td>Hacker News 発表スレッド</td>
+<td><a href="https://news.ycombinator.com/item?id=50953587" target="_blank" rel="noopener">https://news.ycombinator.com/item?id=50953587</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://nycdatascience.com/learn/gemini-helium-explained/" target="_blank" rel="noopener">S13</a></td>
+<td>NYC Data Science Academy: ベンチマーク解説</td>
+<td><a href="https://nycdatascience.com/learn/gemini-helium-explained/" target="_blank" rel="noopener">https://nycdatascience.com/learn/gemini-helium-explained/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener">S14</a></td>
+<td>Simon Willison: The lethal trifecta(2025-06)</td>
+<td><a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener">https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://roo.beehiiv.com/p/gemini-4-helium" target="_blank" rel="noopener">S15</a></td>
+<td>噂の名称と正式名称の整理</td>
+<td><a href="https://roo.beehiiv.com/p/gemini-4-helium" target="_blank" rel="noopener">https://roo.beehiiv.com/p/gemini-4-helium</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://grayswan.ai/hazards/prompt-injection" target="_blank" rel="noopener">S16</a></td>
+<td>Gray Swan: 間接プロンプトインジェクション評価</td>
+<td><a href="https://grayswan.ai/hazards/prompt-injection" target="_blank" rel="noopener">https://grayswan.ai/hazards/prompt-injection</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://x.com/_philschmid/status/2133964396422664378" target="_blank" rel="noopener">S20</a></td>
+<td>Philipp Schmid 氏の X 投稿</td>
+<td><a href="https://x.com/_philschmid/status/2133964396422664378" target="_blank" rel="noopener">https://x.com/_philschmid/status/2133964396422664378</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://cellcog.ai/blog/gemini-helium/" target="_blank" rel="noopener">S21</a></td>
+<td>CellCog: モデル構成と更新履歴</td>
+<td><a href="https://cellcog.ai/blog/gemini-helium/" target="_blank" rel="noopener">https://cellcog.ai/blog/gemini-helium/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://x.com/OfficialLoganK/status/2133964666783367649" target="_blank" rel="noopener">S22</a></td>
+<td>Logan Kilpatrick 氏の X 投稿</td>
+<td><a href="https://x.com/OfficialLoganK/status/2133964666783367649" target="_blank" rel="noopener">https://x.com/OfficialLoganK/status/2133964666783367649</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://aitoolsreview.co.uk/insights/gemini-helium" target="_blank" rel="noopener">S23</a></td>
+<td>AIToolsReview: 安全性報告書の数値</td>
+<td><a href="https://aitoolsreview.co.uk/insights/gemini-helium" target="_blank" rel="noopener">https://aitoolsreview.co.uk/insights/gemini-helium</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://fourweekmba.com/ai-gemini-helium-made-up-104-citations-in-test-hydrogen-made-1/" target="_blank" rel="noopener">S24</a></td>
+<td>FourWeekMBA: 引用 ID の試験結果</td>
+<td><a href="https://fourweekmba.com/ai-gemini-helium-made-up-104-citations-in-test-hydrogen-made-1/" target="_blank" rel="noopener">https://fourweekmba.com/ai-gemini-helium-made-up-104-citations-in-test-hydrogen-made-1/</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://www.notebookcheck.net/Google-Gemini-ignores-the-model-some-paying-users-pick-What-helps.1488675.0.html" target="_blank" rel="noopener">S25</a></td>
+<td>Notebookcheck: モデル選択の不具合</td>
+<td><a href="https://www.notebookcheck.net/Google-Gemini-ignores-the-model-some-paying-users-pick-What-helps.1488675.0.html" target="_blank" rel="noopener">https://www.notebookcheck.net/Google-Gemini-ignores-the-model-some-paying-users-pick-What-helps.1488675.0.html</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://www.gsmgotech.com/2026/12/google-gemini-bug-reportedly-overrides.html" target="_blank" rel="noopener">S26</a></td>
+<td>GSMGoTech: 同不具合の12月27日時点の状況</td>
+<td><a href="https://www.gsmgotech.com/2026/12/google-gemini-bug-reportedly-overrides.html" target="_blank" rel="noopener">https://www.gsmgotech.com/2026/12/google-gemini-bug-reportedly-overrides.html</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://discuss.ai.google.dev/t/feedback-please-keep-gemini-4-hydrogen-available-in-google-ai-studio-legacy-paid-tier-helium-is-not-a-safe-1-1-replacement-for-strict-fact-checking-complex-prompts/215984" target="_blank" rel="noopener">S27</a></td>
+<td>公式フォーラム: Hydrogen 継続の要望</td>
+<td><a href="https://discuss.ai.google.dev/t/feedback-please-keep-gemini-4-hydrogen-available-in-google-ai-studio-legacy-paid-tier-helium-is-not-a-safe-1-1-replacement-for-strict-fact-checking-complex-prompts/215984" target="_blank" rel="noopener">https://discuss.ai.google.dev/t/feedback-please-keep-gemini-4-hydrogen-available-in-google-ai-studio-legacy-paid-tier-helium-is-not-a-safe-1-1-replacement-for-strict-fact-checking-complex-prompts/215984</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://discuss.ai.google.dev/t/gemini-helium-web/216295" target="_blank" rel="noopener">S28</a></td>
+<td>公式フォーラム: 回答品質の報告</td>
+<td><a href="https://discuss.ai.google.dev/t/gemini-helium-web/216295" target="_blank" rel="noopener">https://discuss.ai.google.dev/t/gemini-helium-web/216295</a></td>
+</tr>
+<tr>
+<td><a class="cite" href="https://discuss.ai.google.dev/t/gemini-stalling-in-helium-at-the-point-of-accessing-g-drive/217096" target="_blank" rel="noopener">S29</a></td>
+<td>公式フォーラム: ドライブ処理停止の報告</td>
+<td><a href="https://discuss.ai.google.dev/t/gemini-stalling-in-helium-at-the-point-of-accessing-g-drive/217096" target="_blank" rel="noopener">https://discuss.ai.google.dev/t/gemini-stalling-in-helium-at-the-point-of-accessing-g-drive/217096</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3>その他の参考</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>内容</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vercel AI Gateway の対応告知</td>
+<td><a href="https://vercel.com/changelog/gemini-helium-now-available-on-ai-gateway" target="_blank" rel="noopener">https://vercel.com/changelog/gemini-helium-now-available-on-ai-gateway</a></td>
+</tr>
+<tr>
+<td>9to5Google の発表記事</td>
+<td><a href="https://9to5google.com/2026/12/18/gemini-helium/" target="_blank" rel="noopener">https://9to5google.com/2026/12/18/gemini-helium/</a></td>
+</tr>
+</tbody>
+</table></div>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
+<script>const DIAGRAMS=["flowchart TD\n    Q1{\"EUリージョン、Live API、チューニングが必須か\"}\n    Q1 -->|\"はい\"| X[\"別のモデルを選ぶ\"]\n    Q1 -->|\"いいえ\"| Q2{\"難しい設計や長時間の深い調査か\"}\n    Q2 -->|\"はい\"| N[\"Neon または Carbon\"]\n    Q2 -->|\"いいえ\"| Q3{\"1秒未満の応答が必要な単純分類か\"}\n    Q3 -->|\"はい\"| F[\"3.5 Flash-Lite と Helium minimal を比較\"]\n    Q3 -->|\"いいえ\"| H[\"Gemini Helium\"]\n", "flowchart TD\n    S[\"high で評価セットを実行\"] --> Q{\"品質基準を満たすか\"}\n    Q -->|\"満たす\"| D[\"medium, low の順に下げて再評価\"]\n    Q -->|\"満たさない\"| P[\"プロンプトと入力資料を見直す\"]\n    P --> R{\"改善したか\"}\n    R -->|\"はい\"| D\n    R -->|\"いいえ\"| X[\"xhigh または上位モデルを評価\"]\n    D --> F[\"基準を満たす最も低いレベルを採用\"]\n", "flowchart TD\n    U[\"ユーザー入力\"] --> M[\"Helium が応答\"]\n    M --> C{\"function call があるか\"}\n    C -->|\"ない\"| A[\"回答を返す\"]\n    C -->|\"ある\"| V{\"許可されたツールと引数か\"}\n    V -->|\"いいえ\"| E[\"エラーをモデルに返す\"]\n    V -->|\"はい\"| W{\"書き込みや送信を伴うか\"}\n    W -->|\"はい\"| H[\"人間の承認\"]\n    W -->|\"いいえ\"| T[\"ツールを実行\"]\n    H -->|\"承認\"| T\n    H -->|\"拒否\"| E\n    T --> R[\"結果を同じ id で返す\"]\n    E --> R\n    R --> M\n", "flowchart TD\n    G[\"目標と完了条件\"] --> P[\"Neon: 計画とタスク分割\"]\n    P --> W1[\"Helium: 調査\"]\n    P --> W2[\"Helium: 実装\"]\n    P --> W3[\"Helium: テスト\"]\n    W1 --> V[\"Neon: 統合と検証\"]\n    W2 --> V\n    W3 --> V\n    V --> Q{\"完了条件を満たすか\"}\n    Q -->|\"いいえ\"| P\n    Q -->|\"はい\"| O[\"人間がレビュー\"]\n", "flowchart TD\n    A{\"非公開データを読めるか\"} -->|\"はい\"| B{\"信頼できない内容を読むか\"}\n    A -->|\"いいえ\"| S[\"リスクは相対的に低い\"]\n    B -->|\"はい\"| C{\"外部に送信できるか\"}\n    B -->|\"いいえ\"| S\n    C -->|\"はい\"| D[\"危険: 構成を分割し、経路を断つ\"]\n    C -->|\"いいえ\"| S\n"];
+
+document.querySelectorAll('pre code').forEach(c=>{window.hljs&&hljs.highlightElement(c)});
+document.querySelectorAll('.code-head button').forEach(b=>b.onclick=async()=>{
+ try{await navigator.clipboard.writeText(b.closest('.code-block').querySelector('code').textContent);b.textContent='コピーしました'}
+ catch(e){b.textContent='コピーできません'} setTimeout(()=>b.textContent='コピー',1600)});
+const links=[...document.querySelectorAll('nav a')];
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)links.forEach(a=>a.classList.toggle('on',a.hash==='#'+e.target.id))}),{rootMargin:'-20% 0px -70% 0px'});
+document.querySelectorAll('section').forEach(x=>io.observe(x));
+const menu=document.getElementById('menu');
+const setOpen=open=>{document.body.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open));
+ if(open)(links.find(a=>a.classList.contains('on'))||links[0]).focus()};
+menu.onclick=()=>setOpen(!document.body.classList.contains('open'));
+links.forEach(a=>a.addEventListener('click',()=>setOpen(false)));
+(async()=>{
+ if(window.mermaid)mermaid.initialize({startOnLoad:false,theme:'base',flowchart:{useMaxWidth:false,curve:'basis',nodeSpacing:40,rankSpacing:44},themeCSS:'.node rect{rx:10px;ry:10px}',themeVariables:{darkMode:true,fontSize:'16px',primaryColor:'#172c52',primaryTextColor:'#e8f0ff',primaryBorderColor:'#7c9eff',lineColor:'#9fb2d1',edgeLabelBackground:'#0c1a2d',background:'#0c1a2d'}});
+ if(document.fonts&&document.fonts.ready){try{await document.fonts.ready}catch(e){}}
+ for(let i=0;i<DIAGRAMS.length;i++){const el=document.getElementById('d'+i);
+  try{el.innerHTML=(await mermaid.render('m'+i,DIAGRAMS[i])).svg}
+  catch(e){el.textContent='図を表示できませんでした。ネットワーク接続を確認して再読み込みしてください。'}}
+})();
+
+const bar=document.getElementById('bar');
+const prog=()=>{const h=document.documentElement;bar.style.transform=`scaleX(${h.scrollTop/(h.scrollHeight-h.clientHeight)||0})`};
+addEventListener('scroll',prog,{passive:true});prog();
+addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('open')){setOpen(false);menu.focus()}});
+</script></body></html>

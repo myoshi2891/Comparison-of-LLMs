@@ -1,0 +1,2247 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini 4 Neon ベストプラクティスガイド(中級〜上級者向け)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<style>
+:root{--bg:#07111e;--panel:#0d1b2e;--panel2:#112440;--border:#1f3556;--text:#dbe6f5;--muted:#9fb3cc;--accent:#7c9eff;--accent2:#5eead4;--warn:#fbbf24;--code:#0a1626;}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:1rem;line-height:1.85;-webkit-font-smoothing:antialiased}
+.layout{display:block;margin-left:300px}
+.sidebar{position:fixed;top:0;left:0;bottom:0;width:300px;background:#091728;border-right:1px solid var(--border);overflow-y:auto;z-index:30;padding:22px 14px 30px}
+.brand{display:flex;flex-direction:column;gap:2px;padding:4px 10px 18px;border-bottom:1px solid var(--border);margin-bottom:14px}
+.brand-k{font-size:1rem;color:var(--accent2);letter-spacing:.04em}
+.brand-t{font-size:1.25rem;font-weight:800;color:#fff}
+.brand-s{font-size:1rem;color:var(--muted)}
+.nav-a{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:1rem;line-height:1.5;border-left:3px solid transparent}
+.nav-a:hover{background:var(--panel);color:#fff}
+.nav-a.active{background:var(--panel2);color:#fff;border-left-color:var(--accent)}
+.n-num{min-width:1.6em;color:var(--accent);font-weight:700;text-align:right}
+.hero{padding:64px 56px 48px;background:radial-gradient(1200px 400px at 20% -10%,#17305a 0%,transparent 60%),linear-gradient(180deg,#0b1b33,var(--bg));border-bottom:1px solid var(--border)}
+.eyebrow{color:var(--accent2);font-size:1rem;letter-spacing:.05em;margin-bottom:12px}
+.hero h1{margin:0 0 22px;font-size:2.3rem;line-height:1.35;background:linear-gradient(90deg,#fff,var(--accent));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.hero-meta blockquote{margin:0;padding:16px 20px;background:rgba(124,158,255,.08);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px}
+.hero-meta p{margin:6px 0}
+.section{padding:44px 56px;scroll-margin-top:16px}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+.sec-num{font-size:1.1rem;font-weight:800;color:var(--bg);background:var(--accent);border-radius:8px;padding:2px 12px;min-width:2.2em;text-align:center}
+.section h2{margin:0;font-size:1.65rem;line-height:1.4;color:#fff}
+.prose{overflow-wrap:break-word}
+.prose h3{font-size:1.25rem;margin:34px 0 10px;color:#fff;padding-left:12px;border-left:4px solid var(--accent2)}
+.prose h4{font-size:1.1rem;margin:24px 0 8px;color:#fff}
+.prose p{margin:12px 0}
+.prose ul,.prose ol{padding-left:1.5em;margin:12px 0}
+.prose li{margin:6px 0}
+.prose a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.prose strong{color:#fff}
+.prose code{font-family:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1rem;background:#16294a;color:#bcd0ff;padding:1px 7px;border-radius:6px;overflow-wrap:anywhere}
+.prose blockquote{margin:18px 0;padding:12px 18px;background:#0e2038;border:1px solid var(--border);border-left:4px solid var(--warn);border-radius:10px;color:var(--text)}
+.prose blockquote p{margin:6px 0}
+.table-wrap{overflow-x:auto;margin:18px 0;border:1px solid var(--border);border-radius:10px;min-width:0}
+.table-wrap table{border-collapse:collapse;width:100%;min-width:560px;font-size:1rem}
+.table-wrap th{background:#14305c;color:#fff;text-align:left;font-weight:700}
+.table-wrap th,.table-wrap td{padding:10px 14px;border-bottom:1px solid var(--border);vertical-align:top;overflow-wrap:anywhere}
+.table-wrap tr:last-child td{border-bottom:none}
+.table-wrap tbody tr:hover{background:#0f2342}
+.code-block{margin:18px 0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--code)}
+.code-lang{padding:6px 14px;background:#10233f;color:var(--muted);font-size:1rem;border-bottom:1px solid var(--border);font-family:ui-monospace,Menlo,Consolas,monospace}
+.code-block pre{margin:0;overflow-x:auto;padding:14px 16px}
+.code-block pre code{background:none;padding:0;color:#e6edf3;font-size:1rem;line-height:1.6;overflow-wrap:normal;white-space:pre}
+.code-block pre code.hljs{background:transparent;padding:0;overflow:visible}
+.diagram-card{position:relative;margin:22px 0;border:1px solid var(--border);border-radius:12px;background:#0a1830;padding:18px 14px;min-width:0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
+.diagram-wrap{overflow-x:auto;display:flex;justify-content:safe center;width:100%;min-width:0}
+.diagram-wrap>*{min-width:0}
+.diagram-canvas{display:flex;justify-content:safe center}
+.diagram-canvas svg{flex-shrink:0}
+.mermaidTooltip{font-size:1rem!important}
+.prose li.check{list-style:none;margin-left:-1.2em}
+.prose li.check label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:1rem}
+.prose li.check input{appearance:none;-webkit-appearance:none;width:22px;height:22px;min-width:22px;margin-top:4px;border:2px solid var(--accent);border-radius:6px;background:transparent;cursor:pointer;font-size:1rem;position:relative}
+.prose li.check input:checked{background:var(--accent)}
+.prose li.check input:checked::after{content:"✓";position:absolute;left:3px;top:-3px;color:var(--bg);font-weight:900;font-size:1rem}
+.prose li.check.done span{color:var(--muted);text-decoration:line-through}
+.check-counter{display:inline-block;margin:6px 0 4px;padding:4px 14px;border-radius:999px;background:#10335a;color:var(--accent2);font-weight:700}
+.footer{padding:34px 56px 60px;color:var(--muted);border-top:1px solid var(--border);font-size:1rem}
+.mobile-bar{display:none;font-size:1rem}
+.mobile-bar button{font-size:1rem;background:var(--panel2);color:#fff;border:1px solid var(--border);border-radius:8px;padding:8px 14px;cursor:pointer}
+.mb-title{font-size:1rem}
+.scrim{display:none}
+@media (max-width:960px){
+  .layout{margin-left:0}
+  .mobile-bar{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:40;background:#091728;border-bottom:1px solid var(--border);padding:10px 14px}
+  .mb-title{color:var(--muted);font-size:1rem}
+  .sidebar{transform:translateX(-100%);transition:transform .2s;width:min(320px,86vw)}
+  .sidebar.open{transform:none}
+  .scrim.show{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:25}
+  .hero{padding:36px 18px 30px}
+  .hero h1{font-size:1.7rem}
+  .section{padding:30px 18px}
+  .footer{padding:28px 18px 50px}
+}
+</style>
+</head>
+<body>
+<div class="mobile-bar"><button id="menuBtn" type="button" aria-label="メニューを開く" aria-expanded="false" aria-controls="sidebar">☰ メニュー</button><span class="mb-title">Gemini 4 Neon ガイド</span></div>
+<div class="scrim" id="scrim"></div>
+<nav class="sidebar" id="sidebar" aria-label="ガイドのナビゲーション">
+  <div class="brand"><span class="brand-k">Google DeepMind</span><span class="brand-t">Gemini 4 Neon</span><span class="brand-s">ベストプラクティスガイド</span></div>
+  <div class="nav-list">
+<a class="nav-a" href="#s0"><span class="n-num">0</span><span class="n-t">このガイドの読み方</span></a>
+<a class="nav-a" href="#s1"><span class="n-num">1</span><span class="n-t">先に結論(TL;DR)</span></a>
+<a class="nav-a" href="#s2"><span class="n-num">2</span><span class="n-t">Gemini 4 Neon を5分で理解する</span></a>
+<a class="nav-a" href="#s3"><span class="n-num">3</span><span class="n-t">Step 1:モデルを選ぶ(Neon / Helium / Carbon)</span></a>
+<a class="nav-a" href="#s4"><span class="n-num">4</span><span class="n-t">Step 2:思考レベル(thinking_level)を設計する</span></a>
+<a class="nav-a" href="#s5"><span class="n-num">5</span><span class="n-t">Step 3:最初の API 呼び出しと、既存コードの移行</span></a>
+<a class="nav-a" href="#s6"><span class="n-num">6</span><span class="n-t">Step 4:長い出力とタイムアウトを扱う</span></a>
+<a class="nav-a" href="#s7"><span class="n-num">7</span><span class="n-t">Step 5:コストとキャッシュを最適化する</span></a>
+<a class="nav-a" href="#s8"><span class="n-num">8</span><span class="n-t">Step 6:ツール呼び出しとエージェント実装</span></a>
+<a class="nav-a" href="#s9"><span class="n-num">9</span><span class="n-t">Step 7:マルチモーダル入力を使いこなす</span></a>
+<a class="nav-a" href="#s10"><span class="n-num">10</span><span class="n-t">Step 8:Antigravity で運用する(Orchestrator と swarm)</span></a>
+<a class="nav-a" href="#s11"><span class="n-num">11</span><span class="n-t">Step 9:ユースケース別プレイブック</span></a>
+<a class="nav-a" href="#s12"><span class="n-num">12</span><span class="n-t">Step 10:ベンチマークを正しく読み、自社評価を回す</span></a>
+<a class="nav-a" href="#s13"><span class="n-num">13</span><span class="n-t">Step 11:安全性と信頼性を設計に組み込む</span></a>
+<a class="nav-a" href="#s14"><span class="n-num">14</span><span class="n-t">Step 12:本番投入チェックリスト</span></a>
+<a class="nav-a" href="#s15"><span class="n-num">15</span><span class="n-t">アンチパターン集</span></a>
+<a class="nav-a" href="#s16"><span class="n-num">16</span><span class="n-t">未確定・不確実な事項</span></a>
+<a class="nav-a" href="#s17"><span class="n-num">17</span><span class="n-t">補足:その他のベストプラクティスと根拠ソース一覧</span></a>
+<a class="nav-a" href="#s18"><span class="n-num">18</span><span class="n-t">用語集</span></a>
+  </div>
+</nav>
+<div class="layout">
+<header class="hero">
+  <div class="eyebrow">Step-by-step guide · 中級〜上級者向け · 2026-12-19 時点</div>
+  <h1>Gemini 4 Neon ベストプラクティスガイド(中級〜上級者向け)</h1>
+  <div class="hero-meta"><blockquote>
+<p><strong>対象読者</strong>: Gemini API・Antigravity・エージェント開発の基礎を理解している中級〜上級の開発者・AI エンジニア</p>
+<p><strong>調査基準日</strong>: 2026-12-19(この日までに公開された公式情報・開発者の投稿・報道を基に執筆)</p>
+<p><strong>このガイドのゴール</strong>: Neon を「どこで使い、どう設定し、どう移行し、どう評価するか」を、公式の仕様と第三者の検証を区別しながら、12ステップで押さえる</p>
+</blockquote></div>
+</header>
+<main>
+<section class="section" id="s0"><div class="sec-head"><span class="sec-num">0</span><h2>このガイドの読み方</h2></div><div class="prose"><h3>0.1 情報の確度ラベル</h3>
+<p>本ガイドの各主張には、根拠の強さを示すラベルを付けています。<strong>数字と仕様は日々更新される</strong>ため、ラベルを必ず確認してください。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="情報の確度ラベルの表"><table>
+<thead>
+<tr>
+<th>ラベル</th>
+<th>意味</th>
+<th>例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>✅ 公式</td>
+<td>Google / DeepMind / Antigravity チームの一次情報(公式ブログ、Gemini API ドキュメント、リリースノート、公式フォーラム)</td>
+<td>価格、思考レベル、移行チェックリスト、変更履歴</td>
+</tr>
+<tr>
+<td>🧑‍💻 開発者</td>
+<td>著名な国際的開発者・実務者本人の公開投稿</td>
+<td>Simon Willison、Flavio Copes、Peter Yang</td>
+</tr>
+<tr>
+<td>📰 第三者</td>
+<td>ニュースメディア、ベンダー技術ブログ、解説記事(一次情報の引用・要約を含む)</td>
+<td>PyTorchKR、The New Stack、AIHubMix、Apidog</td>
+</tr>
+<tr>
+<td>💡 筆者注</td>
+<td>公式情報を踏まえた<strong>本ガイドの計算・設計提案</strong>(出典の主張ではない)</td>
+<td>コスト倍率の計算、運用ルール</td>
+</tr>
+</tbody>
+</table></div>
+<h3>0.2 調査基準日と、11月29日版からの主な変更</h3>
+<p><strong>調査基準日は 2026年12月19日</strong>です。前回(11月29日)の版以降に、設計判断を変える更新が複数ありました。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="11月29日版からの主な変更の表"><table>
+<thead>
+<tr>
+<th>日付</th>
+<th>更新内容</th>
+<th>影響</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>12月1日</td>
+<td>Carbon と Argon の導入価格が終了し、標準料金は入力 $4.00 / 出力 $20.00 に。Argon の廃止を告知</td>
+<td>Neon($3 / $15)は Carbon より安価に</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>12月3日</td>
+<td>Interactions API に<strong>会話途中のシステム指示</strong>(<code>system_input</code> ステップ、公開プレビュー)</td>
+<td>キャッシュを壊さずに指示とツールを更新できる</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>12月4日</td>
+<td>Gemini 4 の暗黙キャッシュを<strong>最大12時間</strong>、耐久ストレージ(SSD)に保持。追加の保管料なし</td>
+<td>キャッシュのヒット率が上がる</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>12月4日</td>
+<td>Google 検索の AI Mode で、AI Pro / Ultra 購読者が Neon を選択可能に</td>
+<td>Neon の利用経路が拡大</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>12月10日</td>
+<td>Snowflake の AI Functions と Cortex Agents で Neon が一般提供</td>
+<td>データ基盤側からも利用できる</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>12月11日</td>
+<td><strong>2027年1月12日から、Gemini 4 のキャッシュ書き込みが入力単価の1.25倍</strong>に</td>
+<td>単発プロンプト中心の処理はコスト増になりうる</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>12月15日</td>
+<td><code>gemini-4-argon</code> への API リクエストが Carbon に自動ルーティング</td>
+<td>Argon を使っていた場合は Neon か Carbon へ移す</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>12月18日</td>
+<td><strong>Gemini Helium が一般提供</strong>(Hydrogen の後継、同価格)。Antigravity では Neon が計画し Helium が実行する構成が紹介された</td>
+<td>子エージェント層のモデルが更新された</td>
+<td>✅</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>💡 <strong>このガイドの前提</strong>: Neon は「複雑だが高頻度の作業」を担う中間モデルです。<strong>日々の実行役は Helium(旧 Hydrogen)に任せ、Neon は計画・判断・難所の解決に使う</strong>、という分担が公式の方向性です。</p>
+</blockquote>
+<h3>0.3 コード例の扱い</h3>
+<p>コード例は公式ドキュメントのパターン(または出典を明記した第三者記事)に基づきます。本ガイドの作成環境では実際の API 呼び出しは行っておらず、<strong>初回レスポンスの構造は必ず自分の環境で確認</strong>してください。</p></div></section>
+<section class="section" id="s1"><div class="sec-head"><span class="sec-num">1</span><h2>先に結論(TL;DR)</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="先に押さえるベストプラクティスの表"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>ベストプラクティス</th>
+<th>詳細</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>日常のコーディングと高頻度処理は Helium、足りない複雑な作業に Neon、最難関の長期案件だけ Carbon</td>
+<td><a href="#s3">Step 1</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>thinking_level</code> は<strong>必ず明示</strong>する。Neon の既定は <code>high</code> で、Carbon の <code>medium</code> とは違う</td>
+<td><a href="#s4">Step 2</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>xhigh</code> は「<code>high</code> が自社評価で不合格だったタスク」だけに使う</td>
+<td><a href="#s4">Step 2</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>max_output_tokens</code> は<strong>思考トークンを含む</strong>。古い低い上限(8,192 など)は撤廃する</td>
+<td><a href="#s5">Step 3</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>temperature</code> / <code>top_p</code> / <code>top_k</code> は無視される。出力制御は <code>thinking_level</code> と構造化出力で行う</td>
+<td><a href="#s5">Step 3</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>6</td>
+<td>65,536トークンを超える出力は <code>background</code> を使い、HTTP タイムアウトは15分以上にする</td>
+<td><a href="#s6">Step 4</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>7</td>
+<td>共通プレフィックスを<strong>先頭</strong>に置く。<strong>1月12日からキャッシュ書き込みが課金</strong>されるため、単発処理は書き込みを止める検討をする</td>
+<td><a href="#s7">Step 5</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>8</td>
+<td>ツール呼び出しの履歴は<strong>加工せず返す</strong>(<code>thought_signature</code> を壊さない)</td>
+<td><a href="#s8">Step 6</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>9</td>
+<td>大量のツールは <code>defer_loading</code> で遅延読み込みし、途中の指示変更は <code>system_input</code> を使う</td>
+<td><a href="#s8">Step 6</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Office 文書は、必要なページ・シート・時間範囲だけを切り出して渡す</td>
+<td><a href="#s9">Step 7</a></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>11</td>
+<td>計画は Neon、実行は Helium に分担する。<code>/swarm</code> は「独立に分割でき、検証できる」ときだけ</td>
+<td><a href="#s10">Step 8</a></td>
+<td>✅ 🧑‍💻</td>
+</tr>
+<tr>
+<td>12</td>
+<td>ベンチマークは<strong>測定条件</strong>(ハーネス、思考レベル、測定主体、指数の版)を見てから信じる。最後は自社評価で決める</td>
+<td><a href="#s12">Step 10</a></td>
+<td>📰 💡</td>
+</tr>
+</tbody>
+</table></div></div></section>
+<section class="section" id="s2"><div class="sec-head"><span class="sec-num">2</span><h2>Gemini 4 Neon を5分で理解する</h2></div><div class="prose"><h3>2.1 Neon とは</h3>
+<p>✅ <strong>Gemini 4 Neon</strong>(<code>gemini-4-neon</code>)は、Google DeepMind が2026年11月18日に発表した Gemini 4 の中間モデルです。公式の説明は、「複雑なソフトウェアエンジニアリング、知識労働、科学のワークフローで、フロンティア級の知能と高速なエンドツーエンドのタスク完了」を掲げています。Gemini API の公式ドキュメントは、Neon を「高頻度で複雑なタスク向け」と位置づけ、Hydrogen と Carbon の間に置いています。</p>
+<p>📰 PyTorchKR が引用するモデルカードによると、Neon は Carbon を基に調整されたモデルで、知識の基準時点は2026年3月です。これより新しいライブラリのバージョンは、コンテキストで渡してください。</p>
+<h3>2.2 リリースの時系列</h3>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 1: Gemini 4 のリリースの時系列"><div class="diagram-canvas" data-diagram-id="diag-0" role="img" aria-label="図 1" aria-describedby="diag-0-desc"></div><p class="sr-only" id="diag-0-desc">Argon(9月30日発表／10月13日一般提供)から、Carbon(10月28日発表／11月10日一般提供)、Hydrogen(11月12日)、強調対象の Neon(11月18日)、Argon 廃止(12月15日から Carbon へ自動ルーティング)、Helium(12月18日、Hydrogen の後継)へと順に続く時系列。</p></div></div>
+
+<p>📰 PyTorchKR の整理では、Argon と Carbon はサイバー防御機関への先行提供を経て一般提供されましたが、Neon は発表当日に開発者・企業・購読者へ同時に公開されました。</p>
+<h3>2.3 基本仕様(公式ドキュメント)</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の基本仕様の表"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>モデル ID</td>
+<td><code>gemini-4-neon</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td>思考レベル</td>
+<td><code>low</code> / <code>medium</code> / <strong><code>high</code>(既定)</strong> / <code>xhigh</code>。<code>minimal</code> はエラー</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>コンテキスト窓</td>
+<td>1,048,576 トークン(入力・思考・出力で共有)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>同期リクエストの出力</td>
+<td>65,536 トークン(ストリーミング有無によらない)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>長い出力(long decode)</td>
+<td><code>background</code> または継続処理で、1,048,576 から入力を引いた分まで</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>価格(標準、100万トークン)</td>
+<td>入力 $3.00 / 出力 $15.00(思考トークンを含む) / キャッシュ入力 $0.15</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>無料枠</td>
+<td>なし(有料ティアのみ)。有料ティアの利用データは製品改善に使われない(ただし招待制の Contributor は例外で、利用データが製品改善に使われる場合がある)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>入力</td>
+<td>テキスト、画像、動画、音声、ファイル(Office と OpenDocument を含む)。出力はテキスト</td>
+<td>✅ 📰</td>
+</tr>
+<tr>
+<td>提供経路</td>
+<td>Gemini API(AI Studio)、Gemini for business、Antigravity(有料の AI Pro / Ultra)、Gemini アプリ(Pro / Ultra)、Search の AI Mode(Pro / Ultra)</td>
+<td>✅ 📰</td>
+</tr>
+</tbody>
+</table></div>
+<p>📰 PyTorchKR によれば、Neon は Live API、画像生成、音声生成には対応しません。リアルタイム音声には <code>gemini-4-live</code> や <code>gemini-live-1</code> を使います(Neon は音声を入力として受け取り、テキストを返します)。</p></div></section>
+<section class="section" id="s3"><div class="sec-head"><span class="sec-num">3</span><h2>Step 1:モデルを選ぶ(Neon / Helium / Carbon)</h2></div><div class="prose"><h3>3.1 ファミリー比較表</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Carbon・Neon・Helium の比較の表"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>Carbon</th>
+<th><strong>Neon</strong></th>
+<th>Helium</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>公式の得意分野</td>
+<td>最難関の長期プロジェクト・深い調査</td>
+<td>ソフトウェア工学・知識労働・科学の深い推論</td>
+<td>大量処理・並列サブエージェント・日常のタスク</td>
+</tr>
+<tr>
+<td>入力 / 出力(100万トークン)</td>
+<td>$4 / $20(12月1日から標準)</td>
+<td><strong>$3 / $15</strong></td>
+<td>$1.50 / $7.50</td>
+</tr>
+<tr>
+<td>思考レベル</td>
+<td>low / medium(既定)/ high</td>
+<td>low / medium / <strong>high(既定)</strong> / xhigh</td>
+<td>minimal / low / medium / <strong>high(既定)</strong> / xhigh</td>
+</tr>
+<tr>
+<td>無料枠</td>
+<td>なし</td>
+<td>なし</td>
+<td>あり(無料・有料の両ティア)</td>
+</tr>
+<tr>
+<td>Gemini アプリ</td>
+<td>Ultra</td>
+<td>Pro / Ultra</td>
+<td>全ユーザー(無料は自動選択)</td>
+</tr>
+</tbody>
+</table></div>
+<p>✅ 上の数値は、公式リリースノート(11月18日、12月1日、12月18日)と公式ブログから取りました。Helium は「Hydrogen と同価格で、より高性能」と発表され、Hydrogen の後継です(Hydrogen の廃止日は確認できませんでした)。</p>
+<blockquote>
+<p>⚠️ <strong>指数の版に注意</strong>: Google は Helium の AA Intelligence Index を <strong>v5.1</strong> で「xhigh で 55(Hydrogen は 50)」と発表しました。Neon の 61 は発表時の <strong>v5.0 系</strong>の値です。<strong>版の違う指数どうしを数値で比べない</strong>でください。</p>
+</blockquote>
+<h3>3.2 選定フロー</h3>
+<p>✅ 公式の「モデル選択」は、<strong>日常のコーディングは小さいモデルを既定にし、足りない複雑な作業に Neon、最難関に Carbon</strong> という方針です。下の図は、その方針に Helium を反映したものです。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 2: モデルの選定フロー"><div class="diagram-canvas" data-diagram-id="diag-1" role="img" aria-label="図 2" aria-describedby="diag-1-desc"></div><p class="sr-only" id="diag-1-desc">新しいタスクから始め、大量処理・低遅延・子エージェントの実行かを確認する。はい(Helium が第一候補)でも、いいえ(まず Helium を試す)でも、次に Helium の品質で自社評価に合格するかを判定する。合格なら Gemini Helium を選ぶ。不合格なら最難関の長期案件または深い調査かを判定し、はいなら Gemini 4 Carbon、いいえなら強調対象の Gemini 4 Neon を選ぶ。Neon を選んだ後は high で品質が不足かを判定し、はいなら xhigh を試し、いいえなら high のまま運用する。</p></div></div>
+
+<h3>3.3 Argon を使っている場合</h3>
+<p>✅ <code>gemini-4-argon</code> は非推奨です。2026年12月15日から、既存プロジェクトからのリクエストは <strong>Carbon に自動ルーティング</strong>され、<strong>Carbon の料金($4 / $20)</strong>で課金されます。新規プロジェクトは Argon を呼べません。公式は、<strong>Carbon に移すか、より速い応答のために Neon を使う</strong>よう案内しています。Carbon は複雑な作業で思考トークンを多く使うことがあるため、移行前に <code>thinking_level</code>、<code>max_output_tokens</code>、タイムアウトを見直してください。</p></div></section>
+<section class="section" id="s4"><div class="sec-head"><span class="sec-num">4</span><h2>Step 2:思考レベル(thinking_level)を設計する</h2></div><div class="prose"><h3>4.1 4つのレベルの使い分け</h3>
+<p>✅ 公式の thinking ガイドの内容です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="思考レベルの使い分けの表"><table>
+<thead>
+<tr>
+<th>レベル</th>
+<th>トークン使用</th>
+<th>公式が示す用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>low</code></td>
+<td>最少・最低レイテンシ</td>
+<td>コストと遅延に敏感な処理、高速チャット、高スループット処理。エージェントタスクにも一定の能力あり</td>
+</tr>
+<tr>
+<td><code>medium</code></td>
+<td>少なめ・高速</td>
+<td>対話的なコーディング、ライブ UI プロトタイピング、遅延に敏感なツール呼び出し</td>
+</tr>
+<tr>
+<td><code>high</code>(既定)</td>
+<td>知能と速度のバランス</td>
+<td>ほとんどのタスクの推奨既定。複雑なコーディング、エージェント実行、ツール呼び出し、マルチモーダルの知識労働</td>
+</tr>
+<tr>
+<td><code>xhigh</code></td>
+<td>最多・最深の推論</td>
+<td><code>high</code> で足りない、難しい多段階のエンジニアリング・分析・科学の問題。遅延とトークン増を許容できるとき</td>
+</tr>
+</tbody>
+</table></div>
+<h3>4.2 レベルごとの実測(第三者計測)</h3>
+<p>📰 AIHubMix が引用した Artificial Analysis(AA)の計測値です(2026年11月19日時点、AA の再計測で変わります)。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="思考レベルごとの実測値の表"><table>
+<thead>
+<tr>
+<th>Neon の設定</th>
+<th>AA Intelligence Index</th>
+<th>タスクあたりコスト</th>
+<th>タスクあたり時間</th>
+<th>最初の回答まで</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>medium</code></td>
+<td>54.9</td>
+<td>$1.90</td>
+<td>8.3分</td>
+<td>20.1秒</td>
+</tr>
+<tr>
+<td><code>high</code>(既定)</td>
+<td>59.6</td>
+<td>$3.74</td>
+<td>14.8分</td>
+<td>40.6秒</td>
+</tr>
+<tr>
+<td><code>xhigh</code></td>
+<td>61.4</td>
+<td>$6.44</td>
+<td>21.5分</td>
+<td>56.5秒</td>
+</tr>
+</tbody>
+</table></div>
+<p>💡 この表から読み取れる設計上の含意です。</p>
+<ul>
+<li><code>medium</code> から <code>high</code> で、指数は約4.7ポイント上がる代わりに、<strong>コストが約2倍、時間が約1.8倍</strong>になります。</li>
+<li><code>high</code> から <code>xhigh</code> で、指数は約1.8ポイントしか上がらず、<strong>コストは約1.7倍</strong>です。</li>
+<li>既定のまま放置することは、安い <code>medium</code> を選ぶ機会を捨てることでもあります。</li>
+</ul>
+<p>🧑‍💻 Simon Willison は、同じ「自転車に乗るペリカンを SVG で描く」プロンプトを Neon の3レベルで試しました。<code>low</code> は出力4,974トークン・約7.5セント・43秒、<code>medium</code> は7,846トークン・約11.8セント・54秒、<code>high</code> は9,691トークン・約14.6セント・1分11秒でした。レベルが上がるほど絵の作り込みは増えましたが、どのレベルでもペリカンと自転車として成立しており、<strong>品質向上の価値はタスク次第</strong>だと分かります。</p>
+<h3>4.3 選択フロー</h3>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 3: 思考レベルの選択フロー"><div class="diagram-canvas" data-diagram-id="diag-2" role="img" aria-label="図 3" aria-describedby="diag-2-desc"></div><p class="sr-only" id="diag-2-desc">タスクの性質を確認し、ユーザーが待っている対話的な処理かを判定する。はいの場合はツール呼び出しやコード編集を含むかを判定し、はいなら medium から評価、いいえなら low から評価する。対話的な処理でない場合は抽出・整形など単純なタスクかを判定し、はいなら low か medium(xhigh は避ける)を選ぶ。いいえなら high を既定として評価し、自社評価で high が不合格のタスクかを判定して、はいなら xhigh、いいえなら high を維持する。</p></div></div>
+
+<h3>4.4 xhigh を使う条件</h3>
+<p>📰 Google の thinking ガイドとして引用されている警告です。<code>xhigh</code> は、テキストや JSON の抽出のような単純なプロンプトで考えすぎたり、<code>max_output_tokens</code> を使い切ったりすることがあります。使ってよいのは次の条件です。</p>
+<ul>
+<li>依存関係のある多くのステップがあり、早期のミスが全体を台無しにする(複数ファイルのリファクタリング、並行処理の監査)</li>
+<li><code>high</code> が、遅いだけでなく<strong>自信満々に間違えた</strong></li>
+<li>レイテンシが重要でない(バックグラウンドジョブ、夜間レビュー、バッチ分析)</li>
+<li>間違いのコストがトークン代より大きい(セキュリティパッチ、財務計算)</li>
+</ul>
+<h3>4.5 自社データで4レベルを測る</h3>
+<p>✅ 公式の助言は「<strong>4レベルすべてで、十分に大きい <code>max_output_tokens</code> で評価し、品質基準を満たす最小のレベルを選ぶ</strong>」です。次は Apidog が示した方法を基にした測定スクリプトです。実際の業務プロンプトを10〜20件で回してください。</p>
+<div class="code-block" data-code-id="0" data-lang="bash"></div>
+</div></section>
+<section class="section" id="s5"><div class="sec-head"><span class="sec-num">5</span><h2>Step 3:最初の API 呼び出しと、既存コードの移行</h2></div><div class="prose"><h3>5.1 事前準備</h3>
+<ol>
+<li>Neon は無料ティアでは使えません。Google AI Studio で API キーを作り、<strong>請求が有効なプロジェクト</strong>に紐づけます。</li>
+<li>SDK は新しいものを使います。✅ Google Cloud の移行ガイドは、<code>google-genai</code> は 2.34.0 以上、<code>@google/genai</code> は 2.32.0 以上を求めています。</li>
+</ol>
+<div class="code-block" data-code-id="1" data-lang="bash"></div>
+
+<h3>5.2 Interactions API(公式のクイックスタート)</h3>
+<p>✅ 公式のクイックスタートは、既定で <code>high</code> の思考レベルと64Kの同期出力上限を使います。次の例は思考レベルと出力上限を明示しています。</p>
+<div class="code-block" data-code-id="2" data-lang="python"></div>
+
+<p><code>generateContent</code> を使う場合は、思考レベルの指定場所が変わります。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="API ごとの思考レベルの指定場所の表"><table>
+<thead>
+<tr>
+<th>API</th>
+<th>思考レベルの指定場所</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interactions API</td>
+<td><code>generation_config.thinking_level</code></td>
+</tr>
+<tr>
+<td><code>generateContent</code>(REST)</td>
+<td><code>generationConfig.thinkingConfig.thinkingLevel</code></td>
+</tr>
+<tr>
+<td><code>generateContent</code>(Python SDK)</td>
+<td><code>types.ThinkingConfig(thinking_level="...")</code></td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block" data-code-id="3" data-lang="python"></div>
+
+<blockquote>
+<p>💡 <strong>使用量は最初から見る</strong>。思考トークンは出力単価($15 / 100万)で課金されるため、テスト段階から <code>usage</code>(Interactions API)や <code>usageMetadata.thoughtsTokenCount</code>(<code>generateContent</code>)の内訳を確認します。</p>
+</blockquote>
+<h3>5.3 移行元ごとの変更点</h3>
+<p>✅ 公式の移行チェックリストに基づきます。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="移行元ごとの変更点の表"><table>
+<thead>
+<tr>
+<th>変更点</th>
+<th>Hydrogen から</th>
+<th>Carbon / Argon から</th>
+<th>Gemini 3 系から</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>リクエスト形式</td>
+<td>変更なし</td>
+<td>変更なし</td>
+<td>下の全項目を確認</td>
+</tr>
+<tr>
+<td>既定の思考レベル</td>
+<td>同じ <code>high</code></td>
+<td><code>medium</code> から <code>high</code> へ</td>
+<td><code>medium</code> から <code>high</code> へ</td>
+</tr>
+<tr>
+<td><code>xhigh</code></td>
+<td>同じく対応</td>
+<td>新規(Carbon は <code>high</code> が上限)</td>
+<td>新規</td>
+</tr>
+<tr>
+<td>明示的キャッシュ</td>
+<td>すでに非対応</td>
+<td>すでに非対応</td>
+<td>廃止(暗黙キャッシュのみ)</td>
+</tr>
+</tbody>
+</table></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 4: 移行元ごとの移行手順"><div class="diagram-canvas" data-diagram-id="diag-3" role="img" aria-label="図 4" aria-describedby="diag-3-desc"></div><p class="sr-only" id="diag-3-desc">移行元モデルを確認し、どのモデルから移行するかで分岐する。Hydrogen からは model 文字列のみ変更(既定は同じ high)して自社評価で回帰を確認する。Carbon または Argon からは model 文字列を変更し、既定が medium から high へ変わるため thinking_level を明示して自社評価で回帰を確認する。Gemini 3 系からは全チェックリストを適用し、thinking_budget の削除と MINIMAL の LOW への置換、penalty 系と candidate_count の削除、temperature 等の sampling 指定の削除、cached_content の削除、低い max_output_tokens の撤廃、prefill 廃止とタイムアウト見直しを順に実施したうえで自社評価で回帰を確認する。</p></div></div>
+
+<h3>5.4 エラーになる変更(HTTP 400)</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="HTTP 400 になる変更と対処の表"><table>
+<thead>
+<tr>
+<th>症状・原因</th>
+<th>対処</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>thinking_budget</code> を送る、または <code>thinking_level="MINIMAL"</code> を送る</td>
+<td><code>thinking_budget</code> を削除し、<code>MINIMAL</code> は <code>LOW</code> に置き換える。Google Cloud の移行表では、Gemini 3 では対応づけられていた <code>thinking_budget</code> が、<strong>Gemini 4 では 400</strong> になる</td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>frequency_penalty</code>、<code>presence_penalty</code>、<code>candidate_count</code> が1より大きい</td>
+<td>削除する(候補数は1固定)</td>
+<td>✅ 📰</td>
+</tr>
+<tr>
+<td>ツール呼び出しの <code>thought_signature</code> の欠落・複製・順序違い</td>
+<td>履歴を加工せずに返す(<a href="#s8">Step 6</a>)</td>
+<td>✅ 📰</td>
+</tr>
+<tr>
+<td><code>temperature</code> / <code>top_p</code> が範囲外</td>
+<td>範囲内の値は無視され、範囲外は 400。<strong>どちらも削除する</strong></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code>max_output_tokens</code> が 1,048,576 を超える</td>
+<td>入力と出力は1つの窓を共有するため、上限内に収める</td>
+<td>📰</td>
+</tr>
+</tbody>
+</table></div>
+<h3>5.5 エラーにならず、黙って挙動が変わる変更(最も危険)</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="エラーにならずに挙動が変わる変更の表"><table>
+<thead>
+<tr>
+<th>変更</th>
+<th>影響</th>
+<th>対処</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>既定の思考レベルが <code>high</code></td>
+<td>Carbon / Argon / 3.8 Flash から移ると、同じプロンプトで思考トークンと遅延が増える</td>
+<td><code>thinking_level</code> を明示する。以前と同等にしたいなら <code>medium</code></td>
+</tr>
+<tr>
+<td><code>temperature</code> / <code>top_p</code> / <code>top_k</code> が無視される</td>
+<td>低い temperature で再現性を担保していたコードが効かなくなる</td>
+<td>削除し、形式は構造化出力(<code>response_schema</code>)で固定する</td>
+</tr>
+<tr>
+<td>低い <code>max_output_tokens</code>(例:8,192)</td>
+<td>思考中に上限に達し、回答が始まる前に終わる</td>
+<td>撤廃するか 65,536 に上げる。節約したいなら<strong>思考レベルを下げる</strong></td>
+</tr>
+<tr>
+<td>明示的キャッシュ(<code>cachedContents</code>、<code>caches.create</code>)が非対応</td>
+<td>残した場合の挙動は公式に明記がない</td>
+<td>参照を削除し、暗黙キャッシュに切り替える</td>
+</tr>
+<tr>
+<td>履歴末尾の assistant 発話(prefill)</td>
+<td>「履歴は model ロールの発話で終われない」と記載。失敗時の挙動は未明記</td>
+<td>prefill での整形をやめ、構造化出力にする。使っているなら必ずテストする</td>
+</tr>
+<tr>
+<td>テキストでツール呼び出し JSON を書かせる設計</td>
+<td>ツール宣言がないと <code>MALFORMED_FUNCTION_CALL</code> が返ることがある</td>
+<td>ツールをネイティブに宣言する</td>
+</tr>
+</tbody>
+</table></div>
+<p>出力形式を固定する最小例です(構造化出力)。</p>
+<div class="code-block" data-code-id="4" data-lang="python"></div>
+</div></section>
+<section class="section" id="s6"><div class="sec-head"><span class="sec-num">6</span><h2>Step 4:長い出力とタイムアウトを扱う</h2></div><div class="prose"><h3>6.1 出力上限の考え方</h3>
+<p>✅ 同期リクエストの出力は<strong>65,536トークンまで</strong>です。入力・思考・出力が1つの窓(1,048,576トークン)を共有し、<strong><code>max_output_tokens</code> は思考と出力の合計を制限</strong>します。<code>high</code> や <code>xhigh</code> で思考が長引くと、回答が始まる前に上限へ達します。</p>
+<p>📰 上限に達すると Interactions API のステータスは <code>incomplete</code> になり、回答が途中で切れるか空になります。<strong>消費した思考トークンは課金されます。</strong></p>
+<h3>6.2 出力上限の公式な目安</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="出力上限の推奨設定の表"><table>
+<thead>
+<tr>
+<th>ケース</th>
+<th>推奨設定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>標準的なタスク</td>
+<td>既定の65,536のままにするか、<code>max_output_tokens</code> を省略する</td>
+</tr>
+<tr>
+<td>低い上限が残っている既存アプリ</td>
+<td>8,192 などの固定上限を撤廃するか、65,536に上げる。節約したいなら<strong>思考レベルを下げる</strong></td>
+</tr>
+<tr>
+<td>長い出力・多段階のタスク</td>
+<td><code>background</code> を <code>true</code> にし、<code>max_output_tokens</code> を131,072か262,144に(上限は 1,048,576 から入力を引いた値)</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>⚠️ ✅ 公式の注記: <code>background</code> を <code>true</code> にしても <code>max_output_tokens</code> を指定しないと、<strong>65,536トークンで止まります</strong>。</p>
+</blockquote>
+<h3>6.3 判断フロー</h3>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 5: 出力上限と背景実行の判断フロー"><div class="diagram-canvas" data-diagram-id="diag-4" role="img" aria-label="図 5" aria-describedby="diag-4-desc"></div><p class="sr-only" id="diag-4-desc">必要な出力量を見積もり、思考込みで 65,536 トークン以内かを判定する。はいなら同期リクエスト(max_output_tokens は 65,536 以下)を使い、HTTP タイムアウトは 15 分以上にする。いいえなら background を true にして max_output_tokens を明示(例 131,072 や 262,144)し、interactions を get して状態をポーリングする。status の判定では、in_progress / queued ならポーリングを繰り返し、completed なら model_output の全ステップを連結して HTTP タイムアウトを 15 分以上にし、incomplete / failed などそれ以外ならポーリングを終了してエラーとして処理する。</p></div></div>
+
+<h3>6.4 background 実行(公式の例)</h3>
+<div class="code-block" data-code-id="5" data-lang="python"></div>
+
+<p>✅ 公式は、再試行を細かく制御したい場合や、保存しないインタラクションには、最新の SDK による<strong>クライアント側の継続処理</strong>も使えるとしています。</p>
+<h3>6.5 タイムアウトの設計</h3>
+<ul>
+<li>✅ 難しいプロンプトは数分かかることがあります。<strong>バックグラウンド実行を使うか、HTTP クライアントのタイムアウトを15分以上</strong>にします。</li>
+<li>📰 AA の平均では、最初の回答トークンまで <code>high</code> で約40秒、<code>xhigh</code> で約57秒です。平均より長い個別リクエストは当然あります。</li>
+<li>💡 既定のタイムアウトが短いツール(エージェントのクライアントなど)は、明示的に引き上げてください。</li>
+</ul></div></section>
+<section class="section" id="s7"><div class="sec-head"><span class="sec-num">7</span><h2>Step 5:コストとキャッシュを最適化する</h2></div><div class="prose"><h3>7.1 課金されるもの</h3>
+<p>✅ 出力単価($15 / 100万)には<strong>思考トークンが含まれます</strong>。Google はモデルが処理したすべてのトークンを課金します。グラウンディング使用時の内部システム指示や関数宣言も課金対象です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の料金の表"><table>
+<thead>
+<tr>
+<th>メニュー</th>
+<th>入力 / 出力(100万トークン)</th>
+<th>キャッシュ入力</th>
+<th>備考</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>標準</td>
+<td>$3.00 / $15.00</td>
+<td>$0.15</td>
+<td>基準</td>
+</tr>
+<tr>
+<td>Batch</td>
+<td>$1.50 / $7.50</td>
+<td>$0.075</td>
+<td>標準の半額</td>
+</tr>
+<tr>
+<td>Flex</td>
+<td>$1.50 / $7.50</td>
+<td>$0.075</td>
+<td>標準の半額</td>
+</tr>
+<tr>
+<td>Priority</td>
+<td>$5.40 / $27.00</td>
+<td>$0.27</td>
+<td>優先処理</td>
+</tr>
+<tr>
+<td>Contributor</td>
+<td>$1.50 / $7.50</td>
+<td>$0.075</td>
+<td><strong>招待制</strong>。プロンプトとレスポンスが製品改善に使われる場合がある</td>
+</tr>
+</tbody>
+</table></div>
+<p>✅ グラウンディング(Google 検索、Google マップ)は、月5,000リクエスト(Gemini 3 以降で共有)まで無料で、以後は Google 検索・Google マップともに1,000検索クエリあたり $14 です。日次の上限もあります。</p>
+<h3>7.2 コスト最適化のレバーと優先順位</h3>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 6: コスト最適化の優先順位"><div class="diagram-canvas" data-diagram-id="diag-5" role="img" aria-label="図 6" aria-describedby="diag-5-desc"></div><p class="sr-only" id="diag-5-desc">コスト最適化から始まり、1 thinking_level を基準を満たす最小に下げる、2 静的プレフィックスを先頭にして暗黙キャッシュを効かせる、3 実行ステップを Helium に任せる、4 非同期でよい処理は Batch か Flex を使う、5 グラウンディングは必要なターンだけに限定する、の順に進み、最後に usage を監視してタスク単価で評価する。</p></div></div>
+
+<h3>7.3 暗黙キャッシュの設計</h3>
+<p>✅ Neon は<strong>暗黙キャッシュのみ</strong>で、4,096トークン以上のプロンプトに自動で効き、キャッシュヒット時の入力は95%割引です。API は、リクエストを次の<strong>決まった順序</strong>に並べてから、先頭からの一致を調べます。この順序は、リクエストの書き方では変えられません。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="暗黙キャッシュに向けた入力の順序の表"><table>
+<thead>
+<tr>
+<th>順序</th>
+<th>内容</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>モデル設定(<code>thinking_level</code> など)</td>
+<td>変えると、以降のキャッシュがすべて無効になる</td>
+</tr>
+<tr>
+<td>2</td>
+<td>ツール定義・関数宣言</td>
+<td>変化しない</td>
+</tr>
+<tr>
+<td>3</td>
+<td>システム指示(<code>system_instruction</code>)</td>
+<td>変化しない</td>
+</tr>
+<tr>
+<td>4</td>
+<td>参考資料・スキーマ・ガイドライン</td>
+<td>リクエスト間で共通</td>
+</tr>
+<tr>
+<td>5</td>
+<td>会話履歴</td>
+<td>徐々に伸びる</td>
+</tr>
+<tr>
+<td>6</td>
+<td>今回のユーザー入力</td>
+<td>毎回変わる</td>
+</tr>
+</tbody>
+</table></div>
+<p>✅ ツール定義はシステム指示より前に並びます。そのため、<strong>遅延読み込み(<code>defer_loading</code>)にしていないツールを追加・削除・並べ替えすると、システム指示が同じでも、システム指示とそれ以降の会話履歴のキャッシュが無効になります</strong>。</p>
+<blockquote>
+<p>💡 システムプロンプトの先頭にタイムスタンプやユーザー名を入れると、プレフィックスが毎回変わってキャッシュが効きません。</p>
+</blockquote>
+<p>✅ 12月4日から、Gemini 4 の暗黙キャッシュは、メモリから追い出されたプレフィックスを<strong>暗号化された耐久ストレージ(SSD)に最大12時間</strong>保持します。追加の保管料はなく、ヒット率が上がります。ゼロデータ保持(ZDR)の例外が承認されたプロジェクトは、従来どおりメモリ内キャッシュのままです。</p>
+<h3>7.4 2027年1月12日の変更:キャッシュ書き込みの課金</h3>
+<p>✅ 公式リリースノート(12月11日)によると、<strong>2027年1月12日から、Gemini 4 全モデルのキャッシュ書き込みは、サービスティアの基準入力単価の1.25倍</strong>になります。その代わり、キャッシュ読み取り(0.05倍、95%割引)に<strong>既定で最低5分の保持</strong>が付き、キャッシュが予測しやすくなります。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="キャッシュ書き込みの課金の変更の表"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>現在</th>
+<th>2027年1月12日から</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>キャッシュ書き込み</td>
+<td>追加料金なし</td>
+<td>入力単価の <strong>1.25倍</strong>(Neon 標準で $3.75 相当)</td>
+<td>✅ 💡</td>
+</tr>
+<tr>
+<td>キャッシュ読み取り</td>
+<td>入力単価の 0.05倍</td>
+<td>変更なし(既定の最低保持5分)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Batch API</td>
+<td>書き込み課金なし</td>
+<td>今回の変更の対象外とされている</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>書き込みの停止</td>
+<td>—</td>
+<td>リクエストごとに止められる</td>
+<td>✅ 📰</td>
+</tr>
+</tbody>
+</table></div>
+<p>📰 複数の解説記事は、<strong>同じ長いプレフィックスを繰り返し使う</strong>処理(エージェントのループなど)は読み取り割引で書き込みの追加分を回収できる一方、<strong>一度しか使わない巨大なプロンプト</strong>は書き込み分だけ割高になると指摘しています。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 7: キャッシュ書き込みの課金への対応フロー"><div class="diagram-canvas" data-diagram-id="diag-6" role="img" aria-label="図 7" aria-describedby="diag-6-desc"></div><p class="sr-only" id="diag-6-desc">Gemini 4 の呼び出し箇所を棚卸しし、同じプレフィックスを 5 分以内に再利用するかを判定する。はいなら既定のまま運用(プレフィックスを先頭に固定)する。いいえならキャッシュ可能な入力が 4,096 トークン以上かを判定し、はいなら公式の caching ガイドの方法でそのリクエストの書き込みを停止、いいえなら対応不要とする。いずれの経路も最後に 1 月 12 日以降の請求を usage で確認する。</p></div></div>
+
+<p>次は、第三者記事が紹介している書き込み停止の指定例です。<strong>フィールド名と位置は、公式の caching ガイド(<code>/docs/caching#gemini-4-caching-pricing-changes</code>)で必ず確認してください。</strong></p>
+<div class="code-block" data-code-id="6" data-lang="python"></div>
+
+<h3>7.5 Neon で計画し、Helium で実行する(API 版)</h3>
+<p>✅ Google Cloud の開発者ガイドが示すパターンは、Neon の計画を <code>previous_interaction_id</code> で小さいモデルに引き継ぐ形です。ガイドの例は Hydrogen ですが、後継の Helium に差し替えて評価してください。</p>
+<div class="code-block" data-code-id="7" data-lang="python"></div>
+</div></section>
+<section class="section" id="s8"><div class="sec-head"><span class="sec-num">8</span><h2>Step 6:ツール呼び出しとエージェント実装</h2></div><div class="prose"><h3>8.1 厳格な履歴ルール</h3>
+<p>📰 AIHubMix が引用する Google の記載では、Neon は現在のターンの関数呼び出しに付く <code>thought_signature</code> を検証し、次の場合に HTTP 400 を返します。</p>
+<ul>
+<li>現在のターンの<strong>最初の functionCall</strong> から <code>thought_signature</code> を省く</li>
+<li><strong>兄弟の functionCall に署名を複製</strong>する</li>
+<li>ターンを<strong>インターリーブ</strong>する</li>
+</ul>
+<p>✅ 公式の移行ガイドも、<strong>クライアント管理の <code>generateContent</code> 履歴では、過去のモデルのターンと署名を変更せずに返し、並列の <code>functionCall</code> 間で署名をコピーしない</strong>ことを求めています。Interactions API では <code>previous_interaction_id</code> で状態を保持できます。</p>
+<h3>8.2 並列呼び出しの正しい履歴</h3>
+<p>📰 Google の例では、モデルが「FC1 + 署名、FC2」を返したとき、次のリクエストは「FC1 + 署名、FC2、FR1、FR2」になります。「FC1 + 署名、FR1、FC2、FR2」と交互に並べると 400 です(FC は functionCall、FR は functionResponse)。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 8: ツール呼び出しの履歴の流れ"><div class="diagram-canvas" data-diagram-id="diag-7" role="img" aria-label="図 8" aria-describedby="diag-7-desc"></div><p class="sr-only" id="diag-7-desc">モデルが functionCall を返したら thought_signature を含むレスポンスをそのまま履歴に保存し、ツールを実行して id・name・順序を一致させた functionResponse を返す。次に並列呼び出しかを判定し、はいなら 1 ターンに FC をすべて・1 ターンに FR をすべてまとめ(署名は最初の FC のみ)、いいえなら単一の FC と FR として次のリクエストを送信する。その後、空のターンまたは MALFORMED_FUNCTION_CALL かを判定し、はいなら履歴の署名欠落を点検してリトライ、いいえならループを続行する。</p></div></div>
+
+<h3>8.3 実装ルール</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="ツール呼び出しの実装ルールの表"><table>
+<thead>
+<tr>
+<th>ルール</th>
+<th>内容</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>呼び出しと結果の対応</td>
+<td>各 FunctionResponse は、直前の FunctionCall の <code>id</code>・<code>name</code>・順序と一致させる</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>署名の保持</td>
+<td>過去のすべてのターンの <code>thought_signature</code> を、元の Part のまま返す。古い署名の削除やプレースホルダーは <code>MALFORMED_FUNCTION_CALL</code> の原因になる</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>ツールの宣言</td>
+<td>JSON のツール呼び出しをテキストで書かせず、ツールをネイティブに宣言する</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>空のターン</td>
+<td>ツールを呼ばず本文も空のターンは失敗として扱い、リトライする</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>思考の蓄積</td>
+<td><code>high</code> と <code>xhigh</code> の推論トークンは、署名を保持したマルチターンで蓄積する。圧縮のしきい値を低くしすぎない</td>
+<td>📰</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block" data-code-id="8" data-lang="python"></div>
+
+<h3>8.4 12月に追加された、エージェント向けの機能(Interactions API)</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="エージェント向けに追加された機能の表"><table>
+<thead>
+<tr>
+<th>機能</th>
+<th>内容</th>
+<th>状態</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>会話途中のシステム指示</td>
+<td><code>system_input</code> ステップで、新しいシステム指示を送ったり、<code>added_tools</code> と <code>removed_tools</code> でツールを更新したりできる。<strong>プロンプトキャッシュを無効にしない</strong>。Gemini 4 の Carbon / Neon / Hydrogen で利用可</td>
+<td>公開プレビュー(<code>v1beta</code>、12月3日)</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>ツール検索(Tool retrieval)</td>
+<td>ツールに <code>defer_loading: true</code> を付け、<code>{"type": "tool_search"}</code> を加えると、必要なツールのスキーマだけを取得する。大きなツール群を毎回送らずに済む。リモート MCP サーバーも <code>defer_loading</code> に対応</td>
+<td>プレビュー(11月19日)</td>
+<td>✅</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>💡 <strong>使い分け</strong>: 数十個以上のツールを持つエージェントは、まず <code>defer_loading</code> で入力トークンを減らします。会話の途中でルールやツールを変えたいときは、履歴を書き換えずに <code>system_input</code> を使うと、キャッシュが維持されます。ただし、いずれも公開プレビューなので、本番投入前に仕様変更を想定してください。</p>
+</blockquote></div></section>
+<section class="section" id="s9"><div class="sec-head"><span class="sec-num">9</span><h2>Step 7:マルチモーダル入力を使いこなす</h2></div><div class="prose"><h3>9.1 Office 文書の直接入力と「切り出し」</h3>
+<p>✅ 11月18日のリリースで、Word、PowerPoint、Excel のファイルを Gemini API に<strong>直接渡せる</strong>ようになりました。さらに、文書、スプレッドシート、動画、音声を<strong>切り出して</strong>(スライシング)、プロンプトと関数の応答に渡せます。ページ範囲、ワークシートのタブ、セル範囲、時間区間、コンテンツレイヤー(ページ画像、抽出テキスト、数式、動画の文字起こし)を選べるため、<strong>処理して課金されるのは必要な部分だけ</strong>です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Office 文書の切り出しの単位の表"><table>
+<thead>
+<tr>
+<th>入力</th>
+<th>切り出しの単位(公式)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>文書(PDF、Word、PowerPoint)</td>
+<td>ページ範囲、コンテンツレイヤー(ページ画像、抽出テキスト)</td>
+</tr>
+<tr>
+<td>スプレッドシート</td>
+<td>ワークシートのタブ、セル範囲、数式</td>
+</tr>
+<tr>
+<td>動画・音声</td>
+<td>時間区間、文字起こし、フレーム</td>
+</tr>
+</tbody>
+</table></div>
+<p>📰 解説記事の引用では、Gemini 4 は <code>.pptx</code> を<strong>既定でスライド画像として</strong>読みます。図やグラフを含むスライドの内容を、テキスト抽出だけの方式より正確に拾える可能性があります。</p>
+<h3>9.2 動画の処理モード</h3>
+<p>✅ 動画は、既定では静的処理(1フレーム/秒)ですが、<strong>エージェント的な処理</strong>(動画のタイムラインをモデルが辿り、必要な文字起こし、フレーム、音声を要求する)を選べます。公式のリリースノートは、長尺の動画でトークンを最大88%減らせると説明しています(9月の発表時点の対応モデル向け)。📰 解説記事は、Neon でも <code>"processing": "agentic"</code> を指定できると紹介しています。</p>
+<ul>
+<li>短いクリップは静的処理、長尺は agentic 処理が向く</li>
+<li>回答には<strong>タイムスタンプ、スライド番号、発言そのもの</strong>を求め、レビュー担当者が原典で確認できるようにする</li>
+</ul>
+<h3>9.3 ツールが返すファイル</h3>
+<p>✅ 関数の応答に、音声、動画、Office と OpenDocument のファイルを返せます(Files API の URI も可)。ツールがレポートや録画を生成する設計では、モデルへ直接渡せます。</p></div></section>
+<section class="section" id="s10"><div class="sec-head"><span class="sec-num">10</span><h2>Step 8:Antigravity で運用する(Orchestrator と swarm)</h2></div><div class="prose"><h3>10.1 Neon と Antigravity</h3>
+<p>✅ Antigravity チームは、Neon を「深い長期プロジェクト向けの Carbon と、素早い日常実行向けの Hydrogen の中間にある最適点」と説明しています。公式フォーラムの告知によると、Antigravity では Neon に次の条件があります。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon と Antigravity の対応の表"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>思考レベル</td>
+<td>Low / Medium / High(既定)/ Extra</td>
+</tr>
+<tr>
+<td>CLI での指定</td>
+<td><code>--model gemini-4-neon-xhigh</code> または <code>--effort xhigh</code></td>
+</tr>
+<tr>
+<td>コンテキスト窓</td>
+<td>Antigravity では<strong>最大512Kトークン</strong></td>
+</tr>
+<tr>
+<td>プラン</td>
+<td>無料と Google AI Plus は対象外。有料の AI Pro / Ultra で利用できる</td>
+</tr>
+</tbody>
+</table></div>
+<div class="code-block" data-code-id="9" data-lang="bash"></div>
+
+<p>✅ Neon は、SWE-sweep で最小限のハーネス(mini-SWE)では12.8%、Antigravity 内では39.0%でした。📰 The New Stack は、この3倍超の差を「ハーネスが成績をどれだけ左右するか」の例として報じています。ただし、どの要素が差に最も効いたかは切り分けられていません。</p>
+<h3>10.2 Orchestrator:計画は Neon、実行は小さいモデル</h3>
+<p>✅ Orchestrator は、<strong>Neon が計画とレビュー、小さなモデルが実装(コード編集、パッケージ更新、テスト実行)</strong>を担当します。実行役が行き詰まったら Neon に戻して、状態の点検と計画の修復を行います。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 9: Neon と Helium の役割分担"><div class="diagram-canvas" data-diagram-id="diag-8" role="img" aria-label="図 9" aria-describedby="diag-8-desc"></div><p class="sr-only" id="diag-8-desc">ユーザーの依頼を Neon(調査・設計・計画)が受け、Helium または Hydrogen(編集・パッケージ更新・テスト)へ渡す。その後、検証に成功したかを判定し、はいなら完了を報告する。行き詰まりの場合は Neon に差し戻して状態の点検と計画の修復を行い、再び Helium または Hydrogen の実行へ戻す。</p></div></div>
+
+<p>✅ 12月18日の Helium 発表で、Google は <strong>Neon が計画・調整し、Helium が並列サブエージェントとして調査、ファイル検索、実装を担う</strong>構成を示しました。例として、Neon が25体の Helium テスター(並列)を3D WebGL2 ゲームに送り出してバグを探させ、Neon が報告をトリアージして4件の実バグを修正し、ブラウザの再確認で検証する事例が紹介されています。</p>
+<blockquote>
+<p>⚠️ Orchestrator の既定の実行役が、いつから Helium になったかは、公式の記載を確認できていません(📰 報道は Helium が組み込まれたと伝えています)。<strong>実際の構成は、自分の Antigravity の設定画面(Settings の Orchestrator Settings)で確認</strong>してください。</p>
+</blockquote>
+<p>🧑‍💻 Flavio Copes(11月25日)は、<code>Orchestrator (Gemini 4 Neon High)</code> を選んでも、実行中のワーカー行がすべて別のモデル(当時は Hydrogen)と表示されることを確認し、これは仕様どおりの動作だと整理しています。</p>
+<h3>10.3 マルチエージェント4モードの使い分け</h3>
+<p>🧑‍💻 Flavio Copes による整理です(Antigravity の機能)。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="マルチエージェントの4モードの表"><table>
+<thead>
+<tr>
+<th>モード</th>
+<th>起動方法</th>
+<th>協調の方法</th>
+<th>検証</th>
+<th>プラン</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Subagents</td>
+<td>自動委譲または <code>@subagent</code></td>
+<td>背景で副次タスクを実行し、親に報告</td>
+<td>親が返信を確認</td>
+<td>全プラン</td>
+</tr>
+<tr>
+<td><code>/boost</code></td>
+<td><code>/boost &lt;task&gt;</code></td>
+<td>実装・批判・修正を繰り返すパイプライン</td>
+<td>改善役が前の試行を壊そうとし、テストする</td>
+<td>有料プラン</td>
+</tr>
+<tr>
+<td><code>/swarm</code></td>
+<td><code>/swarm &lt;task&gt;</code></td>
+<td>コーディネーターが名前付きワーカーに分割し、共有ボードで連絡</td>
+<td>専用の <code>@verifier</code> が差分とテストを確認</td>
+<td>全プラン</td>
+</tr>
+<tr>
+<td><code>/teamwork</code></td>
+<td><code>/teamwork &lt;goal&gt;</code> + スコープ確認</td>
+<td>役割別のエージェントがマイルストーンを進める</td>
+<td>独立した Critic、Challenger、Auditor などのゲート</td>
+<td>有料プラン</td>
+</tr>
+</tbody>
+</table></div>
+<h3>10.4 <code>/swarm</code> を使うか判断する</h3>
+<p>🧑‍💻 Flavio は、日常作業は「Orchestrator の単一エージェント」で十分で、<code>/swarm</code> は<strong>クォータの4〜5倍</strong>を使うと述べています。使う価値がある場面は次のとおりです。</p>
+<ol>
+<li><strong>新しいコンテキストでの検証</strong>: 同じ会話内の自己確認は自分の前提に引きずられる。<code>@verifier</code> が白紙から確認する価値が最も大きい</li>
+<li><strong>広いタスクのコンテキスト汚染の回避</strong>: 無関係な情報で1つの窓を埋めず、各担当に専用の窓を与える</li>
+<li><strong>独立した断片の並列化による時間短縮</strong>: 5つのパッケージのテスト修正など</li>
+<li><strong>複数仮説の並行検証</strong>: どの最適化・根本原因が効くか分からないとき</li>
+</ol>
+<p>単一エージェントが向くのは、密結合な2〜3ファイルの編集、1つの深いバグ、小さな日常作業です。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 10: /swarm を使うかの判断フロー"><div class="diagram-canvas" data-diagram-id="diag-9" role="img" aria-label="図 10" aria-describedby="diag-9-desc"></div><p class="sr-only" id="diag-9-desc">タスクから始まり、独立した切り口に分割できるかを判定する。いいえなら単一エージェント(Orchestrator で十分)を選ぶ。はいなら結果の正誤を判定するチェックがあるかを判定し、いいえなら単一エージェントを選ぶ。はいならさらにクォータに余裕があるかを判定し、いいえなら単一エージェントを選び、はいなら swarm を使ってまず read-only の監査から始める。</p></div></div>
+
+<h3>10.5 最初の swarm は「読み取り専用の監査」から</h3>
+<p>🧑‍💻 Flavio は、3つの領域(内部リンク、画像資産、ビルドのボトルネック)に別々の読み取り専用ワーカーを割り当て、検証役が報告されたファイルパスと行番号を実ファイルと照合するよう依頼しました。検証役は、リンク監査の最初の報告の不正確な2点を見つけ、修正させてから最終報告に進みました。</p>
+<div class="code-block" data-code-id="10" data-lang="bash"></div>
+
+<blockquote>
+<p>💡 各ワーカーに「触ってよい範囲」「触ってはいけない範囲」「報告形式(パスと行番号)」を明示し、検証役を必ず入れます。複数のワーカーが同時にコードを編集する場合は、作者ごとに作業コピーを分ける運用が推奨されています。</p>
+</blockquote>
+<h3>10.6 その他の実践知</h3>
+<ul>
+<li>🧑‍💻 Peter Yang(11月24日)は、Neon と Antigravity を週末通して使い、Orchestrator と <code>/swarm</code> が計画と構築に有用だったと述べています(一時は42エージェントが同時に稼働)。内蔵スキルの <code>/grill-me</code> は、計画を固める前に確認質問をさせるので有効だとしています。</li>
+<li>🧑‍💻 Flavio によれば、Antigravity の製品エンジニアリングを率いる Kevin Hou が、クォータのリセット直後に <code>/swarm</code> と Neon と Orchestrator の組み合わせを試すよう X で勧めています。</li>
+<li>📰 botmonster の整理では、(11月末時点で)Claude Code と比べて Antigravity にはバックグラウンドセッションと git worktree の自動作成がない、というハーネス側の差が指摘されています。<strong>モデルの優劣とハーネスの優劣は分けて評価</strong>してください。</li>
+</ul></div></section>
+<section class="section" id="s11"><div class="sec-head"><span class="sec-num">11</span><h2>Step 9:ユースケース別プレイブック</h2></div><div class="prose"><h3>11.1 コーディング(リポジトリ規模の編集)</h3>
+<p>✅ Neon は、リポジトリ規模のデバッグと複数ファイルのリファクタリングを少ない手順で行い、長いセッションで冗長なファイル読み取りを減らし、コンテキスト圧縮を確実に処理するとされています。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="コーディングの手順の表"><table>
+<thead>
+<tr>
+<th>手順</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>変更範囲(触るファイル・触らないファイル)をプロンプトに明記する</td>
+</tr>
+<tr>
+<td>2</td>
+<td>計画は Neon(<code>high</code>)、機械的な編集は Helium に任せる</td>
+</tr>
+<tr>
+<td>3</td>
+<td>テストコマンドを与え、「最小の変更でテストが通る」ことを成功条件にする</td>
+</tr>
+<tr>
+<td>4</td>
+<td>差分を人手でレビューしてからマージする</td>
+</tr>
+</tbody>
+</table></div>
+<h3>11.2 知識労働(スプレッドシート、PDF、チャート、音声・動画)</h3>
+<p>✅ Neon は、スプレッドシート、PDF、チャート、音声、動画を1つの100万トークンの窓で統合し、構造化された成果物に変換できるとされ、Vals Index で2位(70.9%)、Legal Research Bench と Tax Agent Bench で1位です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="知識労働のベストプラクティスの表"><table>
+<thead>
+<tr>
+<th>ベストプラクティス</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>入力をまとめて渡す</td>
+<td>複数ソースを1つのコンテキストに入れ、突き合わせを依頼する(<a href="#s9">Step 7</a> の切り出しで範囲を絞る)</td>
+</tr>
+<tr>
+<td>出力形式を固定する</td>
+<td>報告書の見出し構成や JSON スキーマを先に指定する</td>
+</tr>
+<tr>
+<td>数値は再計算で検証する</td>
+<td>財務・税務の数値は、別の手段(スクリプトや表計算)で確認する</td>
+</tr>
+<tr>
+<td>チャート読み取りは検証する</td>
+<td>Chartography の73.5%は、約4分の1が誤読しうるという意味でもある</td>
+</tr>
+</tbody>
+</table></div>
+<h3>11.3 科学・数学・技術研究</h3>
+<p>✅ Neon は、Terminal-Bench Science(70.5%)、RiemannBench(84.0%)、HLE-Diamond(71.3%)で最高水準とされています。これらは <code>xhigh</code> で測られた値が基本なので、深い多段階推論が必要なら <code>xhigh</code> を試し、<code>high</code> との差を自社問題で測ります。</p>
+<h3>11.4 デザイン・コード駆動の画像生成</h3>
+<p>🧑‍💻 Simon Willison(11月28日)は、2026年後半のフロンティアモデルが視覚推論とデザインで大きく進歩したと述べ、Neon が2Dデザインで話題になっていると紹介しています。AI Studio で Neon に「カカポ保護プロジェクトの SVG ポスター(1970年代グラフィックデザイン風)」を作らせた結果は良好で、検索で調べた数値も正確だったと確認しています。</p>
+<ul>
+<li><strong>コードで定義された画像は編集可能</strong>: SVG のテキストを直接直したり、Inkscape・Illustrator などで視覚的に編集したりできる</li>
+<li><strong>AI Studio は SVG をレンダリングしない</strong>: モデル自身が視覚的な誤りに気づけない。Willison は<strong>スクリーンショットを貼って「テキストがピルに収まっていない、直して」と指摘</strong>する反復を行った</li>
+<li><strong>写真のような画像には専用の画像モデルが依然として適する</strong></li>
+</ul>
+<blockquote>
+<p>💡 SVG・HTML・Canvas のようなコード駆動の成果物では、<strong>レンダリング結果のスクリーンショットをモデルに返す</strong>検証ループを回します。</p>
+</blockquote>
+<h3>11.5 セキュリティ(防御側)</h3>
+<p>✅ Neon は、AutoBaxBench の hard 等級(76%)でより安全なコードを生成し、WebExploitBench v1.2(51.26%)、SEC-bench Pro(90.5%)で最高水準とされています。<code>Neon for cyber</code> は Fairwind Program の参加機関に提供されます。</p>
+<p>📰 PyTorchKR の検証では、サイバー評価の点数は<strong>セキュリティフィルターを切った状態</strong>の値であること、ExploitGym(48.3%)は Carbon(54.8%)より低いこと、CWE-Bench v2(70.7%)の1位は別モデルであることが指摘されています。</p>
+<blockquote>
+<p>💡 脆弱性スキャンや修正提案は<strong>自社コードで再現性を測り</strong>、権限のあるレビュアーの確認を必ず通します。</p>
+</blockquote>
+<h3>11.6 利用経路の広がり</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Neon の利用経路の表"><table>
+<thead>
+<tr>
+<th>経路</th>
+<th>内容</th>
+<th>ラベル</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gemini アプリ</td>
+<td>AI Pro / Ultra 購読者がモデル選択で Neon を選べる。Tasks 機能も Neon で実行できる</td>
+<td>✅</td>
+</tr>
+<tr>
+<td>Search の AI Mode</td>
+<td>AI Pro / Ultra 購読者が、モデルメニューから Neon を選択可能(既定は Hydrogen、後に Helium)</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>Snowflake Cortex</td>
+<td>AI Functions と Cortex Agents で一般提供(12月10日)</td>
+<td>📰</td>
+</tr>
+<tr>
+<td>各種ゲートウェイ</td>
+<td>Vercel AI Gateway(<code>google/gemini-4-neon</code>)、GitLab Duo Agent Platform など</td>
+<td>📰</td>
+</tr>
+</tbody>
+</table></div></div></section>
+<section class="section" id="s12"><div class="sec-head"><span class="sec-num">12</span><h2>Step 10:ベンチマークを正しく読み、自社評価を回す</h2></div><div class="prose"><h3>12.1 Google が公表した主な数値(11月18日時点)</h3>
+<p>✅ 発表記事より(Google が公表または引用した値)です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google が公表したベンチマークの表"><table>
+<thead>
+<tr>
+<th>分野</th>
+<th>ベンチマーク</th>
+<th>Neon</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>総合</td>
+<td>AA Intelligence Index(xhigh)</td>
+<td>61 / 全体3位</td>
+</tr>
+<tr>
+<td>総合</td>
+<td>Vals Index</td>
+<td>70.9% / 2位</td>
+</tr>
+<tr>
+<td>エージェント</td>
+<td>AA Coding Agent Index</td>
+<td>58.6 / 1位</td>
+</tr>
+<tr>
+<td>エージェント</td>
+<td>Zapier AutomationBench</td>
+<td>56.3% / 1位</td>
+</tr>
+<tr>
+<td>エージェント</td>
+<td>Agent Arena Index</td>
+<td>1336 / 2位</td>
+</tr>
+<tr>
+<td>コーディング</td>
+<td>Terminal-Bench 4.1</td>
+<td>65.2%</td>
+</tr>
+<tr>
+<td>コーディング</td>
+<td>FrontierCode 2.0(high)</td>
+<td>46.2%</td>
+</tr>
+<tr>
+<td>コーディング</td>
+<td>SWE-sweep(mini-SWE / Antigravity)</td>
+<td>12.8% / 39.0%</td>
+</tr>
+<tr>
+<td>知識労働</td>
+<td>Legal Research Bench / Tax Agent Bench</td>
+<td>いずれも1位</td>
+</tr>
+<tr>
+<td>科学</td>
+<td>Terminal-Bench Science / RiemannBench / HLE-Diamond</td>
+<td>70.5% / 84.0% / 71.3%</td>
+</tr>
+</tbody>
+</table></div>
+<h3>12.2 測定条件の注意</h3>
+<p>📰 PyTorchKR が、Google の評価方法論文書を照合して整理した注意点です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="測定条件の注意点の表"><table>
+<thead>
+<tr>
+<th>注意点</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>思考レベル</td>
+<td>Neon の点数は、別途表記がなければ<strong>最高設定(<code>xhigh</code>)</strong>で測定。FrontierCode 2.0 だけが既定の <code>high</code></td>
+</tr>
+<tr>
+<td>ハーネス</td>
+<td>SWE-sweep の39.0%は Antigravity-CLI の値。<strong>同じ mini-swe-agent で揃えると、Neon 12.8%と GPT-6.2 Sol 11.6%の差は1.2ポイント</strong>に縮む</td>
+</tr>
+<tr>
+<td>測定主体</td>
+<td>Terminal-Bench 4.1 の Neon 値は AA が測り、他社モデルは公式リーダーボードの値</td>
+</tr>
+<tr>
+<td>競合の値</td>
+<td>競合モデルの点数は、別途表記がなければ各社の自己報告値</td>
+</tr>
+<tr>
+<td>比較表の範囲</td>
+<td>Google の比較表は Claude Opus 5.5 と GPT-6.2 Sol のみ。AA の総合では Claude Fable 5.2 と GPT-6.2 Astra が上にいた</td>
+</tr>
+</tbody>
+</table></div>
+<h3>12.3 同じベンチマークでも、数値は揃わない(12月の例)</h3>
+<p>📰 12月11日に OpenAI が GPT-6.3 Astra を発表し、その比較表に Neon が載りました(解説記事 omidsaffari.com による OpenAI の発表表の転記)。<strong>Terminal-Bench 4.1 の Neon は61.2%</strong>で、Google が11月に示した65.2%とは異なります。測定条件(ハーネス、設定、版)が違えば、同じ名前のベンチマークでも数値は揃いません。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="GPT-6.3 Astra と Neon の比較の表"><table>
+<thead>
+<tr>
+<th>ジョブ</th>
+<th>GPT-6.3 Astra</th>
+<th>Neon</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vals Index v2.3</td>
+<td>71.7% / $15.94</td>
+<td>69.8% / <strong>$7.36</strong></td>
+</tr>
+<tr>
+<td>Terminal-Bench 4.1</td>
+<td>67.3% / <strong>$4.40</strong></td>
+<td>61.2% / $5.82</td>
+</tr>
+<tr>
+<td>Vals Code Migration v1.1</td>
+<td>89.6% / $46.77</td>
+<td>75.8% / <strong>$18.09</strong></td>
+</tr>
+<tr>
+<td>標準 API(入力 / 出力、100万トークン)</td>
+<td>$8 / $40</td>
+<td>$3 / $15</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>💡 数値は「スコア / タスクあたりコスト」(OpenAI の発表表の転記、第三者記事経由)です。<strong>ベンダー自身の比較表は、自社に有利な条件で作られうる</strong>ので、同じ条件で自分のタスクを測ってください。</p>
+</blockquote>
+<h3>12.4 第三者の総合評価(参考)</h3>
+<p>📰 botmonster は、17のコーディングベンチマークを1つにまとめた Models Engineering Index で、Neon が66.0、Opus 5.5 が63.2、Carbon が61.2と報告しています。ただし、この指数に誤差範囲はなく、順位は発表後1週間ほどで入れ替わりました。日常の使用感を比べる Reddit の議論では、「モデル自体は互角に近いが、ハーネス(Claude Code)の差が日常業務では効く」という意見が優勢だったと紹介されています。</p>
+<h3>12.5 自社評価のワークフロー</h3>
+<p>公開ベンチマークは「候補を絞る」ために使い、「採用を決める」のは自社評価です。</p>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 11: 自社評価のワークフロー"><div class="diagram-canvas" data-diagram-id="diag-10" role="img" aria-label="図 11" aria-describedby="diag-10-desc"></div><p class="sr-only" id="diag-10-desc">実業務のプロンプトを 10 から 20 件集め、候補モデル × 4 レベルで実行して品質・thought トークン・時間・status を記録し、タスク単価を算出する。品質基準を満たす最小の構成はどれかを判断して採用構成を決定し、本番で usage を監視する。次に品質低下またはコスト逸脱かを判定し、いいえなら本番での usage 監視を継続し、はいなら候補モデル × 4 レベルでの実行へ戻って再評価する。</p></div></div>
+</div></section>
+<section class="section" id="s13"><div class="sec-head"><span class="sec-num">13</span><h2>Step 11:安全性と信頼性を設計に組み込む</h2></div><div class="prose"><h3>13.1 Google が公表している数値</h3>
+<p>✅ 以下は Google の内部評価、または指定された第三者評価の値です。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google が公表した安全性の数値の表"><table>
+<thead>
+<tr>
+<th>観点</th>
+<th>値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>正当な作業の拒否率</td>
+<td>Terminal-Bench 4.0 で1.98%、Terminal-Bench-Science で0%</td>
+</tr>
+<tr>
+<td>不正行為(Terminal-Bench 4.0)</td>
+<td>0.0%(Carbon と同じ)</td>
+</tr>
+<tr>
+<td>内部コーディング評価でのショートカット率</td>
+<td>2.45%(Gemini 4 モデルで最低)</td>
+</tr>
+<tr>
+<td>エージェント安全性評価での不整合な行動率</td>
+<td>0.09%</td>
+</tr>
+<tr>
+<td>エージェント正直さ評価の合格率</td>
+<td>99.2%</td>
+</tr>
+<tr>
+<td>不足サービス(under-service)の削減(Carbon比)</td>
+<td>43%〜56%</td>
+</tr>
+<tr>
+<td>越権行為(overreach)の削減(Carbon比)</td>
+<td>13%〜35%</td>
+</tr>
+<tr>
+<td>間接プロンプトインジェクション(Gray Swan)</td>
+<td>最高思考レベルでリアルタイム防御を有効にしたとき、攻撃成功率0.0%</td>
+</tr>
+</tbody>
+</table></div>
+<h3>13.2 数字の読み方と、残すべき設計</h3>
+<p>📰 PyTorchKR は、Gray Swan の0.0%が<strong>最高の思考レベルでリアルタイム安全装置を有効にした</strong>結果であることを補足しています。また、モデルカードによれば、Frontier Safety Framework の評価では、生物学リスクとサイバーセキュリティの重大能力レベルは「到達の可能性を排除できない」と記録されています。</p>
+<p>✅ なお、12月18日の Helium 発表では、Gray Swan の<strong>更新版</strong>(Indirect Prompt Injection Benchmark 2.0、より強く多様な攻撃)で Helium の攻撃成功率は1.3%と示されました。<strong>ベンチマークの版が変わると、同じモデルの数値も変わる</strong>ため、過去の「0.0%」を永続的な保証と考えないでください。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="残すべき安全設計の表"><table>
+<thead>
+<tr>
+<th>設計</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>最小権限のツール権限</td>
+<td>モデルの「規律ある行動」は確率的であり、保証ではない</td>
+</tr>
+<tr>
+<td>書き込み系ツールの承認ゲート</td>
+<td>越権行為の削減は「減る」であって「ゼロ」ではない</td>
+</tr>
+<tr>
+<td>外部コンテンツ(Web、メール、文書)の隔離</td>
+<td>間接プロンプトインジェクションの入口になる</td>
+</tr>
+<tr>
+<td>出力の自動検証(テスト、スキーマ、別手段での再計算)</td>
+<td>捏造率が「過去最低」でもゼロではない</td>
+</tr>
+<tr>
+<td>空ターンやツール失敗のリトライと監視</td>
+<td><a href="#s8">Step 6</a> のとおり</td>
+</tr>
+</tbody>
+</table></div></div></section>
+<section class="section" id="s14"><div class="sec-head"><span class="sec-num">14</span><h2>Step 12:本番投入チェックリスト</h2></div><div class="prose"><h3>モデル・設定</h3>
+<ul>
+<li class="check"><label><input type="checkbox"> <span><code>model</code> は <code>gemini-4-neon</code>、有料ティアのプロジェクトで実行している</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>thinking_level</code> を<strong>明示</strong>している(既定に頼っていない)</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>thinking_budget</code>、<code>MINIMAL</code>、penalty 系、<code>candidate_count &gt; 1</code> を削除した</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>temperature</code> / <code>top_p</code> / <code>top_k</code> を削除した(形式は構造化出力で固定)</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>cached_content</code> を削除し、静的なプレフィックスを先頭に置いている</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>履歴末尾が model ロールの発話(prefill)になっていない</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>Argon を使っていた箇所は Neon か Carbon に切り替えた(12月15日以降は Carbon の料金で課金)</span></label></li>
+</ul>
+<h3>出力・時間</h3>
+<ul>
+<li class="check"><label><input type="checkbox"> <span>低い <code>max_output_tokens</code>(8,192 など)を撤廃した(または 65,536)</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>status</code> が <code>completed</code> でないケース(<code>incomplete</code>)を検知している</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>65,536トークン超の出力は <code>background</code> と <code>max_output_tokens</code> の明示で実行している</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>HTTP クライアントとツールのタイムアウトが15分以上</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>SDK は <code>google-genai</code> 2.34.0 以上、<code>@google/genai</code> 2.32.0 以上</span></label></li>
+</ul>
+<h3>ツール・エージェント</h3>
+<ul>
+<li class="check"><label><input type="checkbox"> <span>ツールをネイティブに宣言している</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>thought_signature</code> を含む履歴を加工せずに返している</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>並列呼び出しの FC と FR をそれぞれ1ターンにまとめ、順序を一致させている</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>空ターンのリトライと監視がある</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>書き込み系ツールに承認ゲートと最小権限がある</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>外部コンテンツ(間接プロンプトインジェクションの入口)を隔離している</span></label></li>
+</ul>
+<h3>コスト・評価</h3>
+<ul>
+<li class="check"><label><input type="checkbox"> <span>思考レベルを自社評価で決めた(4レベル × 10〜20件以上)</span></label></li>
+<li class="check"><label><input type="checkbox"> <span><code>usage</code> の思考トークンをダッシュボード化した</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>2027年1月12日のキャッシュ書き込み課金(1.25倍)の影響を、呼び出し箇所ごとに試算した</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>単発の巨大プロンプトは、書き込みを止める設定を検討した</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>計画役 Neon・実行役 Helium の分担を検討した</span></label></li>
+<li class="check"><label><input type="checkbox"> <span>公式ドキュメント(<code>What's new in Gemini Neon</code>、リリースノート)で最終確認した</span></label></li>
+</ul></div></section>
+<section class="section" id="s15"><div class="sec-head"><span class="sec-num">15</span><h2>アンチパターン集</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="アンチパターンの表"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>アンチパターン</th>
+<th>何が起きるか</th>
+<th>代わりにやること</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>既定の <code>high</code> のまま、すべてのリクエストを流す</td>
+<td>遅延とコストが不必要に増える</td>
+<td>自社評価で <code>medium</code> や <code>low</code> も測る</td>
+</tr>
+<tr>
+<td>2</td>
+<td>すべての単純処理に <code>xhigh</code> を使う</td>
+<td>考えすぎ、上限到達、コスト増</td>
+<td><code>high</code> が不合格のタスクだけに限定する</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>temperature: 0</code> で再現性を担保する</td>
+<td>無視されて再現しない</td>
+<td>構造化出力と思考レベルで制御する</td>
+</tr>
+<tr>
+<td>4</td>
+<td>低い <code>max_output_tokens</code> を残す</td>
+<td>回答が始まる前に終わる</td>
+<td>撤廃する。節約は思考レベルで行う</td>
+</tr>
+<tr>
+<td>5</td>
+<td>ツール呼び出しの履歴を自前で組み直す</td>
+<td><code>thought_signature</code> が壊れて 400</td>
+<td>API が返したまま保持する</td>
+</tr>
+<tr>
+<td>6</td>
+<td>毎回変わる値をプロンプトの先頭に置く</td>
+<td>キャッシュが効かない(1月12日以降は書き込み課金も)</td>
+<td>静的な部分を先頭、可変部分を末尾に置く</td>
+</tr>
+<tr>
+<td>7</td>
+<td>1回しか使わない巨大プロンプトで既定の書き込みを続ける</td>
+<td>1月12日以降、書き込み分の料金が基準入力単価の合計1.25倍(25%の割増)になる</td>
+<td>書き込みの停止を検討する</td>
+</tr>
+<tr>
+<td>8</td>
+<td>swarm を小さな日常作業に使う</td>
+<td>クォータを4〜5倍消費</td>
+<td>単一エージェントで十分か先に判断する</td>
+</tr>
+<tr>
+<td>9</td>
+<td>ベンチマークの値を条件抜きで比較する</td>
+<td>版・ハーネス・測定主体の違いで誤判断</td>
+<td>測定条件を確認し、自社で測る</td>
+</tr>
+<tr>
+<td>10</td>
+<td>組み込みの安全機構だけを防御とする</td>
+<td>確率的な失敗が本番に漏れる</td>
+<td>権限制限・承認・検証を残す</td>
+</tr>
+</tbody>
+</table></div></div></section>
+<section class="section" id="s16"><div class="sec-head"><span class="sec-num">16</span><h2>未確定・不確実な事項</h2></div><div class="prose"><p>2026年12月19日時点で、一次情報から確認できていない事項です。<strong>これらを前提にした設計はリスクがあります。</strong></p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="未確定・不確実な事項の表"><table>
+<thead>
+<tr>
+<th>事項</th>
+<th>状況</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hydrogen の廃止時期</td>
+<td>Helium が後継と発表されたが、廃止日は確認できていない</td>
+</tr>
+<tr>
+<td>Orchestrator の既定の実行役</td>
+<td>報道は Helium の組み込みを伝えているが、公式の設定仕様は未確認</td>
+</tr>
+<tr>
+<td>キャッシュ書き込みを止める API の正確なフィールド名</td>
+<td>第三者記事の記述(<code>cache_control</code>)。公式 caching ガイドで要確認</td>
+</tr>
+<tr>
+<td>会話途中のシステム指示(<code>system_input</code>)のスキーマ詳細</td>
+<td>公式リリースノートで存在を確認したが、仕様の詳細は未確認。公開プレビュー</td>
+</tr>
+<tr>
+<td><code>thinking_budget</code> の扱い</td>
+<td>Google Cloud の移行表は「Gemini 4 では 400」と記載。AI Studio の記載は未確認</td>
+</tr>
+<tr>
+<td>Neon の最新の AA 指数(v5.1)</td>
+<td>11月の61は v5.0 系。v5.1 での再測定値は未確認</td>
+</tr>
+<tr>
+<td>パートナー評価(例:Glean の「3倍の速度・60%のコスト」)</td>
+<td>評価データは非公開。採用判断の根拠にしない</td>
+</tr>
+</tbody>
+</table></div></div></section>
+<section class="section" id="s17"><div class="sec-head"><span class="sec-num">17</span><h2>補足:その他のベストプラクティスと根拠ソース一覧</h2></div><div class="prose"><h3>17.1 追加のベストプラクティスと根拠</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="追加のベストプラクティスと根拠の表"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>ベストプラクティス</th>
+<th>根拠</th>
+<th>URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>4レベルすべてで評価し、基準を満たす最小のレベルを採用する</td>
+<td>Gemini API 公式ドキュメント(thinking levels)</td>
+<td><a href="https://aistudio.google.com/docs/whats-new-gemini-4-neon.md" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/whats-new-gemini-4-neon.md</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td>長い出力は <code>background</code> と <code>max_output_tokens</code> の明示で行う</td>
+<td>同上(Larger output and long decode)</td>
+<td><a href="https://aistudio.google.com/docs/whats-new-gemini-4-neon.md" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/whats-new-gemini-4-neon.md</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>移行時は <code>thinking_budget</code>、MINIMAL、sampling、explicit caching を整理する</td>
+<td>Google Cloud: Gemini 4 の移行表</td>
+<td><a href="https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-4" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-4</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td>1月12日のキャッシュ書き込み課金に備え、呼び出し箇所を棚卸しする</td>
+<td>Gemini API リリースノート(12月11日)</td>
+<td><a href="https://aistudio.google.com/docs/changelog?release=12-11-2026" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/changelog?release=12-11-2026</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>会話途中の指示とツール更新はキャッシュを壊さず行う</td>
+<td>Gemini API リリースノート(12月3日)</td>
+<td><a href="https://aistudio.google.com/docs/changelog?release=12-11-2026" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/changelog?release=12-11-2026</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td>計画は Neon、実行は小さいモデルに分担する</td>
+<td>Antigravity 公式ブログ、Helium 発表</td>
+<td><a href="https://antigravity.google/blog/gemini-4-neon-in-google-antigravity/" target="_blank" rel="noopener noreferrer">https://antigravity.google/blog/gemini-4-neon-in-google-antigravity/</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td>swarm は独立した切り口と検証手段があるときだけ。最初は読み取り専用</td>
+<td>Flavio Copes の実運用レポート</td>
+<td><a href="https://flaviocopes.com/antigravity-swarm/" target="_blank" rel="noopener noreferrer">https://flaviocopes.com/antigravity-swarm/</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td>コード駆動の成果物は、スクリーンショットで反復する</td>
+<td>Simon Willison(11月28日)</td>
+<td><a href="https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/" target="_blank" rel="noopener noreferrer">https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td>モデル比較は「同じハーネス」で揃えて読む</td>
+<td>The New Stack、PyTorchKR</td>
+<td><a href="https://discuss.pytorch.kr/t/google-gemini-4-neon-aa-carbon-gemini-4/12590" target="_blank" rel="noopener noreferrer">https://discuss.pytorch.kr/t/google-gemini-4-neon-aa-carbon-gemini-4/12590</a></td>
+</tr>
+<tr>
+<td>10</td>
+<td>価格表は日付を付けて管理する</td>
+<td>Simon Willison(11月18日)</td>
+<td><a href="https://simonwillison.net/2026/Nov/18/llm-gemini/" target="_blank" rel="noopener noreferrer">https://simonwillison.net/2026/Nov/18/llm-gemini/</a></td>
+</tr>
+</tbody>
+</table></div>
+<h3>17.2 ソース一覧</h3>
+<p><strong>確認範囲の凡例</strong>: ◎ = 本文を最後まで読んだ / ○ = 検索結果の要旨のみ確認 / △ = 他の記事で言及されていたが直接は開けなかった</p>
+<h4>Google 公式(一次情報)</h4>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Google 公式のソース一覧の表"><table>
+<thead>
+<tr>
+<th>ソース</th>
+<th>URL</th>
+<th>確認</th>
+<th>根拠となる主張</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Introducing Gemini 4 Neon(Koray Kavukcuoglu、11/18)</td>
+<td><a href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/" target="_blank" rel="noopener noreferrer">https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-neon/</a></td>
+<td>◎</td>
+<td>位置づけ、価格、思考レベル、ベンチマーク、安全性、提供経路</td>
+</tr>
+<tr>
+<td>What's new in Gemini Neon(Gemini API)</td>
+<td><a href="https://aistudio.google.com/docs/whats-new-gemini-4-neon.md" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/whats-new-gemini-4-neon.md</a></td>
+<td>◎</td>
+<td>思考レベル、long decode、移行チェックリスト、価格表</td>
+</tr>
+<tr>
+<td>Gemini API リリースノート</td>
+<td><a href="https://aistudio.google.com/docs/changelog?release=12-11-2026" target="_blank" rel="noopener noreferrer">https://aistudio.google.com/docs/changelog?release=12-11-2026</a></td>
+<td>◎</td>
+<td>12月の更新(キャッシュ、Argon 廃止、Helium、system_input)</td>
+</tr>
+<tr>
+<td>Gemini 4 の開始ガイドと移行表(Google Cloud)</td>
+<td><a href="https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-4" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-4</a></td>
+<td>○</td>
+<td>SDK 版数、<code>thinking_budget</code> と MINIMAL の 400、sampling の無視</td>
+</tr>
+<tr>
+<td>Developer's guide to Gemini 4 Neon(Google Cloud)</td>
+<td><a href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon" target="_blank" rel="noopener noreferrer">https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon</a></td>
+<td>○</td>
+<td>Neon と Hydrogen の計画・実行パターン、long decode の例</td>
+</tr>
+<tr>
+<td>Introducing Gemini Helium(12/18)</td>
+<td><a href="https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/" target="_blank" rel="noopener noreferrer">https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/</a></td>
+<td>◎</td>
+<td>Helium の価格・位置づけ、Neon との協調、AA v5.1、Gray Swan 2.0</td>
+</tr>
+<tr>
+<td>Gemini 4 Neon in Google Antigravity(11/18)</td>
+<td><a href="https://antigravity.google/blog/gemini-4-neon-in-google-antigravity/" target="_blank" rel="noopener noreferrer">https://antigravity.google/blog/gemini-4-neon-in-google-antigravity/</a></td>
+<td>◎</td>
+<td>Orchestrator(Neon + 小モデル)、提供プラン</td>
+</tr>
+<tr>
+<td>Antigravity 公式フォーラム:Neon と Orchestrator(Neon)</td>
+<td><a href="https://discuss.ai.google.dev/t/gemini-4-neon-and-orchestrator-neon-are-now-available-in-google-antigravity/202301" target="_blank" rel="noopener noreferrer">https://discuss.ai.google.dev/t/gemini-4-neon-and-orchestrator-neon-are-now-available-in-google-antigravity/202301</a></td>
+<td>○</td>
+<td>CLI の指定、512K コンテキスト、プラン別提供</td>
+</tr>
+<tr>
+<td>Gemini 4 Neon モデルカード(PDF)</td>
+<td><a href="https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf" target="_blank" rel="noopener noreferrer">https://storage.googleapis.com/deepmind-media/Model-Cards/Gemini-4-Neon-Model-Card.pdf</a></td>
+<td>△</td>
+<td>知識の基準時点、Frontier Safety の評価(PyTorchKR 経由)</td>
+</tr>
+<tr>
+<td>Fairwind Program</td>
+<td><a href="https://deepmind.google/fairwind-program/" target="_blank" rel="noopener noreferrer">https://deepmind.google/fairwind-program/</a></td>
+<td>△</td>
+<td>Neon for cyber の提供枠</td>
+</tr>
+</tbody>
+</table></div>
+<h4>著名な国際的開発者・実務者の投稿</h4>
+<div class="table-wrap" tabindex="0" role="region" aria-label="開発者・実務者の投稿のソース一覧の表"><table>
+<thead>
+<tr>
+<th>ソース</th>
+<th>URL</th>
+<th>確認</th>
+<th>根拠となる主張</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Simon Willison「Release: llm-gemini 0.38」(11/18)</td>
+<td><a href="https://simonwillison.net/2026/Nov/18/llm-gemini/" target="_blank" rel="noopener noreferrer">https://simonwillison.net/2026/Nov/18/llm-gemini/</a></td>
+<td>◎</td>
+<td>価格体系の混乱、Neon の3レベル実行例</td>
+</tr>
+<tr>
+<td>Simon Willison「Code-driven AI illustrations…」(11/28)</td>
+<td><a href="https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/" target="_blank" rel="noopener noreferrer">https://simonwillison.net/2026/Nov/28/code-driven-ai-illustrations/</a></td>
+<td>◎</td>
+<td>Neon の2Dデザイン、SVG、スクリーンショットでの反復</td>
+</tr>
+<tr>
+<td>Flavio Copes「Trying /swarm in Google Antigravity」(11/25)</td>
+<td><a href="https://flaviocopes.com/antigravity-swarm/" target="_blank" rel="noopener noreferrer">https://flaviocopes.com/antigravity-swarm/</a></td>
+<td>◎</td>
+<td>Orchestrator の構成、swarm の運用判断、4モードの比較</td>
+</tr>
+<tr>
+<td>Peter Yang の X 投稿(11/24)</td>
+<td><a href="https://x.com/petergyang/status/2125246815884984398" target="_blank" rel="noopener noreferrer">https://x.com/petergyang/status/2125246815884984398</a></td>
+<td>○</td>
+<td>Orchestrator と swarm、<code>/grill-me</code>、42エージェント</td>
+</tr>
+<tr>
+<td>Kevin Hou の X 投稿(Flavio の記事で言及)</td>
+<td><a href="https://x.com/kevinhou22/status/2124994672682733856" target="_blank" rel="noopener noreferrer">https://x.com/kevinhou22/status/2124994672682733856</a></td>
+<td>△</td>
+<td>swarm + Neon + Orchestrator の推奨</td>
+</tr>
+<tr>
+<td>DeepLearning.AI The Batch「Carbon, Hydrogen, Neon, Oh My!」</td>
+<td><a href="https://www.deeplearning.ai/the-batch/carbon-hydrogen-neon-oh-my/" target="_blank" rel="noopener noreferrer">https://www.deeplearning.ai/the-batch/carbon-hydrogen-neon-oh-my/</a></td>
+<td>○</td>
+<td>Orchestrator が計画と実行を分担する仕組みの解説</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>注記</strong>: Logan Kilpatrick(Google AI Studio / Gemini API のプロダクトリード)が Neon を「知能・速度・使いやすさの適切なバランス」と評したことが、トルコの報道で紹介されています。本人の投稿は直接確認できなかったため、本文の根拠には使っていません。</p>
+</blockquote>
+<h4>第三者の検証・技術解説</h4>
+<div class="table-wrap" tabindex="0" role="region" aria-label="第三者の検証・技術解説のソース一覧の表"><table>
+<thead>
+<tr>
+<th>ソース</th>
+<th>URL</th>
+<th>確認</th>
+<th>根拠となる主張</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PyTorchKR「Google, Gemini 4 Neon 출시…」</td>
+<td><a href="https://discuss.pytorch.kr/t/google-gemini-4-neon-aa-carbon-gemini-4/12590" target="_blank" rel="noopener noreferrer">https://discuss.pytorch.kr/t/google-gemini-4-neon-aa-carbon-gemini-4/12590</a></td>
+<td>◎</td>
+<td>評価方法論・モデルカード・AA の値の照合、価格表、リリース時系列</td>
+</tr>
+<tr>
+<td>The New Stack「Gemini 4 Neon tripled its coding score…」</td>
+<td><a href="https://thenewstack.io/?p=22844159" target="_blank" rel="noopener noreferrer">https://thenewstack.io/?p=22844159</a></td>
+<td>◎</td>
+<td>SWE-sweep のハーネス差、Neon が計画して構築</td>
+</tr>
+<tr>
+<td>botmonster「Gemini 4 Neon almost beats Opus 5.5 at coding」</td>
+<td><a href="https://botmonster.com/ai/gemini-4-neon-almost-beats-opus-5-5-at-coding/" target="_blank" rel="noopener noreferrer">https://botmonster.com/ai/gemini-4-neon-almost-beats-opus-5-5-at-coding/</a></td>
+<td>◎</td>
+<td>Models Engineering Index、ハーネスの差</td>
+</tr>
+<tr>
+<td>AIHubMix「Gemini 4 Neon migration…」(dev.to)</td>
+<td><a href="https://dev.to/aihubmix/gemini-4-neon-migration-default-high-thinking-400-errors-and-the-65k-cap-45gj" target="_blank" rel="noopener noreferrer">https://dev.to/aihubmix/gemini-4-neon-migration-default-high-thinking-400-errors-and-the-65k-cap-45gj</a></td>
+<td>◎</td>
+<td>400エラー一覧、AA の思考レベル別実測、署名規則</td>
+</tr>
+<tr>
+<td>Apidog「Gemini 4 Neon Thinking Levels」</td>
+<td><a href="https://apidog.com/blog/gemini-4-neon-thinking-levels/" target="_blank" rel="noopener noreferrer">https://apidog.com/blog/gemini-4-neon-thinking-levels/</a></td>
+<td>◎</td>
+<td>思考レベルの用途、xhigh の警告、測定スクリプト</td>
+</tr>
+<tr>
+<td>omidsaffari.com「GPT 6.3 vs Gemini 4 Neon」(12/12)</td>
+<td><a href="https://omidsaffari.com/blog/gpt-6-3-vs-gemini-4-neon" target="_blank" rel="noopener noreferrer">https://omidsaffari.com/blog/gpt-6-3-vs-gemini-4-neon</a></td>
+<td>◎</td>
+<td>OpenAI 発表表の転記、PowerPoint のスライド画像処理、キャッシュ停止の例</td>
+</tr>
+<tr>
+<td>ImportStatic / ai-tldr ほか「Gemini 4 cache writes 1.25x」</td>
+<td><a href="https://importstatic.com/ai/gemini-4-paid-cache-writes" target="_blank" rel="noopener noreferrer">https://importstatic.com/ai/gemini-4-paid-cache-writes</a></td>
+<td>○</td>
+<td>1月12日の変更の影響分析</td>
+</tr>
+<tr>
+<td>Android Headlines「Gemini 4 Neon to Search AI Mode」</td>
+<td><a href="https://www.androidheadlines.com/2026/12/gemini-4-neon-google-search-ai-mode-subscribers.html" target="_blank" rel="noopener noreferrer">https://www.androidheadlines.com/2026/12/gemini-4-neon-google-search-ai-mode-subscribers.html</a></td>
+<td>○</td>
+<td>AI Mode での提供</td>
+</tr>
+<tr>
+<td>Snowflake リリースノート(12/10)</td>
+<td><a href="https://docs.snowflake.com/en/release-notes/2026/other/2026-12-10-gemini-4-neon-ga" target="_blank" rel="noopener noreferrer">https://docs.snowflake.com/en/release-notes/2026/other/2026-12-10-gemini-4-neon-ga</a></td>
+<td>○</td>
+<td>Cortex での一般提供</td>
+</tr>
+<tr>
+<td>Vercel「Gemini 4 Neon now available on AI Gateway」</td>
+<td><a href="https://vercel.com/changelog/gemini-4-neon-now-available-on-ai-gateway" target="_blank" rel="noopener noreferrer">https://vercel.com/changelog/gemini-4-neon-now-available-on-ai-gateway</a></td>
+<td>○</td>
+<td>AI Gateway での利用</td>
+</tr>
+</tbody>
+</table></div>
+<h3>17.3 このガイドの限界</h3>
+<ol>
+<li><strong>AI Studio の公式 Neon ドキュメントとリリースノートは読めましたが、Google Cloud のガイドは検索結果の要旨のみ</strong>です。キャッシュ書き込みの停止方法など、第三者記事に依存している部分は本文でラベルを付けました。</li>
+<li><strong>AIHubMix・Apidog・omidsaffari.com は個人またはベンダーのブログ</strong>で、自社製品の宣伝を含みます。コード例のうち第三者由来のものは、実行確認をしていません。</li>
+<li><strong>ベンチマークの順位と指数の版は変動します</strong>。Neon は発表直後に1位だった指数でも、1週間以内に3位になった例があります。数値は2026年12月19日時点の資料に基づきます。</li>
+<li><strong>12月18日の Helium 発表で、「Hydrogen の後継」という位置づけが公式に示されました</strong>。Neon との役割分担は今後も更新される可能性があります。</li>
+</ol></div></section>
+<section class="section" id="s18"><div class="sec-head"><span class="sec-num">18</span><h2>用語集</h2></div><div class="prose"><div class="table-wrap" tabindex="0" role="region" aria-label="用語集の表"><table>
+<thead>
+<tr>
+<th>用語</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>思考レベル(thinking_level)</strong></td>
+<td>モデルが回答前に行う推論の深さ。Neon は <code>low</code> / <code>medium</code> / <code>high</code> / <code>xhigh</code></td>
+</tr>
+<tr>
+<td><strong>思考トークン</strong></td>
+<td>推論に使われるトークン。出力トークン単価で課金され、<code>max_output_tokens</code> に含まれる</td>
+</tr>
+<tr>
+<td><strong>Interactions API</strong></td>
+<td>Gemini の統一的な呼び出し API。<code>previous_interaction_id</code> による状態保持や <code>background</code> 実行に対応</td>
+</tr>
+<tr>
+<td><strong>long decode</strong></td>
+<td>64Kトークンずつ継続して、1Mトークンまでの長い出力を得る仕組み</td>
+</tr>
+<tr>
+<td><strong>thought signature</strong></td>
+<td>関数呼び出しに付く推論コンテキストの署名。履歴で変更せず返す必要がある</td>
+</tr>
+<tr>
+<td><strong>暗黙キャッシュ</strong></td>
+<td>共通のプレフィックスに自動で効くキャッシュ。Neon は暗黙キャッシュのみ対応</td>
+</tr>
+<tr>
+<td><strong>Orchestrator</strong></td>
+<td>Antigravity で、計画役のモデルと実行役のモデルを1つの会話で組み合わせる仕組み</td>
+</tr>
+<tr>
+<td><strong>swarm</strong></td>
+<td>コーディネーターが複数のワーカーと検証役に作業を分割する Antigravity の機能</td>
+</tr>
+<tr>
+<td><strong>ハーネス</strong></td>
+<td>モデルにファイル、コマンド、セッションを提供する実行環境(Antigravity、Claude Code など)</td>
+</tr>
+<tr>
+<td><strong>AA Intelligence Index</strong></td>
+<td>Artificial Analysis が算出する総合指数。版(v5.0、v5.1 など)ごとに値が異なる</td>
+</tr>
+<tr>
+<td><strong>Fairwind Program</strong></td>
+<td>防御側のサイバー専門家向けに、フロンティアモデルを先行提供する Google のプログラム</td>
+</tr>
+</tbody>
+</table></div></div></section>
+</main>
+<footer class="footer">Gemini 4 Neon ベストプラクティスガイド · 調査基準日 2026-12-19 · 価格・仕様・提供範囲は変わる可能性があります。実装前に必ず公式ドキュメントの最新版を確認してください。</footer>
+</div>
+<script type="text/plain" id="code-src-0" data-lang="bash">command -v jq >/dev/null 2>&1 || { echo "jq is required (e.g., brew install jq / apt-get install -y jq)" >&2; exit 1; }
+
+prompt='Find the race condition in this retry loop: ...'
+failed=0
+
+for level in low medium high xhigh; do
+  start=$(date +%s)
+  payload=$(jq -n --arg input "$prompt" --arg level "$level" '{
+    model: "gemini-4-neon",
+    input: $input,
+    generation_config: {thinking_level: $level, max_output_tokens: 65536}
+  }')
+  resp=$(curl -sS -w '\n%{http_code}' "https://generativelanguage.googleapis.com/v1beta/interactions" \
+    -H "x-goog-api-key: $GEMINI_API_KEY" \
+    -H "Content-Type: application/json" \
+    -d "$payload") || {
+    echo "$level request failed" >&2
+    exit 1
+  }
+  status_code=${resp##*$'\n'}
+  body=${resp%$'\n'*}
+  if (( status_code < 200 || status_code >= 300 )); then
+    echo "$level HTTP $status_code: $body" >&2
+    exit 1
+  fi
+  interaction_status=$(printf '%s\n' "$body" | jq -r '.status // empty') || {
+    echo "$level invalid JSON response: $body" >&2
+    failed=1
+    continue
+  }
+  usage=$(printf '%s\n' "$body" | jq -c '{status, thought: .usage.total_thought_tokens, out: .usage.total_output_tokens}') || {
+    echo "$level failed to parse usage: $body" >&2
+    failed=1
+    continue
+  }
+  if [[ "$interaction_status" != "completed" ]]; then
+    echo "$level interaction did not complete (status=${interaction_status:-unknown}): $usage" >&2
+    failed=1
+    continue
+  fi
+  if ! printf '%s\n' "$usage" | jq -e '(.thought | type) == "number" and (.out | type) == "number"' >/dev/null; then
+    echo "$level completed without numeric token usage: $usage" >&2
+    failed=1
+    continue
+  fi
+  echo "$level $(( $(date +%s) - start ))s $usage"
+done
+
+(( failed == 0 )) || exit 1</script>
+<script type="text/plain" id="code-src-1" data-lang="bash">export GEMINI_API_KEY="YOUR_API_KEY"
+pip install -U google-genai</script>
+<script type="text/plain" id="code-src-2" data-lang="python">from google import genai
+
+client = genai.Client()  # GEMINI_API_KEY を自動で参照
+
+interaction = client.interactions.create(
+    model="gemini-4-neon",
+    input="Audit this payment retry queue for race conditions and rewrite the lock acquisition logic.",
+    generation_config={
+        "thinking_level": "high",      # 明示する(既定は high)
+        "max_output_tokens": 65536,    # 思考トークンを含む上限
+    },
+)
+
+print(interaction.output_text)
+print(interaction.usage)  # total_input_tokens / total_output_tokens / total_thought_tokens</script>
+<script type="text/plain" id="code-src-3" data-lang="python">from google import genai
+from google.genai import types
+
+client = genai.Client()
+
+response = client.models.generate_content(
+    model="gemini-4-neon",
+    contents="Review this Go handler for missing error checks and suggest fixes.",
+    config=types.GenerateContentConfig(
+        thinking_config=types.ThinkingConfig(thinking_level="MEDIUM"),
+        max_output_tokens=65536,
+    ),
+)
+
+print(response.text)
+print(response.usage_metadata.thoughts_token_count)  # 思考トークン数</script>
+<script type="text/plain" id="code-src-4" data-lang="python">from google import genai
+from google.genai import types
+
+client = genai.Client()
+
+response = client.models.generate_content(
+    model="gemini-4-neon",
+    contents="Extract the invoice fields from the text below: ...",
+    config=types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema={
+            "type": "OBJECT",
+            "properties": {
+                "invoice_no": {"type": "STRING"},
+                "total": {"type": "NUMBER"},
+            },
+            "required": ["invoice_no", "total"],
+        },
+        thinking_config=types.ThinkingConfig(thinking_level="LOW"),
+    ),
+)
+print(response.text)</script>
+<script type="text/plain" id="code-src-5" data-lang="python">import time
+from google import genai
+
+client = genai.Client()
+
+interaction = client.interactions.create(
+    model="gemini-4-neon",
+    input="Generate a complete multi-module migration specification and test suite for this service.",
+    background=True,
+    generation_config={
+        "max_output_tokens": 262144,
+        "thinking_level": "high",
+    },
+)
+
+while interaction.status in ("in_progress", "queued"):
+    time.sleep(5)
+    interaction = client.interactions.get(id=interaction.id)
+
+if interaction.status != "completed":
+    raise RuntimeError(f"not completed: {interaction.status}")  # 上限不足(incomplete)の検知
+
+# 64K ごとの継続ステップをまたいでテキストを連結する
+text = "".join(
+    content.text
+    for step in interaction.steps
+    if step.type == "model_output"
+    for content in step.content
+    if content.type == "text"
+)
+print(text)
+print("Usage:", interaction.usage)</script>
+<script type="text/plain" id="code-src-6" data-lang="python"># 第三者記事の記述に基づく例。公式の caching ガイドで正確な仕様を確認すること
+interaction = client.interactions.create(
+    model="gemini-4-neon",
+    input="One-off analysis of a large document: ...",
+    cache_control={"mode": "off"},  # 単発の巨大プロンプトでは新しい書き込みを止める
+)</script>
+<script type="text/plain" id="code-src-7" data-lang="python">plan = client.interactions.create(
+    model="gemini-4-neon",
+    input="Design a 3-step plan to migrate our REST order service to gRPC in Go.",
+    store=True,
+)
+
+step = client.interactions.create(
+    model="gemini-helium",  # ガイドの例は gemini-4-hydrogen。自社評価で選ぶ
+    input="Implement step 1 (.proto service definition) from the plan.",
+    previous_interaction_id=plan.id,
+)
+print(step.output_text)</script>
+<script type="text/plain" id="code-src-8" data-lang="python">def call_with_retry(make_request, is_usable, max_retries=2):
+    """設計例(筆者作成): 空ターンを失敗として扱い、上限付きでリトライする"""
+    for _ in range(max_retries + 1):
+        result = make_request()
+        if is_usable(result):  # ツール呼び出しがある、または本文が空でない
+            return result
+    raise RuntimeError("empty turn: リトライ上限に達しました")</script>
+<script type="text/plain" id="code-src-9" data-lang="bash"># Antigravity CLI での指定例(公式フォーラム投稿の記載に基づく)
+agy --model gemini-4-neon-xhigh
+agy --effort xhigh</script>
+<script type="text/plain" id="code-src-10" data-lang="bash"># Antigravity のプロンプト欄に入力する内容(例)
+/swarm Audit three areas of the repository with separate read-only workers:
+(1) broken internal links, (2) oversized or unused image assets, (3) build-time bottlenecks.
+Do not edit any file. Have a verifier cross-check every reported file path and line number,
+then post one ranked summary on the board.</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+const DIAGRAMS = {
+  'diag-0': `flowchart TB
+    A["Argon<br/>9月30日発表 / 10月13日一般提供"] --> B["Carbon<br/>10月28日発表 / 11月10日一般提供"]
+    B --> C["Hydrogen<br/>11月12日"]
+    C --> D["Neon<br/>11月18日"]
+    D --> E["Argon 廃止<br/>12月15日から Carbon へ自動ルーティング"]
+    E --> F["Helium<br/>12月18日 Hydrogen の後継"]
+    classDef cur fill:#dbe4ff,stroke:#3b5bdb,color:#0b1b4d
+    class D cur`,
+  'diag-1': `flowchart TD
+    A["新しいタスク"] --> B{"大量処理・低遅延・<br/>子エージェントの実行か"}
+    B -->|"はい: Helium が第一候補"| C{"Helium の品質で<br/>自社評価に合格するか"}
+    B -->|"いいえ: まず Helium を試す"| C
+    C -->|"合格"| H["Gemini Helium"]
+    C -->|"不合格"| D{"最難関の長期案件<br/>または深い調査か"}
+    D -->|"はい"| CA["Gemini 4 Carbon"]
+    D -->|"いいえ"| N["Gemini 4 Neon"]
+    N --> E{"high で品質が不足か"}
+    E -->|"はい"| X["xhigh を試す"]
+    E -->|"いいえ"| K["high のまま運用"]
+    classDef pick fill:#dbe4ff,stroke:#3b5bdb,color:#0b1b4d
+    class N pick`,
+  'diag-2': `flowchart TD
+    S["タスクの性質を確認"] --> Q1{"ユーザーが待っている<br/>対話的な処理か"}
+    Q1 -->|"はい"| Q2{"ツール呼び出しや<br/>コード編集を含むか"}
+    Q2 -->|"はい"| M["medium から評価"]
+    Q2 -->|"いいえ"| L["low から評価"]
+    Q1 -->|"いいえ"| Q3{"抽出・整形など<br/>単純なタスクか"}
+    Q3 -->|"はい"| L2["low か medium<br/>xhigh は避ける"]
+    Q3 -->|"いいえ"| H["high を既定として評価"]
+    H --> Q4{"自社評価で high が<br/>不合格のタスクか"}
+    Q4 -->|"はい"| XH["xhigh"]
+    Q4 -->|"いいえ"| H2["high を維持"]`,
+  'diag-3': `flowchart TD
+    A["移行元モデルを確認"] --> B{"どのモデルから移行するか"}
+    B -->|"Hydrogen"| C["model 文字列のみ変更<br/>既定は同じ high"]
+    B -->|"Carbon または Argon"| D["model 文字列を変更<br/>既定が medium から high へ<br/>thinking_level を明示"]
+    B -->|"Gemini 3 系"| E["全チェックリストを適用"]
+    E --> E1["thinking_budget を削除<br/>MINIMAL を LOW に置換"]
+    E1 --> E2["penalty 系と<br/>candidate_count を削除"]
+    E2 --> E3["temperature 等の<br/>sampling 指定を削除"]
+    E3 --> E4["cached_content を削除"]
+    E4 --> E5["低い max_output_tokens を撤廃"]
+    E5 --> E6["prefill を廃止し<br/>タイムアウトを見直す"]
+    C --> F["自社評価で回帰を確認"]
+    D --> F
+    E6 --> F`,
+  'diag-4': `flowchart TD
+    A["必要な出力量を見積もる"] --> B{"思考込みで<br/>65,536 トークン以内か"}
+    B -->|"はい"| C["同期リクエスト<br/>max_output_tokens は 65,536 以下"]
+    B -->|"いいえ"| D["background を true にし<br/>max_output_tokens を明示<br/>例 131,072 や 262,144"]
+    D --> E["interactions を get して<br/>状態をポーリング"]
+    E --> F{"status は何か"}
+    F -->|"in_progress / queued"| E
+    F -->|"completed"| G["model_output の<br/>全ステップを連結"]
+    F -->|"incomplete / failed など<br/>それ以外"| I["ポーリングを終了し<br/>エラーとして処理"]
+    C --> H["HTTP タイムアウトは<br/>15 分以上にする"]
+    G --> H`,
+  'diag-5': `flowchart TD
+    A["コスト最適化"] --> B["1 thinking_level を<br/>基準を満たす最小に下げる"]
+    B --> C["2 静的プレフィックスを先頭にして<br/>暗黙キャッシュを効かせる"]
+    C --> D["3 実行ステップを Helium に任せる"]
+    D --> E["4 非同期でよい処理は<br/>Batch か Flex を使う"]
+    E --> F["5 グラウンディングは<br/>必要なターンだけに限定する"]
+    F --> G["usage を監視して<br/>タスク単価で評価する"]`,
+  'diag-6': `flowchart TD
+    A["Gemini 4 の呼び出し箇所を棚卸し"] --> B{"同じプレフィックスを<br/>5 分以内に再利用するか"}
+    B -->|"はい"| C["既定のまま運用<br/>プレフィックスを先頭に固定"]
+    B -->|"いいえ"| D{"キャッシュ可能な入力が<br/>4,096 トークン以上か"}
+    D -->|"はい"| E["そのリクエストの書き込みを停止<br/>公式の caching ガイドの方法を使う"]
+    D -->|"いいえ"| F["対応不要"]
+    C --> G["1 月 12 日以降の請求を<br/>usage で確認"]
+    E --> G
+    F --> G`,
+  'diag-7': `flowchart TD
+    A["モデルが functionCall を返す"] --> B["レスポンスをそのまま履歴に保存<br/>thought_signature を含む"]
+    B --> C["ツールを実行"]
+    C --> D["functionResponse を返す<br/>id と name と順序を一致させる"]
+    D --> E{"並列呼び出しか"}
+    E -->|"はい"| F["1 ターンに FC をすべて<br/>1 ターンに FR をすべて<br/>署名は最初の FC のみ"]
+    E -->|"いいえ"| G["単一の FC と FR"]
+    F --> H["次のリクエストを送信"]
+    G --> H
+    H --> I{"空のターン、または<br/>MALFORMED_FUNCTION_CALL か"}
+    I -->|"はい"| J["リトライする<br/>履歴の署名欠落を点検"]
+    I -->|"いいえ"| K["ループを続行"]`,
+  'diag-8': `flowchart TD
+    U["ユーザーの依頼"] --> P["Neon<br/>調査・設計・計画"]
+    P --> X["Helium または Hydrogen<br/>編集・パッケージ更新・テスト"]
+    X --> V{"検証に成功したか"}
+    V -->|"はい"| D["完了を報告"]
+    V -->|"行き詰まり"| R["Neon に差し戻し<br/>状態の点検と計画の修復"]
+    R --> X`,
+  'diag-9': `flowchart TD
+    A["タスク"] --> B{"独立した切り口に<br/>分割できるか"}
+    B -->|"いいえ"| S["単一エージェント<br/>Orchestrator で十分"]
+    B -->|"はい"| C{"結果の正誤を判定する<br/>チェックがあるか"}
+    C -->|"いいえ"| S
+    C -->|"はい"| D{"クォータに余裕があるか"}
+    D -->|"いいえ"| S
+    D -->|"はい"| W["swarm を使う<br/>まず read-only の監査から始める"]`,
+  'diag-10': `flowchart TD
+    A["実業務のプロンプトを<br/>10 から 20 件集める"] --> B["候補モデル × 4 レベルで実行"]
+    B --> C["品質・thought トークン・時間・<br/>status を記録"]
+    C --> D["タスク単価を算出"]
+    D --> E{"品質基準を満たす<br/>最小の構成はどれか"}
+    E --> F["採用構成を決定"]
+    F --> G["本番で usage を監視"]
+    G --> H{"品質低下または<br/>コスト逸脱か"}
+    H -->|"はい"| B
+    H -->|"いいえ"| G`
+};
+function dedent(t){
+  const lines=t.replace(/\r\n/g,'\n').split('\n');
+  while(lines.length&&!lines[0].trim())lines.shift();
+  while(lines.length&&!lines[lines.length-1].trim())lines.pop();
+  let min=Infinity;
+  for(const l of lines){if(!l.trim())continue;const m=l.match(/^[ \t]*/)[0].length;if(m<min)min=m;}
+  if(!isFinite(min)||min===0)return lines.join('\n');
+  return lines.map(l=>l.slice(min)).join('\n');
+}
+// code blocks (syntax highlight is required for every block)
+document.querySelectorAll('.code-block').forEach(box=>{
+  const id=box.dataset.codeId,lang=box.dataset.lang;
+  const srcEl=document.getElementById('code-src-'+id);
+  const head=document.createElement('div');head.className='code-lang';head.textContent=lang;
+  const pre=document.createElement('pre');pre.tabIndex=0;const code=document.createElement('code');
+  code.className='language-'+lang;code.textContent=dedent(srcEl.textContent);
+  pre.appendChild(code);box.appendChild(head);box.appendChild(pre);
+  if(window.hljs){try{hljs.highlightElement(code);}catch(e){}}
+});
+// mermaid (live client-side render)
+(async()=>{
+  // 図を描けないときは、読み上げ用の説明文を画面にも表示する
+  if(!window.mermaid){
+    document.querySelectorAll('.diagram-wrap>.sr-only').forEach(p=>p.classList.remove('sr-only'));
+    document.body.dataset.diagramsDone='1';return;
+  }
+  mermaid.initialize({startOnLoad:false,theme:'base',securityLevel:'loose',
+    themeVariables:{darkMode:true,background:'#0a1830',fontSize:'16px',primaryColor:'#14305c',primaryTextColor:'#ffffff',primaryBorderColor:'#7c9eff',lineColor:'#9fb3cc',secondaryColor:'#0f2342',tertiaryColor:'#0a1830',edgeLabelBackground:'#0a1830',fontFamily:'"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif'},
+    flowchart:{useMaxWidth:false,htmlLabels:true,curve:'basis',padding:14}});
+  for(const el of document.querySelectorAll('.diagram-canvas')){
+    const id=el.dataset.diagramId;
+    try{
+      const {svg}=await mermaid.render('m-'+id,dedent(DIAGRAMS[id]));
+      el.innerHTML=svg;
+      const s=el.querySelector('svg');
+      const vb=s.viewBox.baseVal;
+      s.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.width} ${vb.height+15}`);
+      s.removeAttribute('width');s.removeAttribute('height');
+      s.style.width=vb.width+'px';s.style.maxWidth='none';s.style.height='auto';
+      s.style.overflow='visible';s.style.flexShrink='0';
+    }catch(e){el.textContent='図の描画に失敗しました: '+e.message;}
+  }
+  document.body.dataset.diagramsDone='1';
+})();
+// sidebar navigation
+const links=[...document.querySelectorAll('.nav-a')];
+const secs=links.map(a=>document.querySelector(a.getAttribute('href')));
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>{const on=l.getAttribute('href')==='#'+e.target.id;l.classList.toggle('active',on);if(on)l.setAttribute('aria-current','location');else l.removeAttribute('aria-current');});}});},{rootMargin:'-20% 0px -70% 0px'});
+secs.forEach(s=>s&&io.observe(s));
+const sb=document.getElementById('sidebar'),scrim=document.getElementById('scrim'),menuBtn=document.getElementById('menuBtn');
+const mobile=window.matchMedia('(max-width:960px)');
+// 画面外にある間は、サイドバーのリンクへフォーカスが移らないようにする
+const syncInert=()=>{sb.inert=mobile.matches&&!sb.classList.contains('open');};
+const setMenu=o=>{
+  sb.classList.toggle('open',o);scrim.classList.toggle('show',o);syncInert();
+  menuBtn.setAttribute('aria-expanded',String(o));menuBtn.setAttribute('aria-label',o?'メニューを閉じる':'メニューを開く');
+};
+mobile.addEventListener('change',syncInert);syncInert();
+menuBtn.addEventListener('click',()=>setMenu(!sb.classList.contains('open')));
+scrim.addEventListener('click',()=>setMenu(false));
+links.forEach(l=>l.addEventListener('click',()=>setMenu(false)));
+// checklist counter
+(function(){
+  const items=[...document.querySelectorAll('li.check input')];
+  if(!items.length)return;
+  const sec=items[0].closest('.prose');
+  const c=document.createElement('p');c.className='check-counter';
+  sec.insertBefore(c,sec.querySelector('h3')||sec.firstChild);
+  const upd=()=>{c.textContent=items.filter(i=>i.checked).length+' / '+items.length+' 完了';
+    items.forEach(i=>i.closest('li').classList.toggle('done',i.checked));};
+  items.forEach(i=>i.addEventListener('change',upd));upd();
+})();
+</script>
+</body>
+</html>
