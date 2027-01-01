@@ -86,7 +86,11 @@ _NOTE_CHAR = r"[^<>()\[\]（）［］$]"
 _NOTE_TEXT = rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|{_NOTE_CHAR}|[(\[（［]{_NOTE_CHAR}*[)\]）］]))*+"
 _NOTE = rf"[(\[（［]{_NOTE_TEXT}[)\]）］]"
 # 入れ子の sup は、番号に最も近いものだけを注記の始まりとする（読み方が分岐すると、指数的に後戻りする）。
-_NOTE_MARK = r"[*†‡¹²³]|<sup\b[^<>]*>(?:\s|<(?!sup\b)[^<>]*>)*(?:\d+|[a-z])\b"
+# "1,2" や "b,c" のような並びは、同じ sup の中だけを読む。
+_NOTE_SP = r"(?:\s|&nbsp;|<(?!/?sup\b)[^<>]*>)*"
+_NOTE_MARK = (
+    rf"[*†‡¹²³]|<sup\b[^<>]*>{_NOTE_SP}(?:\d+|[a-z])\b(?:{_NOTE_SP},{_NOTE_SP}(?:\d+|[a-z])\b)*+"
+)
 _UNIT_LEAD = (
     rf"(?:(?!{_BLOCK_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 )
@@ -122,7 +126,8 @@ _UNIT_END_TAG = rf"(?:{_BLOCK_TAG}|</?t[dh]\b)"
 # 長さによらず、ブロックやセルの終わりまで説明文の語・文の区切り・金額が現れなければ、単位の一部とする。
 # 1 つの条件が 6 語を超えるものは、"our" や "also" など、短い条件（"per seat for your team"）には現れ得る語も説明文の語とする。
 _COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
-_COND_SEP = rf"(?:(?!{_UNIT_END_TAG})(?:\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
+# 注記は条件の語ではないため、全体を区切りとして読む。
+_COND_SEP = rf"(?:(?!{_UNIT_END_TAG})(?:{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
 _COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
 # 条件を始める語。後ろに語が続かないもの（"18 and over" の over など）は、条件の中の語とする。
 _COND_START = rf"{_COND_INTRO}(?={_COND_SEP}{_COND_WORD})"
@@ -333,7 +338,9 @@ def _has_rates(html: str) -> bool:
 
     def amounts(label: str) -> set[int]:
         """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
-        after = re.finditer(rf"(?<!\bcached )(?<!\bcache )\b{label}\b{_RATE_WORD}*(\$)\s*\.?\d", text, re.IGNORECASE)
+        # "Cache input"・"Cached input" は除き、"Non-cache input" は標準の入力として読む。
+        not_cached = r"(?<!(?<!non[- ])\bcached )(?<!(?<!non[- ])\bcache )"
+        after = re.finditer(rf"{not_cached}\b{label}\b{_RATE_WORD}*(\$)\s*\.?\d", text, re.IGNORECASE)
         before = re.finditer(rf"(\$) *\.?\d[\d.,]*(?:(?!\n){_RATE_WORD})*{label}\b", text, re.IGNORECASE)
         return {m.start(1) for m in (*after, *before)}
 

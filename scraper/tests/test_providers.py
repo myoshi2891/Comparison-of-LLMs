@@ -576,6 +576,15 @@ class TestOpenAI:
             ("per 1M<sup>b </sup> images", True),
             ("per 1M<sup>*</sup> images", True),
             ("per 1<b>M</b>B", True),
+            # 条件に付く注記は、条件の語数に数えない。
+            ("per container with 1 GB RAM and your disk<sup>1</sup>", True),
+            ("per container with 1 GB RAM and your disk<sup><a>1</a></sup>", True),
+            ("per container with 1 GB RAM and your disk<sup>b,c</sup>", True),
+            ("per container with 1 GB RAM<sup>1</sup> and your disk", True),
+            ("per container with 1 GB RAM and 2 CPUs<sup>b,c</sup>", True),
+            ("per container with 10<sup>6</sup> rows", True),
+            ("per session<sup>b,c</sup>", True),
+            ("Per session with volume discounts our enterprise customers also negotiate directly<sup>1</sup>", False),
             ("per 1M<b>b</b>", True),
         ],
     )
@@ -604,8 +613,10 @@ class TestOpenAI:
             "per session with" + " word" * 2000 + " &",
             "per " + "s<b></b>" * 2000 + " &",
             "per agent " + "<b>s</b>" * 2000 + " &",
+            "per session with 1 GB" + "<sup>1</sup>" * 1000 + " &",
+            "per session with 1 GB<sup>" + "1, " * 1000 + " &",
         ],
-        ids=["conditions", "words", "one-word-tags", "noun-tags"],
+        ids=["conditions", "words", "one-word-tags", "noun-tags", "condition-notes", "note-list"],
     )
     def test_long_unit_blocks_do_not_backtrack(self, unit):
         name = "GPT-6.2 Sol"
@@ -785,6 +796,8 @@ class TestOpenAI:
             ("<div><h2>Batch</h2><p>Cache input: $0.10</p><p>Output: $5.05</p></div><div>" + _TIER_ROWS + "</div>", None),
             ("<div><h2>Batch</h2><p><b>Cache</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS
              + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # "Non-cache" は、キャッシュの欄ではなく標準の入力の価格。
+            ("<div><h2>Batch</h2><p>Non-cache input: $1.05</p><p>Output: $5.05</p></div>" + _STANDARD_ROWS, (3.10, 15.10)),
             ("<div><h2>Batch</h2><p>Input and output: $1</p><p>$2 / 1M tokens</p></div><div>" + _TIER_ROWS + "</div>",
              None),
             ("<div><h2>Batch</h2><p>Save up to $2</p><p>Input and output: $1</p></div><div>" + _TIER_ROWS + "</div>", None),
@@ -867,6 +880,9 @@ class TestOpenAI:
             ("<p>Cached input $1 Output $2</p>", False),
             ("<p>Cache input $1 Output $2</p>", False),
             ("<p>Cache input $1 Input $3 Output $2</p>", True),
+            ("<p>Non-cache input $1 Output $2</p>", True),
+            ("<p>Non-cached input $1 Output $2</p>", True),
+            ("<p>Non cached input $1 Output $2</p>", True),
         ],
     )
     def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
