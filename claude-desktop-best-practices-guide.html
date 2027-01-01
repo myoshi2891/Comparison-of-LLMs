@@ -42,7 +42,8 @@
       }
       a:focus-visible,
       button:focus-visible,
-      input:focus-visible {
+      input:focus-visible,
+      [role='region']:focus-visible {
         outline: 3px solid var(--gold);
         outline-offset: 2px;
       }
@@ -947,7 +948,10 @@ New-Item -ItemType Directory -Force &quot;$HOME\ClaudeWork\input&quot;, &quot;$H
 </code></pre>
       <h3 id="6-2-フォルダを接続する">6-2. フォルダを接続する</h3>
       <p>
-        メッセージ欄の「+」→「Add folder」を選びます。従来の画面では、先にCoworkを選んでください。<a
+        メッセージ欄の「+」→「Add folder」を選び、6-1で作った
+        <strong><code>ClaudeWork</code> フォルダ</strong>を指定します。中の
+        <code>input</code> だけを接続すると、隣の
+        <code>output</code> に保存できません。従来の画面では、先にCoworkを選んでください。<a
           class="cite"
           href="#refs"
           >[S14]</a
@@ -1697,75 +1701,119 @@ description: 成果物を提出する前の確認手順。
             <tr>
               <td>S1</td>
               <td>デスクトップ版のインストール</td>
-              <td>https://support.claude.com/en/articles/10065433-install-claude-desktop</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/10065433-install-claude-desktop" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/10065433-install-claude-desktop</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S2</td>
               <td>CoworkとチャットがひとつのClaudeに</td>
               <td>
-                https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude
+                <a href="https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/16761823-claude-cowork-and-chat-are-one-claude</a
+                >
               </td>
             </tr>
             <tr>
               <td>S3</td>
               <td>Team向け統合体験の管理</td>
               <td>
-                https://support.claude.com/en/articles/18342806-set-up-and-manage-the-new-unified-claude-experience-for-your-team-organization
+                <a href="https://support.claude.com/en/articles/18342806-set-up-and-manage-the-new-unified-claude-experience-for-your-team-organization" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/18342806-set-up-and-manage-the-new-unified-claude-experience-for-your-team-organization</a
+                >
               </td>
             </tr>
             <tr>
               <td>S4</td>
               <td>コンピュータ操作</td>
               <td>
-                https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork
+                <a href="https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork</a
+                >
               </td>
             </tr>
             <tr>
               <td>S5</td>
               <td>Quick write</td>
-              <td>https://support.claude.com/en/articles/18981055</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/18981055" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/18981055</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S6</td>
               <td>Coworkを安全に使う</td>
-              <td>https://support.claude.com/en/articles/13364135-use-claude-cowork-safely</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/13364135-use-claude-cowork-safely" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/13364135-use-claude-cowork-safely</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S7</td>
               <td>ローカルMCPサーバー</td>
-              <td>https://support.claude.com/en/articles/10949351</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/10949351" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/10949351</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S8</td>
               <td>プロンプトのベストプラクティス</td>
               <td>
-                https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
+                <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" target="_blank" rel="noopener"
+                  >https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices</a
+                >
               </td>
             </tr>
             <tr>
               <td>S9</td>
               <td>使用量制限のベストプラクティス</td>
-              <td>https://support.claude.com/en/articles/9797557</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/9797557" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/9797557</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S10</td>
               <td>使用量と長さの制限</td>
-              <td>https://support.claude.com/en/articles/11647753</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/11647753" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/11647753</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S11</td>
               <td>Codeタブ クイックスタート</td>
-              <td>https://code.claude.com/docs/en/desktop-quickstart.md</td>
+              <td>
+                <a href="https://code.claude.com/docs/en/desktop-quickstart.md" target="_blank" rel="noopener"
+                  >https://code.claude.com/docs/en/desktop-quickstart.md</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S12</td>
               <td>Codeタブ リファレンス</td>
-              <td>https://code.claude.com/docs/en/desktop</td>
+              <td>
+                <a href="https://code.claude.com/docs/en/desktop" target="_blank" rel="noopener"
+                  >https://code.claude.com/docs/en/desktop</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S13</td>
               <td>デスクトップ版の変更履歴(非公式の集約サイト)</td>
-              <td>https://www.gradually.ai/en/changelogs/claude-desktop/</td>
+              <td>
+                <a href="https://www.gradually.ai/en/changelogs/claude-desktop/" target="_blank" rel="noopener"
+                  >https://www.gradually.ai/en/changelogs/claude-desktop/</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S14</td>
@@ -1792,27 +1840,47 @@ description: 成果物を提出する前の確認手順。
             <tr>
               <td>S19</td>
               <td>Linux版のインストール</td>
-              <td>https://code.claude.com/docs/en/desktop-linux</td>
+              <td>
+                <a href="https://code.claude.com/docs/en/desktop-linux" target="_blank" rel="noopener"
+                  >https://code.claude.com/docs/en/desktop-linux</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S20</td>
               <td>権限モードとコネクタの権限</td>
-              <td>https://claude.com/docs/cowork/safety</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/safety" target="_blank" rel="noopener"
+                  >https://claude.com/docs/cowork/safety</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S21</td>
               <td>定期タスクとクラウドへの移行</td>
-              <td>https://claude.com/docs/cowork/scheduled-tasks</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/scheduled-tasks" target="_blank" rel="noopener"
+                  >https://claude.com/docs/cowork/scheduled-tasks</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S23</td>
               <td>Project同士のメッセージ</td>
-              <td>https://claude.com/changelog/projects-can-message-each-other</td>
+              <td>
+                <a href="https://claude.com/changelog/projects-can-message-each-other" target="_blank" rel="noopener"
+                  >https://claude.com/changelog/projects-can-message-each-other</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S24</td>
               <td>デスクトップ版の変更履歴(公式)</td>
-              <td>https://claude.com/docs/cowork/changelog</td>
+              <td>
+                <a href="https://claude.com/docs/cowork/changelog" target="_blank" rel="noopener"
+                  >https://claude.com/docs/cowork/changelog</a
+                >
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1834,32 +1902,56 @@ description: 成果物を提出する前の確認手順。
             <tr>
               <td>S15</td>
               <td>Simon Willison: Claude Coworkの第一印象</td>
-              <td>https://simonwillison.net/2026/Jan/12/claude-cowork/</td>
+              <td>
+                <a href="https://simonwillison.net/2026/Jan/12/claude-cowork/" target="_blank" rel="noopener"
+                  >https://simonwillison.net/2026/Jan/12/claude-cowork/</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S16</td>
               <td>Simon Willison: The lethal trifecta</td>
-              <td>https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</td>
+              <td>
+                <a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener"
+                  >https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S17</td>
               <td>Boris Cherny氏の使い方(XiaoHu.AIによる要約)</td>
-              <td>https://xiaohu.ai/en/article/boris-claude-code-today/</td>
+              <td>
+                <a href="https://xiaohu.ai/en/article/boris-claude-code-today/" target="_blank" rel="noopener"
+                  >https://xiaohu.ai/en/article/boris-claude-code-today/</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S17原文</td>
               <td>Boris Cherny氏の投稿(要約記事が示すリンク)</td>
-              <td>https://x.com/bcherny/status/2135821781680509089</td>
+              <td>
+                <a href="https://x.com/bcherny/status/2135821781680509089" target="_blank" rel="noopener"
+                  >https://x.com/bcherny/status/2135821781680509089</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S18</td>
               <td>Simon Willison: claudeタグの記事一覧</td>
-              <td>https://simonwillison.net/tags/claude/</td>
+              <td>
+                <a href="https://simonwillison.net/tags/claude/" target="_blank" rel="noopener"
+                  >https://simonwillison.net/tags/claude/</a
+                >
+              </td>
             </tr>
             <tr>
               <td>S22</td>
               <td>Simon Willison: Claude 5.6 Sonnet / Opus</td>
-              <td>https://simonwillison.net/2026/Dec/21/claude-5-6/</td>
+              <td>
+                <a href="https://simonwillison.net/2026/Dec/21/claude-5-6/" target="_blank" rel="noopener"
+                  >https://simonwillison.net/2026/Dec/21/claude-5-6/</a
+                >
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1876,21 +1968,35 @@ description: 成果物を提出する前の確認手順。
           <tbody>
             <tr>
               <td>Claude Codeのベストプラクティス</td>
-              <td>https://code.claude.com/docs/en/best-practices</td>
+              <td>
+                <a href="https://code.claude.com/docs/en/best-practices" target="_blank" rel="noopener"
+                  >https://code.claude.com/docs/en/best-practices</a
+                >
+              </td>
             </tr>
             <tr>
               <td>Coworkを始める</td>
               <td>
-                https://support.claude.com/en/articles/13345190-get-started-with-claude-cowork
+                <a href="https://support.claude.com/en/articles/13345190-get-started-with-claude-cowork" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/13345190-get-started-with-claude-cowork</a
+                >
               </td>
             </tr>
             <tr>
               <td>リリースノート</td>
-              <td>https://support.claude.com/en/articles/12138966-release-notes</td>
+              <td>
+                <a href="https://support.claude.com/en/articles/12138966-release-notes" target="_blank" rel="noopener"
+                  >https://support.claude.com/en/articles/12138966-release-notes</a
+                >
+              </td>
             </tr>
             <tr>
               <td>Boris Cherny氏の検証に関する投稿(2026年4月)</td>
-              <td>https://x.com/bcherny/status/2044847858634064115</td>
+              <td>
+                <a href="https://x.com/bcherny/status/2044847858634064115" target="_blank" rel="noopener"
+                  >https://x.com/bcherny/status/2044847858634064115</a
+                >
+              </td>
             </tr>
           </tbody>
         </table>
@@ -1931,8 +2037,9 @@ description: 成果物を提出する前の確認手順。
             await mermaid.render(id + 'svg', e.textContent)
           ).svg;
         }
-        // 図の描画で見出しの位置が変わる。
+        // 図の描画で見出しの位置と図の幅が変わる。
         markSection();
+        syncScrollers();
       })();
       const links = [...document.querySelectorAll('nav a')],
         nav = document.querySelector('nav');
@@ -1953,6 +2060,30 @@ description: 成果物を提出する前の確認手順。
         addEventListener(type, markSection, { passive: true }),
       );
       markSection();
+      // 横にはみ出す表・図・コードに、キーボードでフォーカスしてスクロールできるようにする。
+      const titles = [...document.querySelectorAll('h1, h2, h3')];
+      const titleOf = (e) => {
+        const title = titles
+          .findLast((h) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .cloneNode(true);
+        title.querySelectorAll('.step, .cite').forEach((x) => x.remove());
+        return title.textContent.trim();
+      };
+      const scrollers = Object.entries({ '.table-wrap': '表', '.diagram': '図', pre: 'コード' }).flatMap(
+        ([selector, kind]) =>
+          [...document.querySelectorAll(selector)].map((e) => [e, `${titleOf(e)}の${kind}`]),
+      );
+      function syncScrollers() {
+        scrollers.forEach(([e, name]) => {
+          const isOverflowing = e.scrollWidth > e.clientWidth;
+          Object.entries({ tabindex: '0', role: 'region', 'aria-label': name }).forEach(
+            ([key, value]) =>
+              isOverflowing ? e.setAttribute(key, value) : e.removeAttribute(key),
+          );
+        });
+      }
+      ['resize', 'load'].forEach((type) => addEventListener(type, syncScrollers));
+      syncScrollers();
       document.querySelector('button').onclick = () => nav.classList.toggle('open');
       links.forEach((a) => (a.onclick = () => nav.classList.remove('open')));
       document
