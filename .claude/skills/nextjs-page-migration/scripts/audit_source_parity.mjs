@@ -535,8 +535,9 @@ const UNKNOWN_SPAN = { text: "...unknown", from: -1 };
 // `function`, with its name if it has one, right before the parameters.
 const KEYWORD_HEAD_RE = /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u;
 const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.test(text);
-// The names of the global object that are its own properties too.
-const SELF_NAMES = ["window", "self", "globalThis"];
+// The names of the global object that are its own properties too. `frames` only counts as a member here, since a script
+// often has a variable of its own with that name.
+const SELF_NAMES = ["window", "self", "globalThis", "frames"];
 const NEW_RE = /^new(?![\p{ID_Continue}$])\s*/u;
 
 /**
@@ -2627,7 +2628,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const name = executable.slice(start, end);
     if (name === "") return false;
     if (isSpacedMemberName(executable, start)) {
-      return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod, invocation);
+      return SELF_NAMES.includes(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod, invocation);
     }
     return name === "this" ? isGlobalThis(start, onMethod, invocation) : mayBeGlobal(name, -1, -1, onMethod, invocation);
   };

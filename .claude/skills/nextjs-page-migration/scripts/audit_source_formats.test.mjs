@@ -6888,6 +6888,12 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`let g = {}; Reflect.get(window, 'eval')(${swap}); ${write}`,
 		`let g = {}; eval(${swap}); const h = g; h.createElement = null;`,
 		`function run() { let g = {}; eval(${swap}); ${write} } run();`,
+		// frames は window 自身を指す別名。
+		`let g = {}; window.frames.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; root.frames.eval(${swap}); ${write}`,
+		`let g = {}; const w = window["frames"]; w.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; function f(p) { p.eval(${swap}); } f(root["frames"]); ${write}`,
+		`let g = {}; const root = window; const other = root["window"]; const w = root["frames"]; w.eval(${swap}); ${write}`,
 		// sloppy の関数内の eval は、外側の const を隠す var を作れる。
 		`const g = {}; function run() { eval("var g = document"); ${write} } run();`,
 	]) {
@@ -6898,6 +6904,8 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`const g = {}; eval("1 + 1"); ${write}`,
 		`const g = {}; window['eval']("1 + 1"); ${write}`,
 		`let g = {}; parser.eval("1 + 1"); ${write}`,
+		`let g = {}; const frames = {}; frames.eval("1 + 1"); ${write}`,
+		`let g = {}; const video = {}; function f(p) { p.eval("1 + 1"); } f(video.frames); ${write}`,
 		`let g = {}; log("run 'eval' later"); ${write}`,
 		// 別の関数の中の eval からは、この関数の変数は見えない。
 		`function run() { let g = {}; ${write} } function other() { eval("1 + 1"); } run();`,
