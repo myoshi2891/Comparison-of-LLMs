@@ -2223,13 +2223,13 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     (value[0] === "[" && findMatchingClose(value, 0, "[", "]") === value.length - 1);
 
   // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. A member of a string is no
-  // other object.
+  // other object. A regular expression is masked, so its member begins with the dot: `/x/.w` is `.w`.
   const isMemberOrCall = operand => {
     const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
       : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
     const name = /^(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(operand)?.[0];
     const first = name?.length ?? (operand[0] === "`" ? 0 : closeAt(0) + 1);
-    if (first === 0) return false;
+    if (first === 0 && !/^\??\./.test(operand)) return false;
     let pos = first;
     while (pos < operand.length) {
       const rest = operand.slice(pos);

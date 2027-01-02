@@ -9277,12 +9277,12 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
 		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
 		// window になり得ない値は、再帰しても未解決にしない。
-		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)"].map(value =>
+		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)", "/x/", ".5"].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
 	];
 	const untraced = [
 		// 調べていない値を返し得る関数は、再帰の追跡が終わっても、解決済みとしない。
-		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w"].map(value =>
+		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)"].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
 		`const b = { w: window }; function a(n) { return n ? c(n) : b.w; } function c(n) { return a(n - 1); } const g = a(3); ${run}`,
 		`const b = { w: window }; function h() { return b.w; } function walk(n) { return n ? walk(n - 1) : h(); } const g = walk(3); ${run}`,
