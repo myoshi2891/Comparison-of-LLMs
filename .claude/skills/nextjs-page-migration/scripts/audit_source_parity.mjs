@@ -544,6 +544,9 @@ const NEW_RE = /^new(?![\p{ID_Continue}$])\s*/u;
 // A number at the start of an expression. Its own dot belongs to it: `1..w` is a member of `1.`, but `017.w` is one of `017`.
 const NUMBER_RE = /^(?:0[xob][\da-f_]+n?|0[0-7]+(?!\d)|\d[\d_]*n|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d[\d_]*)?)/i;
 
+// Classes of the language and the browser whose objects have no member named like the global object.
+const BUILT_IN_CLASS_RE = /^(?:Object|Function|Array|Date|RegExp|Promise|(?:Weak)?(?:Map|Set)|(?:Aggregate|Eval|Range|Reference|Syntax|Type|URI)?Error|EventTarget|(?:Custom)?Event|(?:HTML|SVG)\w*Element)$/;
+
 /**
  * Traces by name where the global object may flow, to tell `w.eval` on it from the `eval` of another object. Names are
  * compared without their scope, so equal names in different functions share their values.
@@ -1993,7 +1996,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (keys.length > 0 && keys.every(key => !SELF_NAMES.includes(key) && !mayWriteProperty(key))) return undefined;
     }
     // In `new C().self` it is the new object, and `new lib.self` runs a member of `lib`.
-    return lead === "" || owner === undefined ? owner : owner.endsWith(")") ? lead + owner : undefined;
+    return lead === "" || owner === undefined ? owner : constructionLength(text) <= lead.length + owner.length ? lead + owner : undefined;
   };
 
   // Whether braces are a pattern, which takes members out of an object, as `import` and `export` do.
@@ -2001,14 +2004,70 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     /(?<![\p{ID_Continue}$.])export\s*$/u.test(textBefore(open)) ||
     (scopes.some(fn => fn.start <= open && close < fn.body) && !/=\s*$/.test(textBefore(open)));
 
+  // Whether the script shows the members of a prototype or a parent class: one that it writes, null or a built-in one. The
+  // values of a variable are looked at, and `seen` has the names on the way.
+  const isInspected = (text, at, seen = new Set()) => resultOperands(text)?.every(({ operand }) => {
+    if (/^(?:null|undefined)$/.test(operand) || isBuiltInObject(operand) ||
+      (operand[0] === "{" && findMatchingClose(operand, 0, "{", "}") === operand.length - 1)) return true;
+    const open = operand.indexOf("(");
+    const isCall = open >= 0 && findMatchingClose(operand, open, "(", ")") === operand.length - 1;
+    // The prototype that `Object.create` is given is looked at there.
+    if (isCall && /^Object\s*\.\s*create\s*\(/.test(operand)) return true;
+    const path = NEW_RE.test(operand) ? operand.slice(0, isCall ? open : undefined).replace(NEW_RE, "") : operand;
+    const name = /^([\p{ID_Start}$_][\p{ID_Continue}$]*)(?:\s*\.\s*prototype)?\s*$/u.exec(path)?.[1];
+    if (name === undefined || isParameterAt(name, at, true)) return false;
+    if (seen.has(name)) return true;
+    seen.add(name);
+    const declarations = declarationsOf(name);
+    const writes = variableWrites(name);
+    if (declarations.length === 0 && writes.length === 0) return BUILT_IN_CLASS_RE.test(name);
+    return (writes.length > 0 || declarations.some(({ kind }) => /^(?:class|function)$/.test(kind))) &&
+      writes.every(({ valueAt }) => valueAt >= 0 && isInspected(executable.slice(valueAt, expressionEnd(executable, valueAt)), valueAt, seen));
+  }) ?? false;
+
+  // The calls that make an object with a prototype or give it one: where the prototype is, and the `descriptors` of the
+  // members that `Object.create` adds. Without `isKnown`, the arguments are not known.
+  const prototypeCalls = () => Array.from(calls().values()).flatMap(call => {
+    const accessAt = memberAccessAt(call.end);
+    const method = nameBefore(call.end)?.value;
+    const isCreate = method === "create" && accessAt >= 0 && /(?<![\p{ID_Continue}$])Object$/u.test(textBefore(receiverEnd(accessAt)));
+    if (!isCreate && method !== "setPrototypeOf") return [];
+    const [first, second] = call.argSpans;
+    return [{
+      isKnown: call.invoker !== "bind" && !call.argSpans.some(({ text }) => isSpread(text)),
+      prototype: isCreate ? first : second, descriptors: isCreate ? second : undefined,
+    }];
+  });
+
+  // Whether the script gives an object a prototype, or a class a parent, whose members it does not show.
+  const mayInheritUnknown = () => {
+    const isUnknownAt = valueAt => valueAt < 0 || !isInspected(executable.slice(valueAt, expressionEnd(executable, valueAt)), valueAt);
+    const unknownWrites = new Set(memberWrites(undefined));
+    return ["__proto__", "prototype"].some(name => memberWrites(name).some(write => !unknownWrites.has(write) && isUnknownAt(write.valueAt)) ||
+        definingCalls().some(defining => defining.method === "set" && maySetProperty(defining, name))) ||
+      // `{ __proto__: value }`, but not `{ ["__proto__"]: value }`.
+      mentionsOf("__proto__").some(({ at, end }) => {
+        const colon = /^\s*:/.exec(executable.slice(end, end + 256))?.[0];
+        const open = braceAround(at);
+        return colon !== undefined && open >= 0 && /[{,]\s*$/.test(textBefore(at)) && !isPatternBrace(open, braceClose.get(open)) && isUnknownAt(end + colon.length);
+      }) ||
+      prototypeCalls().some(({ isKnown, prototype, descriptors }) => !isKnown || (prototype && !isInspected(prototype.text, prototype.from)) ||
+        (descriptors && !isPlainObject(descriptors.text))) ||
+      classBodyRanges(executable).some(({ at, open }) => {
+        const parent = /(?<![\p{ID_Continue}$.])extends(?![\p{ID_Continue}$])([\s\S]*)$/u.exec(executable.slice(at, open))?.[1];
+        // `extends (A) {` looks like a method with the parameter `A` from the brace on.
+        return parent !== undefined && !isInspected(parent, at);
+      });
+  };
+
   // What the script writes to members without a known name: the `values` of computed keys by where they start, and
-  // whether these are all (`isComplete`). The members of an object that is spread or assigned to another one are not
-  // known, unless it is written there. A method or getter with such a name counts for any call already.
+  // whether these are all (`isComplete`). The members of an object that is spread or assigned to another one, or is its
+  // prototype, are not known, unless it is written there. A method or getter with such a name counts for any call already.
   let unnamedMembersCache = null;
   const unnamedMembers = () => {
     if (unnamedMembersCache) return unnamedMembersCache;
     const values = [];
-    let isComplete = !definingCalls().some(({ call, method }) => method === "assign" &&
+    let isComplete = !mayInheritUnknown() && !definingCalls().some(({ call, method }) => method === "assign" &&
       (call.invoker === "bind" || call.argSpans.some(({ text }) => isSpread(text)) || !call.argSpans.slice(1).every(({ text }) => isPlainObject(text))));
     const spansCache = new Map();
     // The part of an object literal that begins at `at`.
@@ -2067,7 +2126,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (open < 0 || !splitCommaSpans(open + 1, close).some(({ text, from }) => from + /^\s*/.exec(text)[0].length === start)) continue;
       if (!isPatternBrace(open, close)) values.push(after[1] === ":" ? end + after[0].length : start);
     }
-    const result = { values, getters, isComplete: unnamed.isComplete };
+    // The descriptors of `Object.create` are not looked at.
+    const isDescribed = prototypeCalls().some(({ descriptors }) => descriptors &&
+      mentionsOf(name).some(({ at }) => descriptors.from <= at && at < descriptors.to));
+    const result = { values, getters, isComplete: unnamed.isComplete && !isDescribed };
     memberValuesCache.set(name, result);
     return result;
   };
@@ -2133,6 +2195,12 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     }
     const open = pos + /^\s*/.exec(executable.slice(pos, pos + 256))[0].length;
     return { calleeEnd: pos, end: executable[open] === "(" ? parenClose.get(open) + 1 : pos };
+  };
+
+  // How much of `text`, which begins with `new`, makes the object. In `new new C()()`, only the inner one is looked at.
+  const constructionLength = text => {
+    const at = executable.indexOf(text);
+    return at < 0 ? 0 : constructionAt(at + /^(?:new(?![\p{ID_Continue}$])\s*)+/u.exec(text)[0].length).end - at;
   };
 
   // The functions of the script that may run when `text` is a call, or `{ constructed }` with the function that `new` runs,
@@ -2271,13 +2339,11 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
       : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
     const name = /^(?:new\s*\.\s*target(?![\p{ID_Continue}$])|(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*)/u.exec(operand)?.[0];
-    const news = name === undefined ? /^(?:new(?![\p{ID_Continue}$])\s*)+/u.exec(operand)?.[0].length : undefined;
-    const at = news === undefined ? -1 : executable.indexOf(operand);
-    if (news !== undefined && at < 0) return true;
-    const first = news !== undefined ? constructionAt(at + news).end - at
+    const isConstruction = name === undefined && NEW_RE.test(operand);
+    const first = isConstruction ? constructionLength(operand)
       : name?.length ?? NUMBER_RE.exec(operand)?.[0].length ?? (/['"`]/.test(operand[0] ?? "") ? operand.indexOf(operand[0], 1) : closeAt(0)) + 1;
     if (/^['"`]/.test(operand) && !/^\s*(?:\?\.|\.|\[)(?!\s*(?:length|\d+\s*\])\s*$)/.test(operand.slice(first))) return false;
-    if (first === 0 && !/^\??\./.test(operand)) return false;
+    if (first === 0 && !/^\??\./.test(operand)) return isConstruction;
     let pos = first;
     while (pos < operand.length) {
       const rest = operand.slice(pos);
@@ -2635,9 +2701,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         }
         if (isGlobal(holder, depth, at, NOT_AWAITED, isConstructed, invocation, from)) return true;
         // Another object may hold the global object in the member, so its values are looked at too.
-        if (NEW_RE.test(operand)) continue;
         const key = /[\p{ID_Continue}$]+$/u.exec(operand)?.[0];
-        const keys = key !== undefined ? [key] : from < 0 ? [] : lastKeysOf(operand, from);
+        const keys = key !== undefined ? [key] : from < 0 ? [] : lastKeysOf(operand.replace(NEW_RE, ""), from);
         if (keys.length === 0 || keys.includes(undefined)) return true;
         for (const member of keys) enqueue({ member }, depth, awaited);
       }

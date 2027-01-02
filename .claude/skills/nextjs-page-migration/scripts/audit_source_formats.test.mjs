@@ -9350,6 +9350,23 @@ test("traces the value of a member named like the global object on a receiver th
 		`use([...a], f(1, ...c)); ${rec("{}")}`,
 		// 再帰しない関数が返す値は、調べきれなくても、今までどおり解決済みとする。
 		`const b = { ...lib }; const g = b.window; ${run}`,
+		`const b = Object.create(lib); const g = b.window; ${run}`,
+		// スクリプトが書いたプロトタイプ・null・組み込みのものは、中身が分かる。
+		rec("Object.create(null)"), rec("Object.create({ a: 1 })"), rec("{ __proto__: null }"), rec("{ __proto__: { a: 1 } }"), rec("Object.create({}, { a: { value: 1 } })"),
+		`const p = { window: {} }; const b = Object.create(p); ${rec("b")}`,
+		`const p = Object.create(null); const b = Object.create(p); ${rec("b")}`,
+		`const b = {}; Object.setPrototypeOf(b, null); b[k] = maker; ${rec("b")}`,
+		`class A { a = 1; } class B extends A {} ${rec("new B()")}`, `class B extends HTMLElement {} ${rec("new B()")}`, `const A = class {}; class B extends (A) {} ${rec("new B()")}`,
+		`function A() {} function B() {} B.prototype = Object.create(A.prototype, { constructor: { value: B } }); ${rec("new B()")}`,
+		`function A() {} function B() {} A.prototype = B.prototype = { a: 1 }; ${rec("new B()")}`, `function A() {} function B() {} B.prototype = new A(1); ${rec("new B()")}`,
+		// 計算したキーと省略した書き方の `__proto__` は、ふつうのメンバー。
+		`const b = { ["__proto__"]: lib, c: { __proto__ } }; ${rec("{}")}`,
+		`lib.create(lib.x); ${rec("{}")}`, `const b = { a: c ? d.__proto__ : lib }; ${rec("{}")}`,
+		// `new` で作ったオブジェクトのメンバーも、スクリプトが入れた値を調べる。
+		...["new B()", "new B", "new B().window", 'new B()["window"]', "new B().w.window"].map(value => `class B { window = {}; w = {}; } const g = ${value}; ${run}`),
+		`class B { window = window; } const g = new B(); ${run}`,
+		`class B { a = 1; } function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
+		...["new (b).window", "new (b).window()", "new b.window", "new b.window()"].map(value => `const b = { window: window }; const g = ${value}; ${run}`),
 	];
 	const global = [
 		rec("{ window: window }"), rec("{ window }"), rec("{ 'window': window }"), rec("{ ['window']: window }"),
@@ -9371,6 +9388,24 @@ test("traces the value of a member named like the global object on a receiver th
 		`class B { self = window; } ${rec("new B()", "self")}`,
 		`const root = window; const b = { window: root }; ${rec("b")}`,
 		`const h = (b = { self: window }) => { go(b); }; ${rec("h", "self")}`,
+		// 中身の分からないプロトタイプは、メンバーの値を持ち得る。
+		...["Object.create(lib)", "{ __proto__: lib }", "{ a: 1, '__proto__': lib.x }", "Object.create({}, lib)", "Object.create({}, { window: { value: window } })", "Object.create(...list)", "Object.create.call(Object, lib)"].map(value => `const b = ${value}; ${rec("b")}`),
+		...["Object.setPrototypeOf(b, lib)", "Reflect.setPrototypeOf(b, lib)", "Object.setPrototypeOf(...list)", "b.__proto__ = lib", 'b["__proto__"] = lib', "b.__proto__ = lib || {}", 'Reflect.set(b, "__proto__", lib)'].map(write => `const b = {}; ${write}; ${rec("b")}`),
+		...["lib.Base", "Base", "mix(Object)"].map(parent => `class B extends ${parent} {} ${rec("new B()")}`),
+		`import { Base } from "x"; class B extends Base {} ${rec("new B()")}`,
+		`let A = class {}; A = lib; class B extends A {} ${rec("new B()")}`,
+		`function B() {} B.prototype = lib; ${rec("new B()")}`,
+		`const p = lib; const b = Object.create(p); ${rec("b")}`,
+		`function mk(p) { return Object.create(p); } ${rec("mk(lib)")}`,
+		`const p = {}; function mk(p) { return Object.create(p); } ${rec("mk(lib)")}`,
+		`const mk = Object.create.bind(Object, lib); ${rec("mk()")}`, `const mk = Object.create.bind(Object); ${rec("mk(lib)")}`,
+		// `new` で作ったオブジェクトのメンバー。
+		...["new B().window", 'new B()["window"]', "new B(1, [2]).window", "new B().w.window"].map(value => `class B { window = window; w = { window }; } const g = ${value}; ${run}`),
+		`class B { constructor() { this.parent = window; } } const g = new B().parent; ${run}`,
+		`class B { get window() { return window; } } const g = new B().window; ${run}`,
+		`class B { window = window; } (new B().window).eval('1');`,
+		`class B { window = window; } function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
+		`class B extends lib.Base {} function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
 		`function s(n) { return n ? s.call({ window: window }, 0) : this["window"]; } const g = s.call({}, 1); ${run}`,
 		// 再帰しない関数と、メソッドの this でも同じ。
 		`function s() { return this.window; } const g = s.call({ window: window }); ${run}`,
