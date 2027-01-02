@@ -90,6 +90,18 @@
         top: 12px;
       }
 
+      /* 読み上げ専用(画面には表示しない) */
+      .sr-only {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
       /* Sidebar TOC */
       .toc-nav {
         position: fixed;
@@ -734,6 +746,7 @@
     <a class="skip-link" href="#main-content">本文へスキップ</a>
     <button id="menu" type="button" aria-expanded="false" aria-controls="toc" aria-label="目次を開く">☰ 目次</button>
     <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
+    <div class="sr-only" id="copy-status" role="status"></div>
     <nav class="toc-nav" id="toc" aria-label="目次">
       <div class="toc-head">
         <div class="toc-brand">
@@ -2266,12 +2279,28 @@
       }
 
       // Copy code buttons
+      // ボタンの名前は aria-label で固定しているので、結果は読み上げ用の領域で伝える。
+      const copyStatus = document.getElementById('copy-status');
+      let copyStatusTimer;
+      const announceCopy = (message) => {
+        clearTimeout(copyStatusTimer);
+        // 一度空にして、同じ文が続いても読み上げられるようにする。
+        copyStatus.textContent = '';
+        copyStatusTimer = setTimeout(() => {
+          copyStatus.textContent = message;
+        }, 100);
+      };
       document.querySelectorAll('.cb .copy-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const code = btn.closest('.cb').querySelector('code').textContent;
           const finish = (label, ok) => {
             btn.textContent = label;
             btn.classList.toggle('copied', ok);
+            announceCopy(
+              ok
+                ? 'コピーしました'
+                : 'コピーできませんでした。コードを選択して、手動でコピーしてください',
+            );
             setTimeout(() => {
               btn.textContent = 'コピー';
               btn.classList.remove('copied');
