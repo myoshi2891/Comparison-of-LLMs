@@ -265,6 +265,16 @@
         flex-shrink: 0;
         max-width: none !important;
       }
+      .sr-only {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
       [role='region']:focus-visible {
         outline: 3px solid var(--acc);
         outline-offset: 2px;
@@ -329,6 +339,7 @@
     </style>
   </head>
   <body>
+    <div class="sr-only" id="copy-status" role="status"></div>
     <button
       id="menu"
       type="button"
@@ -613,7 +624,7 @@
           <strong>データ → テキストを列に分割</strong> を実行してください。
         </p>
         <div class="cb">
-          <div class="cbh"><span>csv</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>csv</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-csv">日付,担当者,商品,カテゴリ,数量,単価
 2026-12-01,佐藤,ノートA,文具,10,200
 2026-12-02,鈴木,ボールペン,文具,25,120
@@ -675,7 +686,7 @@
         <h3><b class="step">STEP 5</b>最初は「読むだけ」</h3>
         <p>シートの URL をコピーしてチャットに貼り、次のように依頼します。</p>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">このスプレッドシートを読んでください。まだ何も変更しないでください。
 (ここにシートのURL)
 
@@ -691,7 +702,7 @@
         </p>
         <h3><b class="step">STEP 6</b>計画を確認してから編集する</h3>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">raw タブに「売上」列を追加し、summary タブにカテゴリ別の集計を作りたいです。
 
 まず、次の内容を箇条書きで提示してください。まだ編集しないでください。
@@ -718,13 +729,13 @@
           に数式を1つだけ置きます):
         </p>
         <div class="cb">
-          <div class="cbh"><span>excel</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-excel">=ARRAYFORMULA(IF(E2:E=&quot;&quot;,,E2:E*F2:F))
 </code></pre>
         </div>
         <p><strong>カテゴリ別集計</strong>(<code>summary</code> タブの A1):</p>
         <div class="cb">
-          <div class="cbh"><span>excel</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-excel">=QUERY(raw!A1:G, &quot;select D, sum(G) where D is not null group by D label sum(G) '売上合計'&quot;, 1)
 </code></pre>
         </div>
@@ -732,7 +743,7 @@
         <details>
           <summary>厳密な突き合わせの数式を表示(1行の長い数式)</summary>
           <div class="cb">
-            <div class="cbh"><span>excel</span><button type="button">コピー</button></div>
+            <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
             <pre><code class="language-excel">=LET(summary_key, ARRAYFORMULA(A2:A&amp;&quot;&quot;), raw_key, ARRAYFORMULA(raw!D2:D&amp;&quot;&quot;), IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!E2:E)=FALSE))&gt;0, &quot;NG:数量が未入力または数値でない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!F2:F)=FALSE))&gt;0, &quot;NG:単価が未入力または数値でない行があります&quot;, IF(SUM(B2:B)&lt;&gt;SUM(raw!G2:G), &quot;NG:合計が一致しません&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!G2:G)=FALSE))&gt;0, &quot;NG:売上が未計算の行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*IFERROR(ABS(raw!G2:G-raw!E2:E*raw!F2:F)&gt;0.001, TRUE))&gt;0, &quot;NG:売上が数量×単価と一致しない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(raw!D2:D=&quot;&quot;))&gt;0, &quot;NG:カテゴリが未入力の行があります&quot;, IF(SUM(MAP(summary_key, B2:B, LAMBDA(key, total, IF(key=&quot;&quot;, N(total&lt;&gt;&quot;&quot;), IF(SUMPRODUCT(--(summary_key=key))&lt;&gt;1, 1, IF(SUMPRODUCT(--(raw_key=key))=0, 1, IF(ISNUMBER(total), N(ABS(total-SUMPRODUCT(--(raw_key=key), raw!G2:G))&gt;0.001), 1)))))))+SUM(MAP(UNIQUE(raw_key), LAMBDA(key, IF(key=&quot;&quot;, 0, N(SUMPRODUCT(--(summary_key=key))=0)))))&gt;0, &quot;NG:カテゴリ別の集計が一致しません&quot;, IF(AND(COUNT(raw!G2:G)&gt;0, COUNT(B2:B)&gt;0), &quot;OK&quot;, &quot;NG:売上データがありません&quot;)))))))))
 </code></pre>
           </div>
@@ -779,7 +790,7 @@
         </blockquote>
         <p>数式の意味が分からないときは、次のように聞きましょう。</p>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">summary!A1 の数式を、初学者向けに部品ごとに分けて説明してください。
 データが1行増えた場合と、カテゴリが空欄の場合にどうなるかも教えてください。
 </code></pre>
@@ -879,7 +890,7 @@
         <p>良い指示には、<strong>目的、対象範囲、制約、完了の確認方法</strong>の4つを入れます。</p>
         <h3>6.1 万能テンプレート</h3>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown"># 目的
 (何のために、誰が見る表か)
 
@@ -899,7 +910,7 @@
         </div>
         <h3>6.2 表記ゆれの整理</h3>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">raw タブの「担当者」列の表記ゆれ(全角と半角の空白、敬称など)を調べてください。
 まず「現在の値 → 修正案 → 件数」の対応表を提示してください。
 私が承認するまで編集しないでください。
@@ -908,7 +919,7 @@
         </div>
         <h3>6.3 エラーの原因調査</h3>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">summary タブの B5 が #REF! になっています。
 原因を調べ、修正案を「原因、直し方、影響するセル」の順で説明してください。
 IFERROR でエラーを隠すだけの修正はしないでください。
@@ -916,7 +927,7 @@ IFERROR でエラーを隠すだけの修正はしないでください。
         </div>
         <h3>6.4 シートを新規作成</h3>
         <div class="cb">
-          <div class="cbh"><span>markdown</span><button type="button">コピー</button></div>
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
           <pre><code class="language-markdown">Google スプレッドシートで「2027年の家計簿」を新しく作ってください。
 タブは「入力」「月別集計」「README」の3つです。
 入力タブのカテゴリ列はプルダウンにし、月別集計は数式で自動計算してください。
@@ -1032,7 +1043,7 @@ IFERROR でエラーを隠すだけの修正はしないでください。
         <details>
           <summary>外部通信する数式の点検スクリプトを表示</summary>
           <div class="cb">
-            <div class="cbh"><span>javascript</span><button type="button">コピー</button></div>
+            <div class="cbh"><span>javascript</span><button type="button" aria-label="コードをコピー">コピー</button></div>
             <pre><code class="language-javascript">function auditExternalFormulas() {
   const pattern = /\b(IMPORTDATA|IMPORTXML|IMPORTHTML|IMPORTFEED|IMPORTRANGE|IMAGE|HYPERLINK)\s*\(/i;
   const hits = [];
@@ -1637,17 +1648,33 @@ IFERROR でエラーを隠すだけの修正はしないでください。
         }));
         hljs.highlightAll();
       }
+      // ボタンの名前は aria-label で固定しているので、結果は読み上げ用の領域で伝える。
+      const copyStatus = document.getElementById('copy-status');
+      let copyStatusTimer;
+      const announceCopy = (message) => {
+        clearTimeout(copyStatusTimer);
+        // 一度空にして、同じ文が続いても読み上げられるようにする。
+        copyStatus.textContent = '';
+        copyStatusTimer = setTimeout(() => {
+          copyStatus.textContent = message;
+        }, 100);
+      };
       $$('.cb button').forEach(
         (b) =>
           (b.onclick = () => {
             const t = b.closest('.cb').querySelector('code').textContent;
-            const done = (m) => {
+            const done = (m, status = m) => {
               b.textContent = m;
+              announceCopy(status);
               setTimeout(() => (b.textContent = 'コピー'), 1500);
             };
             (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
               () => done('コピーしました'),
-              () => done('選択してコピーしてください'),
+              () =>
+                done(
+                  '選択してコピーしてください',
+                  'コピーできませんでした。コードを選択して、手動でコピーしてください',
+                ),
             );
           }),
       );

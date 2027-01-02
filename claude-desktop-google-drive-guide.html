@@ -469,6 +469,10 @@
           border-color 0.15s ease,
           color 0.15s ease;
       }
+      /* 暗い見出しの上では、明るい色の枠にする */
+      .copy-btn:focus-visible {
+        outline-color: #a9c8ff;
+      }
       .copy-btn:hover {
         background: var(--acc);
         border-color: var(--acc);
@@ -2467,10 +2471,14 @@
         });
         mq.addEventListener('change', () => {
           const wasOpen = toc.classList.contains('open');
+          const hadFocus = toc.contains(document.activeElement);
           setOpen(false);
           // 広い画面では閉じるボタンが消えるので、表示されたままの目次のリンクへフォーカスを移す。
           if (wasOpen && !mq.matches) {
             (toc.querySelector('a[aria-current]') || toc.querySelector('.toc-links a')).focus();
+          } else if (hadFocus && mq.matches) {
+            // 狭い画面では目次が隠れるので、目次を開くボタンへフォーカスを移す。
+            menuBtn.focus();
           }
         });
       })();
