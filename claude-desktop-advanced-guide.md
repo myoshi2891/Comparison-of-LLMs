@@ -368,6 +368,7 @@ flowchart TD
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
+        "--confine-roots",
         "/Users/johndoe/claude-work"
       ]
     }

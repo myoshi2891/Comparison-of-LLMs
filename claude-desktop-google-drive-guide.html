@@ -2308,7 +2308,8 @@
       })();
 
       // Scrollspy (CSS scroll-target-group + JS aria-current & IntersectionObserver fallback)
-      (() => {
+      // 目次の現在地を更新する関数を返す。図の描画で章の位置が変わった後にも使う。
+      const refreshToc = (() => {
         const links = [...document.querySelectorAll('.toc-links a')];
         const sections = [...document.querySelectorAll('main section[id]')];
         const supportsNative = CSS.supports && CSS.supports('scroll-target-group: auto');
@@ -2344,6 +2345,7 @@
           syncNative();
           document.addEventListener('scrollend', syncNative);
           window.addEventListener('hashchange', syncNative);
+          return syncNative;
         } else {
           const updateByScroll = () => {
             let current = sections[0];
@@ -2359,20 +2361,19 @@
             setActive(active);
           };
           let ticking = false;
-          window.addEventListener(
-            'scroll',
-            () => {
-              if (!ticking) {
-                ticking = true;
-                requestAnimationFrame(() => {
-                  updateByScroll();
-                  ticking = false;
-                });
-              }
-            },
-            { passive: true },
-          );
+          const scheduleUpdate = () => {
+            if (!ticking) {
+              ticking = true;
+              requestAnimationFrame(() => {
+                updateByScroll();
+                ticking = false;
+              });
+            }
+          };
+          window.addEventListener('scroll', scheduleUpdate, { passive: true });
+          window.addEventListener('resize', scheduleUpdate);
           updateByScroll();
+          return scheduleUpdate;
         }
       })();
 
@@ -2435,11 +2436,18 @@
             menuBtn.focus();
           }
         });
-        mq.addEventListener('change', () => setOpen(false));
+        mq.addEventListener('change', () => {
+          const wasOpen = toc.classList.contains('open');
+          setOpen(false);
+          // 広い画面では閉じるボタンが消えるので、表示されたままの目次のリンクへフォーカスを移す。
+          if (wasOpen && !mq.matches) {
+            (toc.querySelector('a[aria-current]') || toc.querySelector('.toc-links a')).focus();
+          }
+        });
       })();
 
       // Mermaid light-mode rendering (waits for webfonts to prevent clipped labels)
-      (async () => {
+      const renderDiagrams = async () => {
         if (!window.mermaid) {
           D.forEach((s, i) => {
             const el = document.getElementById('d' + i);
@@ -2495,7 +2503,8 @@
             svgEl.style.overflow = 'visible';
           }
         }
-      })();
+      };
+      renderDiagrams().finally(refreshToc);
     </script>
   </body>
 </html>
