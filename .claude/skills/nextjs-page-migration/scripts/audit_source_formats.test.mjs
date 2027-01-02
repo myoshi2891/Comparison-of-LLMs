@@ -9277,12 +9277,14 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
 		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
 		// window になり得ない値は、再帰しても未解決にしない。
-		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)", "/x/", ".5"].map(value =>
+		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)", "/x/", ".5",
+			// 文字列そのものと、その長さや文字。
+			'"x"', '"x".length', "`x`.length", '"x"?.length', '"abc"[0]', "`x${n}`", "`a${`b`}c`", '"a" + b.w'].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
 	];
 	const untraced = [
 		// 調べていない値を返し得る関数は、再帰の追跡が終わっても、解決済みとしない。
-		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)"].map(value =>
+		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)", '"x".w', "'x'?.w", "`x`.w", '"x".length.w', '"x".get(n)', '"abc"[n]'].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
 		`const b = { w: window }; function a(n) { return n ? c(n) : b.w; } function c(n) { return a(n - 1); } const g = a(3); ${run}`,
 		`const b = { w: window }; function h() { return b.w; } function walk(n) { return n ? walk(n - 1) : h(); } const g = walk(3); ${run}`,
@@ -9329,10 +9331,28 @@ test("traces the value of a member named like the global object on a receiver th
 		// 分割代入・引数・ラベルの名前は、オブジェクトのメンバーではない。
 		`const { window: w } = lib; const { self } = lib; const k = ({ self }) => { go(); }; ${rec("{}", "self")}`,
 		`log(a, self, b); ${rec("{}", "self")}`,
+		// 名前が分からないキーの値も、展開や代入元の中身も、分かっていれば調べる。
+		rec("{ [k]: 1 }"), rec('{ ["a"]: window }'), rec("{ ...{ a: 1 } }"),
+		`const b = { [k]: {} }; const g = b.window; ${run}`, `const b = { [k]() { return window; } }; const g = b.window; ${run}`,
+		`class B { [k] = 1; } const b = new B(); ${rec("b")}`,
+		`const b = {}; Object.assign(b, { window: {} }); ${rec("b")}`,
+		// 残りのメンバー・配列・引数の `...` は、オブジェクトへの展開ではない。
+		`const { a, ...rest } = lib; ${rec("{}")}`,
+		`const k = ({ a, ...rest }) => { go(rest); }; ${rec("{}")}`,
+		`use([...a], f(1, ...c)); ${rec("{}")}`,
+		// 再帰しない関数が返す値は、調べきれなくても、今までどおり解決済みとする。
+		`const b = { ...lib }; const g = b.window; ${run}`,
 	];
 	const global = [
 		rec("{ window: window }"), rec("{ window }"), rec("{ 'window': window }"), rec("{ ['window']: window }"),
 		rec("{ self: window }", "self"), rec("{ a: 1, parent: globalThis }", "parent"),
+		// メンバーの値を集めきれないときは、再帰の追跡が終わっても、解決済みとしない。
+		rec("{ [k]: window }"), rec("{ a: 1, [k]: window }"), rec("{ ...lib }"), rec("{ a: 1, ...lib }"), rec("{ get [k]() { return window; } }"),
+		`class B { [k] = window; } const b = new B(); ${rec("b")}`,
+		`class B { a = 1; static [k] = window; } ${rec("B")}`,
+		`const b = { [k]: window }; const g = b.window; ${run}`,
+		`const b = {}; Object.assign(b, lib); ${rec("b")}`,
+		`const b = {}; Object.assign(b, { a: 1 }, ...list); ${rec("b")}`,
 		`const b = { window: window }; ${rec("b")}`,
 		`const b = {}; b.window = window; ${rec("b")}`,
 		`const b = {}; b["window"] = window; ${rec("b")}`,

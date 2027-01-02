@@ -1993,12 +1993,54 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return lead === "" || owner === undefined ? owner : owner.endsWith(")") ? lead + owner : undefined;
   };
 
+  // Whether braces are a pattern, which takes members out of an object, as `import` and `export` do.
+  const isPatternBrace = (open, close) => /^\s*(?:=(?![=>])|(?:of|in|from)(?![\p{ID_Continue}$]))/u.test(executable.slice(close + 1, close + 257)) ||
+    /(?<![\p{ID_Continue}$.])export\s*$/u.test(textBefore(open)) ||
+    (scopes.some(fn => fn.start <= open && close < fn.body) && !/=\s*$/.test(textBefore(open)));
+
+  // What the script writes to members without a known name: the `values` of computed keys by where they start, and
+  // whether these are all (`isComplete`). The members of an object that is spread or assigned to another one are not
+  // known, unless it is written there. A method or getter with such a name counts for any call already.
+  let unnamedMembersCache = null;
+  const unnamedMembers = () => {
+    if (unnamedMembersCache) return unnamedMembersCache;
+    const values = [];
+    let isComplete = !definingCalls().some(({ call, method }) => method === "assign" &&
+      (call.invoker === "bind" || call.argSpans.some(({ text }) => isSpread(text)) || !call.argSpans.slice(1).every(({ text }) => isPlainObject(text))));
+    const spansCache = new Map();
+    // The part of an object literal that begins at `at`.
+    const literalPart = at => {
+      const open = braceAround(at);
+      const close = braceClose.get(open);
+      if (open < 0 || isPatternBrace(open, close)) return undefined;
+      if (!spansCache.has(open)) spansCache.set(open, splitCommaSpans(open + 1, close));
+      return spansCache.get(open).find(({ text, from }) => from + /^\s*/.exec(text)[0].length === at);
+    };
+    for (const { 0: token, index: at } of executable.matchAll(/\.\.\.|\[/g)) {
+      const before = textBefore(at);
+      if (token === "...") {
+        const part = /[{,]\s*$/.test(before) ? literalPart(at) : undefined;
+        if (part && !isPlainObject(part.text.trim().slice(token.length))) isComplete = false;
+        continue;
+      }
+      const close = bracketClose.get(at);
+      const after = close === undefined ? null : /^\s*(?::|=(?![=>]))/.exec(executable.slice(close + 1, close + 257))?.[0];
+      if (!after || stringValue(at + 1, close) !== undefined || numericKey(at) !== undefined) continue;
+      if (after.endsWith("=")
+        ? /(?:[{};]|(?<![\p{ID_Continue}$.])static)\s*$/u.test(before) && classBodyRanges(executable).some(({ open }) => open === braceAround(at))
+        : /[{,]\s*$/.test(before) && literalPart(at)) values.push(close + 1 + after.length);
+    }
+    return unnamedMembersCache = { values, isComplete };
+  };
+
   // Where the script writes the values that a member `name` of an object may have: `values` by where they start, or -1 for
-  // one that is not known, and `getters` by their functions. Which object has the member is not looked at.
+  // one that is not known, and `getters` by their functions. Which object has the member is not looked at. Without
+  // `isComplete`, it may have other values too.
   const memberValuesCache = new Map();
   const memberValues = name => {
     if (memberValuesCache.has(name)) return memberValuesCache.get(name);
-    const values = memberWrites(name).map(({ valueAt }) => valueAt);
+    const unnamed = unnamedMembers();
+    const values = [...memberWrites(name).map(({ valueAt }) => valueAt), ...unnamed.values];
     const getters = [];
     if (definingCalls().some(defining => defining.method !== "assign" && maySetProperty(defining, name))) values.push(-1);
     const fieldWrites = variableWrites(name);
@@ -2020,13 +2062,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const close = braceClose.get(open);
       // In a list, the name is an element or an argument.
       if (open < 0 || !splitCommaSpans(open + 1, close).some(({ text, from }) => from + /^\s*/.exec(text)[0].length === start)) continue;
-      // A pattern takes members out of an object, as `import` and `export` do.
-      const isPattern = /^\s*(?:=(?![=>])|(?:of|in|from)(?![\p{ID_Continue}$]))/u.test(executable.slice(close + 1, close + 257)) ||
-        /(?<![\p{ID_Continue}$.])export\s*$/u.test(textBefore(open)) ||
-        (scopes.some(fn => fn.start <= open && close < fn.body) && !/=\s*$/.test(textBefore(open)));
-      if (!isPattern) values.push(after[1] === ":" ? end + after[0].length : start);
+      if (!isPatternBrace(open, close)) values.push(after[1] === ":" ? end + after[0].length : start);
     }
-    const result = { values, getters };
+    const result = { values, getters, isComplete: unnamed.isComplete };
     memberValuesCache.set(name, result);
     return result;
   };
@@ -2222,13 +2260,15 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     (/^(?:(?:async\s+)?function|class)(?![\p{ID_Continue}$])/u.test(value) && value.endsWith("}")) ||
     (value[0] === "[" && findMatchingClose(value, 0, "[", "]") === value.length - 1);
 
-  // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. A member of a string is no
-  // other object. A regular expression is masked, so its member begins with the dot: `/x/.w` is `.w`.
+  // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. The length and
+  // the characters of a string are no other objects, but its other members are not looked at. A regular expression is
+  // masked, so its member begins with the dot: `/x/.w` is `.w`.
   const isMemberOrCall = operand => {
     const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
       : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
     const name = /^(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(operand)?.[0];
-    const first = name?.length ?? (operand[0] === "`" ? 0 : closeAt(0) + 1);
+    const first = name?.length ?? (/['"`]/.test(operand[0] ?? "") ? operand.indexOf(operand[0], 1) : closeAt(0)) + 1;
+    if (/^['"`]/.test(operand) && !/^\s*(?:\?\.|\.|\[)(?!\s*(?:length|\d+\s*\])\s*$)/.test(operand.slice(first))) return false;
     if (first === 0 && !/^\??\./.test(operand)) return false;
     let pos = first;
     while (pos < operand.length) {
@@ -2601,7 +2641,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       current = typeof source === "string" ? `v:${source}` : source.member !== undefined ? `m:${source.member}` : source.constructed ?? source.fn;
       if (depth >= MAX_ALIAS_PROOF_DEPTH || spendArgumentFlowWork()) return true;
       if (source.member !== undefined) {
-        const { values, getters } = memberValues(source.member);
+        const { values, getters, isComplete } = memberValues(source.member);
+        if (!isComplete) unread.add(current);
         const starts = [...values, ...getters.flatMap(fn => returnsOf(fn).map(({ start }) => start))];
         if (starts.some(valueAt => valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt, isAwaited))) return true;
         continue;
