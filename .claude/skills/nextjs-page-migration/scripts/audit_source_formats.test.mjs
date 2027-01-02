@@ -9210,6 +9210,9 @@ test("tells quoted members of the same length apart when one of them is a name o
 		`${own} use(root["window"]); const { eval: run } = root["parser"]; run('1');`,
 		`${own} use(root["window"]); (root["parser"]).eval('1');`,
 		`${own} use(root["window"]); var w = {}; Object.assign(root["parser"], other); w.eval('1');`,
+		// Reflect.set の第4引数。
+		`${own} use(root["window"]); var w = {}; Reflect.set({}, "w", other, root["parser"]); w.eval('1');`,
+		`${own} use(root["window"]); var w = {}; Reflect.set({}, "w", other, ...[root["parser"]]); w.eval('1');`,
 	]) {
 		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
 	}
@@ -9223,6 +9226,9 @@ test("tells quoted members of the same length apart when one of them is a name o
 		`${own} use(root["parser"]); const { eval: run } = root["window"]; run('1');`,
 		`${own} use(root["parser"]); (root["window"]).eval('1');`,
 		`${own} use(root["parser"]); lib.each(f, root["window"]);`,
+		`${own} use(root["parser"]); var w = {}; Reflect.set({}, "w", other, root["window"]); w.eval('1');`,
+		`${own} use(root["parser"]); var w = {}; Reflect.set({}, "w", other, ...[root["window"]]); w.eval('1');`,
+		`${own} var w = {}; Reflect.set({}, "w", other, ...args); w.eval('1');`,
 		`${own} use(root["window"]); f(root["parent"]);`,
 		`${own} f(root["parent"]);`,
 		`${own} use(root["parser"]); f(root["top"]);`,
@@ -9270,6 +9276,19 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		`function s() { 'use strict'; return this; } function t() { 'use strict'; return s.call(this); } const g = t(); ${run}`,
 		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
 		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
+		// window になり得ない値は、再帰しても未解決にしない。
+		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)"].map(value =>
+			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
+	];
+	const untraced = [
+		// 調べていない値を返し得る関数は、再帰の追跡が終わっても、解決済みとしない。
+		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w"].map(value =>
+			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
+		`const b = { w: window }; function a(n) { return n ? c(n) : b.w; } function c(n) { return a(n - 1); } const g = a(3); ${run}`,
+		`const b = { w: window }; function h() { return b.w; } function walk(n) { return n ? walk(n - 1) : h(); } const g = walk(3); ${run}`,
+		`const b = { w: window }; function walk(n) { return n ? walk(b.w) : n; } const g = walk(3); ${run}`,
+		`const b = { w: window }; var v; function walk(n) { return n ? v : b.w; } v = walk(3); const g = v; ${run}`,
+		`const b = { w: window }; function self(n) { return n ? self.call(this, n - 1) : n === 0 ? this : b.w; } const g = self.call({}, 3); ${run}`,
 	];
 	const global = [
 		`function walk(n) { return n ? walk(n - 1) : window; } const g = walk(3); ${run}`,
@@ -9291,6 +9310,7 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 	];
 	const started = performance.now();
 	for (const body of other) assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	for (const body of untraced) assert.equal(tracedVerdict(body), true, `not traced: ${body}`);
 	for (const body of global) assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
 	const elapsed = performance.now() - started;
 	assert.ok(elapsed < 2000, `tracing recursive functions took ${elapsed.toFixed(0)}ms`);

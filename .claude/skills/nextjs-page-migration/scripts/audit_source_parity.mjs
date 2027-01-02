@@ -1916,8 +1916,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (!maySetProperty(defining, name)) return false;
     const { call, method } = defining;
     // `Reflect.set` writes to its fourth argument if it has one. A list that is not known can hold that too.
-    const receiver = method === "set" ? call.args.slice(0, 4).find(isSpread) ?? call.args[3] : undefined;
-    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "", -1, -1, undefined, null, call.argSpans[0]?.from) || (receiver !== undefined && mayBeGlobal(receiver)));
+    const receiver = method === "set" ? call.argSpans.slice(0, 4).find(({ text }) => isSpread(text)) ?? call.argSpans[3] : undefined;
+    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "", -1, -1, undefined, null, call.argSpans[0]?.from) || (receiver !== undefined && mayBeGlobal(receiver.text, -1, -1, undefined, null, receiver.from)));
   });
 
   // Whether the property `name` of the global object may get a value without an assignment to that name:
@@ -2222,6 +2222,25 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     (/^(?:(?:async\s+)?function|class)(?![\p{ID_Continue}$])/u.test(value) && value.endsWith("}")) ||
     (value[0] === "[" && findMatchingClose(value, 0, "[", "]") === value.length - 1);
 
+  // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. A member of a string is no
+  // other object.
+  const isMemberOrCall = operand => {
+    const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
+      : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
+    const name = /^(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(operand)?.[0];
+    const first = name?.length ?? (operand[0] === "`" ? 0 : closeAt(0) + 1);
+    if (first === 0) return false;
+    let pos = first;
+    while (pos < operand.length) {
+      const rest = operand.slice(pos);
+      const member = /^\s*\??\.\s*#?[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(rest)?.[0].length;
+      const end = member === undefined ? closeAt(pos + /^\s*(?:\?\.)?\s*/.exec(rest)[0].length) + 1 : pos + member;
+      if (end <= pos) return false;
+      pos = end;
+    }
+    return pos > first;
+  };
+
   /**
    * Whether an expression may be the global object: by name, or through assignments, arguments and the functions of the
    * script that it calls. With `thisAt`, it is the receiver of a call there, and no value counts too, since it gives a
@@ -2234,6 +2253,18 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     // promise holds, so a source that was only queued without it is queued again.
     const queue = [];
     const queued = new Map();
+    // What each function, name or member that was looked at led to, and those with a value that nothing was looked at of.
+    const links = new Map();
+    const unread = new Set();
+    let current = null;
+    // Whether a function that calls itself may return such a value. The trace of it ends without an answer then.
+    const endsUnread = () => unread.size > 0 && Array.from(links.keys()).some(fn => {
+      if (fn === null || typeof fn !== "object") return false;
+      // Sources added while iterating are visited too.
+      const reached = new Set(links.get(fn));
+      for (const source of reached) links.get(source)?.forEach(next => reached.add(next));
+      return reached.has(fn) && Array.from(reached).some(source => unread.has(source));
+    });
     // Whether the script awaits an object that it made, and whether other code is given something that it awaits, as an
     // argument or as a member of an object. That code may add a `then` to the object.
     let awaitsOwnObject = false;
@@ -2276,6 +2307,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         : source.constructed
           ? `c:${source.constructed.start}`
           : `f:${source.fn.start}:${source.call.open}:${source.call.invoker}`;
+      if (!links.has(current)) links.set(current, new Set());
+      links.get(current).add(source.constructed ?? source.fn ?? sourceKey);
       const key = `${sourceKey}@${invocationKey(invocation)}`;
       if (queued.has(key) && queued.get(key) >= isAwaited) return;
       queued.set(key, isAwaited);
@@ -2544,9 +2577,14 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
             if (!isConstructed && (at < 0 || isGlobalThis(at, onMethod, invocation, thisAt))) return true;
           } else enqueue(operand, depth, awaited, invocation);
         }
-        for (const fn of calledFunctions(operand)) enqueue(fn, depth, awaited, invocation);
+        const called = calledFunctions(operand);
+        for (const fn of called) enqueue(fn, depth, awaited, invocation);
         const holder = selfOwner(operand, from);
-        if (holder === undefined) continue;
+        if (holder === undefined) {
+          // `selfOwner` has looked at a member that is named like the global object.
+          if (called.length === 0 && isMemberOrCall(operand) && !SELF_NAMES.some(name => operand.endsWith(`.${name}`))) unread.add(current);
+          continue;
+        }
         if (isGlobal(holder, depth, at, NOT_AWAITED, isConstructed, invocation, from)) return true;
         // Another object may hold the global object in the member, so its values are looked at too.
         if (NEW_RE.test(operand)) continue;
@@ -2560,6 +2598,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (isGlobal(expression, 0, exprAt, NOT_AWAITED, false, initialInvocation, from)) return true;
     // Names and functions queued while iterating are visited too.
     for (const { source, depth, isAwaited, invocation } of queue) {
+      current = typeof source === "string" ? `v:${source}` : source.member !== undefined ? `m:${source.member}` : source.constructed ?? source.fn;
       if (depth >= MAX_ALIAS_PROOF_DEPTH || spendArgumentFlowWork()) return true;
       if (source.member !== undefined) {
         const { values, getters } = memberValues(source.member);
@@ -2617,7 +2656,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         if (relayed.some(({ text, from }) => isGlobal(text, depth + 1, -1, Math.max(isAwaited, MAY_BE_AWAITED), false, null, from))) return true;
       }
     }
-    return awaitsOwnObject && passesAwaited;
+    return (awaitsOwnObject && passesAwaited) || endsUnread();
   };
 
   /**
