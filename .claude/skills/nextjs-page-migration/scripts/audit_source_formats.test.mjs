@@ -9279,12 +9279,19 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		// window になり得ない値は、再帰しても未解決にしない。
 		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)", "/x/", ".5",
 			// 文字列そのものと、その長さや文字。
-			'"x"', '"x".length', "`x`.length", '"x"?.length', '"abc"[0]', "`x${n}`", "`a${`b`}c`", '"a" + b.w'].map(value =>
+			'"x"', '"x".length', "`x`.length", '"x"?.length', '"abc"[0]', "`x${n}`", "`a${`b`}c`", '"a" + b.w',
+			// 作ったばかりのオブジェクトと、数値そのもの。
+			"new Foo", "new lib.Foo", "new lib.Foo()", "new lib[k]", "new Foo(b.w)", "new (f())()", "new class {}()", "new Foo(1) || {}", "new Foo().w + 1", "new.target",
+			"1.", "1.5", "1e-3", "1n", "0xFF", "1_000", "017", "1..w + 1", "1.5 * n"].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
+		// スクリプトにあるメソッドは、`new` の後でも中を調べる。
+		`class Box { get() { return {}; } } function walk(n) { return n ? walk(n - 1) : new Box().get(); } const g = walk(3); ${run}`,
 	];
 	const untraced = [
 		// 調べていない値を返し得る関数は、再帰の追跡が終わっても、解決済みとしない。
-		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)", '"x".w', "'x'?.w", "`x`.w", '"x".length.w', '"x".get(n)', '"abc"[n]'].map(value =>
+		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)", '"x".w', "'x'?.w", "`x`.w", '"x".length.w', '"x".get(n)', '"abc"[n]',
+			"new Foo().w", "new Foo()?.w", "new Foo()[k]", "new Foo().w.v", "new Foo().w || {}", "new Foo().get(n)", "new lib.Foo(1).w", "new (f())().w", "new (class { w = window; })().w", "new function () { this.w = window; }().w", "new new Foo()().w", "new.target.w",
+			"1..w", "1 .w", "1?.w", "1[k]", "1..get(n)", "1.5.w", ".5.w", "1e3.w", "1.e3.w", "1e-3.w", "1n.w", "1_000n.w", "0x1F.w", "0b1.w", "017.w"].map(value =>
 			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
 		`const b = { w: window }; function a(n) { return n ? c(n) : b.w; } function c(n) { return a(n - 1); } const g = a(3); ${run}`,
 		`const b = { w: window }; function h() { return b.w; } function walk(n) { return n ? walk(n - 1) : h(); } const g = walk(3); ${run}`,
@@ -9293,6 +9300,7 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 		`const b = { w: window }; function self(n) { return n ? self.call(this, n - 1) : n === 0 ? this : b.w; } const g = self.call({}, 3); ${run}`,
 	];
 	const global = [
+		`class Box { get() { return window; } } function walk(n) { return n ? walk(n - 1) : new Box().get(); } const g = walk(3); ${run}`,
 		`function walk(n) { return n ? walk(n - 1) : window; } const g = walk(3); ${run}`,
 		`function a(n) { return n ? b(n) : {}; } function b(n) { return n ? a(n - 1) : window; } const g = a(3); ${run}`,
 		`function self(n) { return n ? self.call(this, n - 1) : this; } const g = self.call(window, 3); ${run}`,

@@ -541,6 +541,9 @@ const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.t
 const SELF_NAMES = ["window", "self", "globalThis", "frames", "parent", "top"];
 const NEW_RE = /^new(?![\p{ID_Continue}$])\s*/u;
 
+// A number at the start of an expression. Its own dot belongs to it: `1..w` is a member of `1.`, but `017.w` is one of `017`.
+const NUMBER_RE = /^(?:0[xob][\da-f_]+n?|0[0-7]+(?!\d)|\d[\d_]*n|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d[\d_]*)?)/i;
+
 /**
  * Traces by name where the global object may flow, to tell `w.eval` on it from the `eval` of another object. Names are
  * compared without their scope, so equal names in different functions share their values.
@@ -2262,12 +2265,17 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
 
   // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. The length and
   // the characters of a string are no other objects, but its other members are not looked at. A regular expression is
-  // masked, so its member begins with the dot: `/x/.w` is `.w`.
+  // masked, so its member begins with the dot: `/x/.w` is `.w`. A number and the object of `new` are no other objects
+  // either, but their members are not looked at. For `new new C()()`, the second list counts as a call.
   const isMemberOrCall = operand => {
     const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
       : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
-    const name = /^(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(operand)?.[0];
-    const first = name?.length ?? (/['"`]/.test(operand[0] ?? "") ? operand.indexOf(operand[0], 1) : closeAt(0)) + 1;
+    const name = /^(?:new\s*\.\s*target(?![\p{ID_Continue}$])|(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*)/u.exec(operand)?.[0];
+    const news = name === undefined ? /^(?:new(?![\p{ID_Continue}$])\s*)+/u.exec(operand)?.[0].length : undefined;
+    const at = news === undefined ? -1 : executable.indexOf(operand);
+    if (news !== undefined && at < 0) return true;
+    const first = news !== undefined ? constructionAt(at + news).end - at
+      : name?.length ?? NUMBER_RE.exec(operand)?.[0].length ?? (/['"`]/.test(operand[0] ?? "") ? operand.indexOf(operand[0], 1) : closeAt(0)) + 1;
     if (/^['"`]/.test(operand) && !/^\s*(?:\?\.|\.|\[)(?!\s*(?:length|\d+\s*\])\s*$)/.test(operand.slice(first))) return false;
     if (first === 0 && !/^\??\./.test(operand)) return false;
     let pos = first;
