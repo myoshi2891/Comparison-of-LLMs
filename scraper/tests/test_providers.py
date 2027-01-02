@@ -576,6 +576,16 @@ class TestOpenAI:
             ("per 1M<sup>b </sup> images", True),
             ("per 1M<sup>*</sup> images", True),
             ("per 1<b>M</b>B", True),
+            # 数と寸法は、条件の語数に数えない。"4-core" のように語とつながるものは 1 語と数える。
+            ("per container with 1 GB RAM and your 20 GB disk", True),
+            ("per container with 1,024 MB RAM and your 1.5 GB disk", True),
+            ("per container with your 1 GB RAM and 2 CPU cores", True),
+            ("per container with 1 GB RAM and your disk 1024x1024", True),
+            ("per container with your 1024 × 1024 px image output at high quality", True),
+            ("per container with 1 GB RAM and our extra 4-core CPU", False),
+            ("Per session with 2 volume discounts our enterprise customers also negotiate directly", False),
+            ("Per container with 1 GB RAM and your 20 GB disk is billed separately", False),
+            ("Per container with 1 GB RAM and your 20 GB disk: $0.03", False),
             # 条件に付く注記は、条件の語数に数えない。
             ("per container with 1 GB RAM and your disk<sup>1</sup>", True),
             ("per container with 1 GB RAM and your disk<sup><a>1</a></sup>", True),
@@ -650,8 +660,10 @@ class TestOpenAI:
             "per agent " + "<b>s</b>" * 2000 + " &",
             "per session with 1 GB" + "<sup>1</sup>" * 1000 + " &",
             "per session with 1 GB<sup>" + "1, " * 1000 + " &",
+            "per session with" + " 1,024 1024 x 1024 px" * 500 + " &",
+            "per session with" + " at 1024x1024 2" * 500 + " &",
         ],
-        ids=["conditions", "words", "one-word-tags", "noun-tags", "condition-notes", "note-list"],
+        ids=["conditions", "words", "one-word-tags", "noun-tags", "condition-notes", "note-list", "numbers", "dimensions"],
     )
     def test_long_unit_blocks_do_not_backtrack(self, unit):
         name = "GPT-6.2 Sol"
@@ -918,6 +930,13 @@ class TestOpenAI:
             ("<p>Non-cache input $1 Output $2</p>", True),
             ("<p>Non-cached input $1 Output $2</p>", True),
             ("<p>Non cached input $1 Output $2</p>", True),
+            # インラインのタグの位置に入る空白で、ハイフンの前後が離れる。
+            ("<p>Non-<b>cache</b> input $1 Output $2</p>", True),
+            ("<p><b>Non</b>-cached input $1 Output $2</p>", True),
+            ("<p><b>Non</b>-<b>cached</b> input $1 Output $2</p>", True),
+            ("<p>Input (<b>non</b>-<b>cached</b>): $1 Output $2</p>", True),
+            ("<p><b>Cached</b> input $1 Output $2</p>", False),
+            ("<p>-<b>cache</b> input $1 Output $2</p>", False),
         ],
     )
     def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):

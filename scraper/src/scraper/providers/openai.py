@@ -123,11 +123,12 @@ _WORD_TAGS = rf"(?:(?!{_BLOCK_TAG}|</?(?:t[dh]|br|sup)\b)<[^<>]*>)*+"
 _ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:\d(?:[\d.,]*\d)?{_UNIT_SP}(?:k\b{_UNIT_SP})?|thousand\b{_UNIT_SP})?[a-z](?:{_WORD_TAGS}[a-z\d-])*"
 _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 # 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
-_DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
+_SIZE = r"\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
+_DIMENSION = rf"(?:\bat\s+)?{_SIZE}"
 _UNIT_END_TAG = rf"(?:{_BLOCK_TAG}|</?t[dh]\b)"
 # 単位の後ろに、括弧なしで続く条件（"per container with 1 GB RAM"・"per image at high quality"・"per session up to 20 min"）。
 # 長さによらず、ブロックやセルの終わりまで説明文の語・文の区切り・金額が現れなければ、単位の一部とする。
-# 1 つの条件が 6 語を超えるものは、"our" や "also" など、短い条件（"per seat for your team"）には現れ得る語も説明文の語とする。
+# 1 つの条件が、数と寸法を除いて 6 語を超えるものは、"our" や "also" など、短い条件（"per seat for your team"）には現れ得る語も説明文の語とする。
 _COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
 # 注記は条件の語ではないため、全体を区切りとして読む。
 _COND_SEP = rf"(?:(?!{_UNIT_END_TAG})(?:{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
@@ -135,10 +136,12 @@ _COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
 # 条件を始める語。後ろに語が続かないもの（"18 and over" の over など）は、条件の中の語とする。
 _COND_START = rf"{_COND_INTRO}(?={_COND_SEP}{_COND_WORD})"
 _COND_TOKEN = rf"(?!{_COND_START}){_COND_WORD}"
+# 数だけの語と寸法（"1,024"・"1024 × 1024 px"）。条件の語数には数えない。"4-core" などは 1 語と数える。
+_COND_NUMBER = rf"(?:{_SIZE}|\d+(?:[.,]\d+)*)(?![a-z\d/×+]|[.,]\d|-[a-z\d])(?:{_COND_SEP})?+"
 _UNIT_CONDITION = (
     rf"(?:{_COND_START}{_COND_SEP})+"
-    rf"(?:(?:{_COND_TOKEN}(?:{_COND_SEP})?+){{1,6}}+(?!{_COND_TOKEN})"
-    rf"|(?:(?!\b(?:we|our|you|your|they|their|also)\b){_COND_TOKEN}(?:{_COND_SEP})?+)++)"
+    rf"(?:(?={_COND_TOKEN})(?:{_COND_NUMBER})*+(?:{_COND_TOKEN}(?:{_COND_SEP})?+(?:{_COND_NUMBER})*+){{0,6}}+(?!{_COND_TOKEN})"
+    rf"|(?:{_COND_NUMBER}|(?!\b(?:we|our|you|your|they|their|also)\b){_COND_TOKEN}(?:{_COND_SEP})?+)++)"
 )
 _UNIT_QUALIFIER = rf"(?:(?!{_UNIT_END_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
 _UNIT_SUFFIX = (
@@ -338,6 +341,8 @@ def _has_rates(html: str) -> bool:
     extractor.feed(html)
     extractor.close()
     text = re.sub(r"[ \t\xa0]+", " ", "".join(extractor.parts))
+    # "Non-<b>cache</b>" は、タグの位置に空白が入って "Non- cache" になる。
+    text = re.sub(r"\bnon ?- ?(?=cach(?:ed?|ing)\b)", "non-", text, flags=re.IGNORECASE)
 
     def amounts(label: str) -> set[int]:
         """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
