@@ -265,6 +265,10 @@
         flex-shrink: 0;
         max-width: none !important;
       }
+      [role='region']:focus-visible {
+        outline: 3px solid var(--acc);
+        outline-offset: 2px;
+      }
       .mermaidTooltip {
         font-size: 1rem !important;
       }
@@ -729,7 +733,7 @@
           <summary>厳密な突き合わせの数式を表示(1行の長い数式)</summary>
           <div class="cb">
             <div class="cbh"><span>excel</span><button type="button">コピー</button></div>
-            <pre><code class="language-excel">=LET(summary_key, ARRAYFORMULA(&quot;=&quot;&amp;SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(A2:A,&quot;~&quot;,&quot;~~&quot;),&quot;*&quot;,&quot;~*&quot;),&quot;?&quot;,&quot;~?&quot;)), raw_key, ARRAYFORMULA(&quot;=&quot;&amp;SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(raw!D2:D,&quot;~&quot;,&quot;~~&quot;),&quot;*&quot;,&quot;~*&quot;),&quot;?&quot;,&quot;~?&quot;)), IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!E2:E)=FALSE))&gt;0, &quot;NG:数量が未入力または数値でない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!F2:F)=FALSE))&gt;0, &quot;NG:単価が未入力または数値でない行があります&quot;, IF(SUM(B2:B)&lt;&gt;SUM(raw!G2:G), &quot;NG:合計が一致しません&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!G2:G)=FALSE))&gt;0, &quot;NG:売上が未計算の行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*IFERROR(ABS(raw!G2:G-raw!E2:E*raw!F2:F)&gt;0.001, TRUE))&gt;0, &quot;NG:売上が数量×単価と一致しない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(raw!D2:D=&quot;&quot;))&gt;0, &quot;NG:カテゴリが未入力の行があります&quot;, IF(SUMPRODUCT((A2:A&lt;&gt;&quot;&quot;)*(COUNTIF(A2:A, summary_key)&gt;1))+SUMPRODUCT((raw!D2:D&lt;&gt;&quot;&quot;)*(COUNTIF(A2:A, raw_key)=0))+SUMPRODUCT((A2:A&lt;&gt;&quot;&quot;)*(COUNTIF(raw!D2:D, summary_key)=0))+SUMPRODUCT((A2:A=&quot;&quot;)*(B2:B&lt;&gt;&quot;&quot;))+SUMPRODUCT((A2:A&lt;&gt;&quot;&quot;)*(ISNUMBER(B2:B)=FALSE))+SUMPRODUCT((A2:A&lt;&gt;&quot;&quot;)*IFERROR(ABS(B2:B-SUMIF(raw!D2:D, summary_key, raw!G2:G))&gt;0.001, TRUE))&gt;0, &quot;NG:カテゴリ別の集計が一致しません&quot;, IF(AND(COUNT(raw!G2:G)&gt;0, COUNT(B2:B)&gt;0), &quot;OK&quot;, &quot;NG:売上データがありません&quot;)))))))))
+            <pre><code class="language-excel">=LET(summary_key, ARRAYFORMULA(A2:A&amp;&quot;&quot;), raw_key, ARRAYFORMULA(raw!D2:D&amp;&quot;&quot;), IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!E2:E)=FALSE))&gt;0, &quot;NG:数量が未入力または数値でない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!F2:F)=FALSE))&gt;0, &quot;NG:単価が未入力または数値でない行があります&quot;, IF(SUM(B2:B)&lt;&gt;SUM(raw!G2:G), &quot;NG:合計が一致しません&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!G2:G)=FALSE))&gt;0, &quot;NG:売上が未計算の行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*IFERROR(ABS(raw!G2:G-raw!E2:E*raw!F2:F)&gt;0.001, TRUE))&gt;0, &quot;NG:売上が数量×単価と一致しない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(raw!D2:D=&quot;&quot;))&gt;0, &quot;NG:カテゴリが未入力の行があります&quot;, IF(SUM(MAP(summary_key, B2:B, LAMBDA(key, total, IF(key=&quot;&quot;, N(total&lt;&gt;&quot;&quot;), IF(SUMPRODUCT(--(summary_key=key))&lt;&gt;1, 1, IF(SUMPRODUCT(--(raw_key=key))=0, 1, IF(ISNUMBER(total), N(ABS(total-SUMPRODUCT(--(raw_key=key), raw!G2:G))&gt;0.001), 1)))))))+SUM(MAP(UNIQUE(raw_key), LAMBDA(key, IF(key=&quot;&quot;, 0, N(SUMPRODUCT(--(summary_key=key))=0)))))&gt;0, &quot;NG:カテゴリ別の集計が一致しません&quot;, IF(AND(COUNT(raw!G2:G)&gt;0, COUNT(B2:B)&gt;0), &quot;OK&quot;, &quot;NG:売上データがありません&quot;)))))))))
 </code></pre>
           </div>
         </details>
@@ -749,9 +753,12 @@
           <li>両方に売上の数値がある</li>
         </ul>
         <p>
-          先頭の <code>summary_key</code> と <code>raw_key</code> は、カテゴリ名の <code>*</code> や
-          <code>?</code> がワイルドカード扱いされないよう、前に
-          <code>~</code> を付けた検索条件です。
+          先頭の <code>summary_key</code> と <code>raw_key</code>
+          は、カテゴリ名を文字列にそろえたものです。<code>MAP</code>
+          でカテゴリを1つずつ取り出し、件数と合計を <code>=</code> で比べます。<code>COUNTIF</code> と
+          <code>SUMIF</code> を使わないのは、条件を数値やワイルドカードとして読むためです。<code>=</code>
+          なら、<code>01</code> と <code>1</code>、<code>A*</code> と <code>AB</code>
+          を別のカテゴリとして数えます。
         </p>
         <p>
           <strong>大文字と小文字</strong>:この数式は、<code>PC</code> と
@@ -1663,12 +1670,18 @@ IFERROR でエラーを隠すだけの修正はしないでください。
           },
           flowchart: { useMaxWidth: false },
         });
-        await document.fonts.ready;
-        for (const e of $$('.diagram')) {
-          const i = e.dataset.i;
-          e.innerHTML = (
-            await mermaid.render('m' + i, dedent(document.getElementById('d' + i).textContent))
-          ).svg;
+        try {
+          await document.fonts.ready;
+          for (const e of $$('.diagram')) {
+            const i = e.dataset.i;
+            e.innerHTML = (
+              await mermaid.render('m' + i, dedent(document.getElementById('d' + i).textContent))
+            ).svg;
+          }
+        } finally {
+          // 図の描画で、章の位置と図の幅が変わる。
+          spy();
+          syncScrollers();
         }
       })();
       const nav = document.querySelector('nav'),
@@ -1682,8 +1695,32 @@ IFERROR でエラーを隠すだけの修正はしないでください。
         if (innerHeight + scrollY >= document.body.scrollHeight - 4) c = secs.at(-1);
         links.forEach((a) => a.classList.toggle('on', a.hash === '#' + c.id));
       };
-      addEventListener('scroll', () => requestAnimationFrame(spy), { passive: true });
+      ['scroll', 'resize', 'load'].forEach((type) =>
+        addEventListener(type, () => requestAnimationFrame(spy), { passive: true }),
+      );
       spy();
+      // 横にはみ出す表と図に、キーボードでフォーカスしてスクロールできるようにする。
+      const titles = $$('h1, h2, h3');
+      const titleOf = (e) => {
+        const title = titles
+          .findLast((h) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .cloneNode(true);
+        title.querySelectorAll('.step').forEach((x) => x.remove());
+        return title.textContent.trim();
+      };
+      const scrollers = Object.entries({ '.tw': '表', '.diagram': '図' }).flatMap(
+        ([selector, kind]) => $$(selector).map((e) => [e, `${titleOf(e)}の${kind}`]),
+      );
+      const syncScrollers = () =>
+        scrollers.forEach(([e, name]) => {
+          const isOverflowing = e.scrollWidth > e.clientWidth;
+          Object.entries({ tabindex: '0', role: 'region', 'aria-label': name }).forEach(
+            ([key, value]) =>
+              isOverflowing ? e.setAttribute(key, value) : e.removeAttribute(key),
+          );
+        });
+      ['resize', 'load'].forEach((type) => addEventListener(type, syncScrollers));
+      syncScrollers();
       const menu = document.getElementById('menu');
       const setMenuOpen = (isOpen) => {
         nav.classList.toggle('open', isOpen);
