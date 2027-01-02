@@ -341,8 +341,8 @@ def _has_rates(html: str) -> bool:
     extractor.feed(html)
     extractor.close()
     text = re.sub(r"[ \t\xa0]+", " ", "".join(extractor.parts))
-    # "Non-<b>cache</b>" は、タグの位置に空白が入って "Non- cache" になる。
-    text = re.sub(r"\bnon ?- ?(?=cach(?:ed?|ing)\b)", "non-", text, flags=re.IGNORECASE)
+    # "Non-<b>cache</b>" は、タグの位置に空白が入って "Non- cache" になる。"No cache"・"Without cache" も、同じ意味なのでそろえる。
+    text = re.sub(r"\b(?:non? ?- ?|(?:no|without) )(?=cach(?:ed?|ing)\b)", "non-", text, flags=re.IGNORECASE)
 
     def amounts(label: str) -> set[int]:
         """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
