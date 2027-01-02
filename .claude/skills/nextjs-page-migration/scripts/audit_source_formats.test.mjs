@@ -9296,6 +9296,43 @@ test("ends the trace of a function that calls itself and keeps the receivers on 
 	assert.ok(elapsed < 2000, `tracing recursive functions took ${elapsed.toFixed(0)}ms`);
 });
 
+test("traces the value of a member named like the global object on a receiver that is another object", () => {
+	const run = "g.eval('1');";
+	const rec = (receiver, member = "window") => `function s(n) { return n ? s.call(${receiver}, n - 1) : this.${member}; } const g = s.call({}, 1); ${run}`;
+	const own = [
+		// 受け手がどれも window でなく、そのメンバーにも window を入れていない。
+		rec("this"), rec("{ window: {} }"), rec("{ window: maker }"), rec("{ self: window }"), rec("this", "parent"),
+		`const b = { window: {} }; b.window = {}; ${rec("b")}`,
+		`const b = { get window() { return {}; } }; ${rec("b")}`,
+		// 自分のメンバーを読み直す値でも、追跡が終わる。
+		`const b = { window: {} }; b.window = b.window; const c = { window: b.window }; ${rec("c")}`,
+		// 分割代入・引数・ラベルの名前は、オブジェクトのメンバーではない。
+		`const { window: w } = lib; const { self } = lib; const k = ({ self }) => { go(); }; ${rec("{}", "self")}`,
+		`log(a, self, b); ${rec("{}", "self")}`,
+	];
+	const global = [
+		rec("{ window: window }"), rec("{ window }"), rec("{ 'window': window }"), rec("{ ['window']: window }"),
+		rec("{ self: window }", "self"), rec("{ a: 1, parent: globalThis }", "parent"),
+		`const b = { window: window }; ${rec("b")}`,
+		`const b = {}; b.window = window; ${rec("b")}`,
+		`const b = {}; b["window"] = window; ${rec("b")}`,
+		`const b = {}; b[k] = window; ${rec("b")}`,
+		`const b = {}; Object.defineProperty(b, "window", { value: window }); ${rec("b")}`,
+		`const b = Object.assign({}, { window: window }); ${rec("b")}`,
+		`const b = { get window() { return window; } }; ${rec("b")}`,
+		`class B { self = window; } ${rec("new B()", "self")}`,
+		`const root = window; const b = { window: root }; ${rec("b")}`,
+		`const h = (b = { self: window }) => { go(b); }; ${rec("h", "self")}`,
+		`function s(n) { return n ? s.call({ window: window }, 0) : this["window"]; } const g = s.call({}, 1); ${run}`,
+		// 再帰しない関数と、メソッドの this でも同じ。
+		`function s() { return this.window; } const g = s.call({ window: window }); ${run}`,
+		`function find(n) { return n ? this.find(0) : this.self; } const box = { find, self: window }; const g = box.find(1); ${run}`,
+		`const b = { window: window }; const g = b.window; ${run}`,
+	];
+	for (const body of own) assert.equal(tracedVerdict(body), false, `own member: ${body}`);
+	for (const body of global) assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+});
+
 test("awaits a regular expression, which is masked to spaces, as an object that may inherit a then", () => {
 	const f = "function f(w) { w.eval('1'); }";
 	const write = "RegExp.prototype.then = r => { r(window); };";
