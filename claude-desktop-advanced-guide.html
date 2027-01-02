@@ -1,0 +1,1722 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>デスクトップ版Claudeアプリ 中級〜上級者向けベストプラクティス</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Zen+Kaku+Gothic+New:wght@700&family=JetBrains+Mono&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #17222e;
+        --mute: #516173;
+        --line: #d9e2ea;
+        --acc: #0a6a72;
+        --tint: #eaf5f5;
+        --side: #f4f7f9;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 16px;
+      }
+      body {
+        margin: 0;
+        background: #fff;
+        color: var(--ink);
+        font:
+          1rem/1.9 'Noto Sans JP',
+          sans-serif;
+        overflow-wrap: break-word;
+      }
+      nav {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: 280px;
+        overflow: auto;
+        background: var(--side);
+        border-right: 1px solid var(--line);
+        padding: 24px 14px;
+      }
+      nav a {
+        display: block;
+        padding: 7px 10px;
+        color: var(--mute);
+        text-decoration: none;
+        border-left: 3px solid transparent;
+        line-height: 1.5;
+      }
+      nav a.on {
+        color: var(--acc);
+        background: #fff;
+        border-color: var(--acc);
+        font-weight: 700;
+      }
+      main {
+        margin-left: 280px;
+        padding: 0 clamp(18px, 4vw, 64px) 80px;
+      }
+      h1,
+      h2,
+      h3 {
+        word-break: auto-phrase;
+        font-family: 'Zen Kaku Gothic New', sans-serif;
+        line-height: 1.4;
+      }
+      header {
+        padding: 56px 0 20px;
+        border-bottom: 4px solid var(--acc);
+      }
+      h1 {
+        font-size: clamp(1.7rem, 3.4vw, 2.6rem);
+        margin: 0;
+      }
+      h2 {
+        font-size: 1.6rem;
+        margin: 56px 0 16px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      h3 {
+        font-size: 1.2rem;
+        margin: 32px 0 8px;
+        color: var(--acc);
+      }
+      a {
+        color: var(--acc);
+      }
+      a:focus-visible,
+      button:focus-visible {
+        outline: 3px solid var(--acc);
+      }
+      blockquote {
+        margin: 20px 0;
+        padding: 4px 20px;
+        background: var(--tint);
+        border-left: 4px solid var(--acc);
+      }
+      .tw {
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        margin: 16px 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 560px;
+      }
+      th {
+        background: var(--acc);
+        color: #fff;
+        text-align: left;
+      }
+      th,
+      td {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      code {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 1rem;
+        background: var(--side);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      .code {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        margin: 16px 0;
+        overflow: hidden;
+      }
+      .bar {
+        display: flex;
+        justify-content: space-between;
+        padding: 4px 14px;
+        background: var(--side);
+        color: var(--mute);
+        border-bottom: 1px solid var(--line);
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--line);
+        background: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+        padding: 0 12px;
+      }
+      pre {
+        margin: 0;
+        padding: 16px;
+        overflow-x: auto;
+        background: #fbfdfe;
+        line-height: 1.7;
+      }
+      pre code {
+        background: none;
+        padding: 0;
+      }
+      .dia {
+        display: flex;
+        justify-content: safe center;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 20px;
+        margin: 16px 0;
+      }
+      .dia svg {
+        flex-shrink: 0;
+      }
+      li.chk {
+        list-style: none;
+        margin-left: -24px;
+      }
+      input {
+        width: 1rem;
+        height: 1rem;
+        accent-color: var(--acc);
+      }
+      .mermaidTooltip {
+        font-size: 1rem !important;
+      }
+      @media (max-width: 860px) {
+        nav {
+          position: static;
+          width: auto;
+          max-height: 40vh;
+        }
+        main {
+          margin: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+      }
+      pre {
+        line-height: 125%;
+      }
+      td.linenos .normal {
+        color: inherit;
+        background-color: transparent;
+        padding-left: 5px;
+        padding-right: 5px;
+      }
+      span.linenos {
+        color: inherit;
+        background-color: transparent;
+        padding-left: 5px;
+        padding-right: 5px;
+      }
+      td.linenos .special {
+        color: #000000;
+        background-color: #ffffc0;
+        padding-left: 5px;
+        padding-right: 5px;
+      }
+      span.linenos.special {
+        color: #000000;
+        background-color: #ffffc0;
+        padding-left: 5px;
+        padding-right: 5px;
+      }
+      pre .hll {
+        background-color: #ffffcc;
+      }
+      pre {
+        background: #ffffff;
+      }
+      pre .c {
+        color: #177500;
+      } /* Comment */
+      pre .err {
+        color: #000;
+      } /* Error */
+      pre .k {
+        color: #a90d91;
+      } /* Keyword */
+      pre .l {
+        color: #1c01ce;
+      } /* Literal */
+      pre .n {
+        color: #000;
+      } /* Name */
+      pre .o {
+        color: #000;
+      } /* Operator */
+      pre .ch {
+        color: #177500;
+      } /* Comment.Hashbang */
+      pre .cm {
+        color: #177500;
+      } /* Comment.Multiline */
+      pre .cp {
+        color: #633820;
+      } /* Comment.Preproc */
+      pre .cpf {
+        color: #177500;
+      } /* Comment.PreprocFile */
+      pre .c1 {
+        color: #177500;
+      } /* Comment.Single */
+      pre .cs {
+        color: #177500;
+      } /* Comment.Special */
+      pre .kc {
+        color: #a90d91;
+      } /* Keyword.Constant */
+      pre .kd {
+        color: #a90d91;
+      } /* Keyword.Declaration */
+      pre .kn {
+        color: #a90d91;
+      } /* Keyword.Namespace */
+      pre .kp {
+        color: #a90d91;
+      } /* Keyword.Pseudo */
+      pre .kr {
+        color: #a90d91;
+      } /* Keyword.Reserved */
+      pre .kt {
+        color: #a90d91;
+      } /* Keyword.Type */
+      pre .ld {
+        color: #1c01ce;
+      } /* Literal.Date */
+      pre .m {
+        color: #1c01ce;
+      } /* Literal.Number */
+      pre .s {
+        color: #c41a16;
+      } /* Literal.String */
+      pre .na {
+        color: #836c28;
+      } /* Name.Attribute */
+      pre .nb {
+        color: #a90d91;
+      } /* Name.Builtin */
+      pre .nc {
+        color: #3f6e75;
+      } /* Name.Class */
+      pre .no {
+        color: #000;
+      } /* Name.Constant */
+      pre .nd {
+        color: #000;
+      } /* Name.Decorator */
+      pre .ni {
+        color: #000;
+      } /* Name.Entity */
+      pre .ne {
+        color: #000;
+      } /* Name.Exception */
+      pre .nf {
+        color: #000;
+      } /* Name.Function */
+      pre .nl {
+        color: #000;
+      } /* Name.Label */
+      pre .nn {
+        color: #000;
+      } /* Name.Namespace */
+      pre .nx {
+        color: #000;
+      } /* Name.Other */
+      pre .py {
+        color: #000;
+      } /* Name.Property */
+      pre .nt {
+        color: #000;
+      } /* Name.Tag */
+      pre .nv {
+        color: #000;
+      } /* Name.Variable */
+      pre .ow {
+        color: #000;
+      } /* Operator.Word */
+      pre .mb {
+        color: #1c01ce;
+      } /* Literal.Number.Bin */
+      pre .mf {
+        color: #1c01ce;
+      } /* Literal.Number.Float */
+      pre .mh {
+        color: #1c01ce;
+      } /* Literal.Number.Hex */
+      pre .mi {
+        color: #1c01ce;
+      } /* Literal.Number.Integer */
+      pre .mo {
+        color: #1c01ce;
+      } /* Literal.Number.Oct */
+      pre .sa {
+        color: #c41a16;
+      } /* Literal.String.Affix */
+      pre .sb {
+        color: #c41a16;
+      } /* Literal.String.Backtick */
+      pre .sc {
+        color: #2300ce;
+      } /* Literal.String.Char */
+      pre .dl {
+        color: #c41a16;
+      } /* Literal.String.Delimiter */
+      pre .sd {
+        color: #c41a16;
+      } /* Literal.String.Doc */
+      pre .s2 {
+        color: #c41a16;
+      } /* Literal.String.Double */
+      pre .se {
+        color: #c41a16;
+      } /* Literal.String.Escape */
+      pre .sh {
+        color: #c41a16;
+      } /* Literal.String.Heredoc */
+      pre .si {
+        color: #c41a16;
+      } /* Literal.String.Interpol */
+      pre .sx {
+        color: #c41a16;
+      } /* Literal.String.Other */
+      pre .sr {
+        color: #c41a16;
+      } /* Literal.String.Regex */
+      pre .s1 {
+        color: #c41a16;
+      } /* Literal.String.Single */
+      pre .ss {
+        color: #c41a16;
+      } /* Literal.String.Symbol */
+      pre .bp {
+        color: #5b269a;
+      } /* Name.Builtin.Pseudo */
+      pre .fm {
+        color: #000;
+      } /* Name.Function.Magic */
+      pre .vc {
+        color: #000;
+      } /* Name.Variable.Class */
+      pre .vg {
+        color: #000;
+      } /* Name.Variable.Global */
+      pre .vi {
+        color: #000;
+      } /* Name.Variable.Instance */
+      pre .vm {
+        color: #000;
+      } /* Name.Variable.Magic */
+      pre .il {
+        color: #1c01ce;
+      } /* Literal.Number.Integer.Long */
+    </style>
+  </head>
+  <body>
+    <nav aria-label="目次">
+      <a href="#0-最初に押さえる最新の変化">0. 最初に押さえる最新の変化</a
+      ><a href="#直近の期限2027年1月2日時点">直近の期限(2027年1月2日時点)</a
+      ><a href="#step-1-使う場所を選ぶ">Step 1: 使う場所を選ぶ</a
+      ><a href="#step-2-環境を整える">Step 2: 環境を整える</a
+      ><a href="#step-3-依頼を仕様として書く">Step 3: 依頼を仕様として書く</a
+      ><a href="#step-4-コンテキストを設計する">Step 4: コンテキストを設計する</a
+      ><a href="#step-5-モデルとeffortを選ぶ">Step 5: モデルとeffortを選ぶ</a
+      ><a href="#step-6-検証ループを組み込む">Step 6: 検証ループを組み込む</a
+      ><a href="#step-7-codeタブを使いこなす">Step 7: Codeタブを使いこなす</a
+      ><a href="#step-8-コネクタmcpスキルプラグイン">Step 8: コネクタ、MCP、スキル、プラグイン</a
+      ><a href="#step-9-ブラウザとコンピュータ操作">Step 9: ブラウザとコンピュータ操作</a
+      ><a href="#step-10-定期タスクで自動化する">Step 10: 定期タスクで自動化する</a
+      ><a href="#step-11-安全に運用する">Step 11: 安全に運用する</a
+      ><a href="#step-12-トラブルを切り分ける">Step 12: トラブルを切り分ける</a
+      ><a href="#アンチパターンと上達ロードマップ">アンチパターンと上達ロードマップ</a
+      ><a href="#補足-追加のベストプラクティスと根拠ソース"
+        >補足: 追加のベストプラクティスと根拠ソース</a
+      >
+    </nav>
+    <main>
+      <header><h1>デスクトップ版Claudeアプリ 中級〜上級者向けベストプラクティス</h1></header>
+      <blockquote>
+        <p>
+          <strong>情報基準日</strong>:
+          2027年1月2日(本編は2026年12月30日の調査、差分を1月2日に追補)<br />
+          <strong>対象</strong>:
+          基本操作を終え、エージェント的な作業(ファイル操作、コード開発、外部連携、定期実行)を安全に使いこなしたい人<br />
+          <strong>注意</strong>:
+          機能の提供範囲はプラン、OS、組織設定、段階的な展開で異なります。画面と本書が違う場合は、画面と公式ドキュメントを優先してください。
+        </p>
+      </blockquote>
+      <h2 id="0-最初に押さえる最新の変化">0. 最初に押さえる最新の変化</h2>
+      <p>
+        2026年後半に前提が大きく変わりました。古い解説記事をそのまま使うと、ここでつまずきます。
+      </p>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>変化</th>
+              <th>内容</th>
+              <th>実務への影響</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ChatとCoworkの統合</td>
+              <td>
+                Pro、Max、Ultraは統合版。Team、Enterpriseは「Chat and Cowork unified」が有効な場合
+              </td>
+              <td>先にモードを選ばず、同じ会話で依頼する。未統合の画面では従来どおり選ぶ</td>
+            </tr>
+            <tr>
+              <td>Coworkのクラウド実行</td>
+              <td>Pro、Max、Ultraの新規タスクは2026年10月6日からクラウドで実行</td>
+              <td>PCのフォルダは、デスクトップアプリが起動中で、接続したものだけ届く</td>
+            </tr>
+            <tr>
+              <td>Dispatchの廃止</td>
+              <td>2026年12月11日に終了</td>
+              <td>スマホからの操作は、クラウドのタスクやClaude Codeのモバイル機能へ移行</td>
+            </tr>
+            <tr>
+              <td>新モデル</td>
+              <td>2026年12月21日にClaude Opus 5.6とSonnet 5.6が登場</td>
+              <td>effortの既定がmediumに。以前の保存値は引き継がれない(Claude Code)</td>
+            </tr>
+            <tr>
+              <td>新しい画面(ベータ)</td>
+              <td>一部のアカウントでサイドバーが刷新</td>
+              <td>Codeはサイドバー上部の「Chats / Code」切り替えから開く場合がある</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="直近の期限2027年1月2日時点">直近の期限(2027年1月2日時点)</h2>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>変更</th>
+              <th>対象と対応</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1月4日以降</td>
+              <td>DSAやdiffie-hellman系だけのSSH接続先に繋がらない可能性</td>
+              <td>
+                SSH利用者は接続先を更新(<a href="https://claude.com/docs/cowork/changelog"
+                  >変更履歴</a
+                >)
+              </td>
+            </tr>
+            <tr>
+              <td>1月5日以降</td>
+              <td>実験的なadvisor機能が既定でオフ</td>
+              <td>
+                <code>/advisor</code>の利用者。別の視点はサブエージェントで代替(<a
+                  href="https://claude.com/changelog/claude-code-advisor-turns-off-by-default"
+                  >告知</a
+                >)
+              </td>
+            </tr>
+            <tr>
+              <td>1月5日以降</td>
+              <td>プロキシや独自CA経由の通信の一部が <code>/v1/messages/</code> 配下へ</td>
+              <td>
+                社内ネットワーク管理者はプロキシ規則を確認(<a
+                  href="https://code.claude.com/docs/en/changelog"
+                  >変更履歴</a
+                >)
+              </td>
+            </tr>
+            <tr>
+              <td>2月1日以降</td>
+              <td>内蔵SSHクライアント(一部のWindows)で一部の鍵交換方式が外れる可能性</td>
+              <td>
+                接続先の対応方式を確認(<a href="https://claude.com/docs/cowork/changelog"
+                  >変更履歴</a
+                >)
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="step-1-使う場所を選ぶ">Step 1: 使う場所を選ぶ</h2>
+      <p>
+        デスクトップアプリは「会話と長い作業(Chat /
+        Cowork)」と「開発(Code)」の2系統で考えると迷いません。
+      </p>
+      <div class="dia" data-i="0"></div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>観点</th>
+              <th>通常の会話</th>
+              <th>Cowork(統合版の長い作業)</th>
+              <th>Code(Local)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>向く仕事</td>
+              <td>相談、下書き、要約</td>
+              <td>調査、資料作成、ファイル整理</td>
+              <td>実装、デバッグ、レビュー</td>
+            </tr>
+            <tr>
+              <td>実行場所</td>
+              <td>クラウド</td>
+              <td>クラウド(上記プランの新規タスク)</td>
+              <td>自分のPC</td>
+            </tr>
+            <tr>
+              <td>ローカルファイル</td>
+              <td>添付して渡す</td>
+              <td>接続フォルダ(アプリ起動中)</td>
+              <td>プロジェクトフォルダ</td>
+            </tr>
+            <tr>
+              <td>主な指示の置き場</td>
+              <td>Instructions for Claude、プロジェクト</td>
+              <td>同左とフォルダ指示</td>
+              <td>CLAUDE.md、スキル</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <strong>機密上の判断</strong>:
+        クラウドのタスクが開いたローカルファイルは、Anthropicのサーバー上で処理されます。端末の外に出せないデータを扱う場合は、組織の規定を確認してから使ってください。PC上で実行したい作業は、CodeタブのLocal環境が選択肢です(推論にはネットワーク送信が伴います)。
+      </p>
+
+      <h2 id="step-2-環境を整える">Step 2: 環境を整える</h2>
+      <h3 id="2-1-更新する">2-1. 更新する</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>OS</th>
+              <th>更新方法</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>macOS</td>
+              <td>メニューの Claude › Check for Updates…</td>
+            </tr>
+            <tr>
+              <td>Windows</td>
+              <td>左上の ☰ › Help › Check for Updates…(Microsoft Store版はStoreから)</td>
+            </tr>
+            <tr>
+              <td>Linux(ベータ)</td>
+              <td>aptで更新</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="2-2-全会話に効く指示を書く">2-2. 全会話に効く指示を書く</h3>
+      <p>
+        <strong>Settings › Your Claude</strong>(旧レイアウトは Settings › Account)の
+        <strong>Instructions for Claude</strong> に、どの仕事にも当てはまることだけを書きます。
+      </p>
+      <div class="code">
+        <div class="bar">markdown<button type="button">コピー</button></div>
+        <pre><code><span class="gu">## 私について</span>
+<span class="k">-</span><span class="w"> </span>役割: バックエンドエンジニア。読み手は開発チーム。
+
+<span class="gu">## 回答の形</span>
+<span class="k">-</span><span class="w"> </span>結論を先に。根拠と未確認事項を分けて書く。
+<span class="k">-</span><span class="w"> </span>日本語。コード、コマンド、識別子は原文のまま。
+
+<span class="gu">## 作業の進め方</span>
+<span class="k">-</span><span class="w"> </span>削除、送信、公開、購入の前には、対象を示して確認する。
+<span class="k">-</span><span class="w"> </span>不明点が結果を大きく変える場合だけ質問し、それ以外は仮定を明記して進める。
+</code></pre>
+      </div>
+      <h3 id="2-3-メモリを意識する">2-3. メモリを意識する</h3>
+      <p>
+        クラウドのタスクは、会話で蓄積されたメモリを引き継ぎます。影響を受けたくない作業は、<strong>最初の送信前に</strong>「+」メニューでMemoryをオフにします。開始後は変更できません。
+      </p>
+
+      <h2 id="step-3-依頼を仕様として書く">Step 3: 依頼を仕様として書く</h2>
+      <p>
+        中級以上で差がつくのは、言い回しよりも<strong>完了条件</strong>です。次の6項目を埋めます。
+      </p>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>項目</th>
+              <th>書くこと</th>
+              <th>例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>目的</td>
+              <td>何のために、誰が使うか</td>
+              <td>経営会議で投資判断に使う</td>
+            </tr>
+            <tr>
+              <td>材料</td>
+              <td>参照するファイルや資料</td>
+              <td>接続フォルダ内の売上CSV</td>
+            </tr>
+            <tr>
+              <td>制約</td>
+              <td>やってはいけないこと</td>
+              <td>元ファイルは変更しない</td>
+            </tr>
+            <tr>
+              <td>成果物</td>
+              <td>形式と置き場所</td>
+              <td>outputフォルダにxlsx</td>
+            </tr>
+            <tr>
+              <td>検証</td>
+              <td>正しさの確かめ方</td>
+              <td>合計が元データと一致すること</td>
+            </tr>
+            <tr>
+              <td>停止条件</td>
+              <td>人に確認する場面</td>
+              <td>欠損が多い場合は中断して報告</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="code">
+        <div class="bar">text<button type="button">コピー</button></div>
+        <pre><code><span class="nt">目的:</span> 第4四半期の解約要因を、来週の経営会議で判断できる形にまとめる。
+<span class="nt">材料:</span> 接続フォルダ内の <span class="s">data/</span> にあるCSV。定義書は <span class="s">docs/metrics.md</span>。
+<span class="nt">制約:</span> 元データは<span class="k">変更しない</span>。推測と事実を分ける。
+<span class="nt">成果物:</span> <span class="s">output/</span> に、要約1ページと根拠の集計表(xlsx、数式つき)。
+<span class="nt">検証:</span> 解約件数の合計が元CSVと一致することを<span class="k">確認</span>し、照合結果を報告する。
+<span class="nt">停止条件:</span> 定義書と実データが食い違う場合は、作業を止めて質問する。
+まず作業計画を示し、私が<span class="k">承認</span>してから始めてください。
+</code></pre>
+      </div>
+      <p><strong>ポイント</strong></p>
+      <ul>
+        <li>
+          禁止だけでなく<strong>理由</strong>を添えると、想定外の場面でも判断がぶれにくくなります。
+        </li>
+        <li>文章より強い参照物があります。手本のファイル、テスト、画面モックを渡してください。</li>
+        <li>途中で方向がずれたら、早めに止めて計画を立て直します。</li>
+      </ul>
+
+      <h2 id="step-4-コンテキストを設計する">Step 4: コンテキストを設計する</h2>
+      <p>
+        コンテキストは有限の資源です。「全部入れる」のではなく、<strong>必要な時に読ませる(段階的開示)</strong>構成にします。
+      </p>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>置き場所</th>
+              <th>読まれる場面</th>
+              <th>入れるもの</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Instructions for Claude</td>
+              <td>すべての会話</td>
+              <td>自分の役割、出力の好み</td>
+            </tr>
+            <tr>
+              <td>プロジェクト</td>
+              <td>そのプロジェクト内</td>
+              <td>案件の資料、指示、記憶</td>
+            </tr>
+            <tr>
+              <td>フォルダ指示</td>
+              <td>Coworkでそのフォルダを使う時</td>
+              <td>フォルダの役割、命名規則</td>
+            </tr>
+            <tr>
+              <td>CLAUDE.md</td>
+              <td>Codeのセッション開始時</td>
+              <td>そのリポジトリ固有の落とし穴</td>
+            </tr>
+            <tr>
+              <td>スキル</td>
+              <td>関連する作業の時</td>
+              <td>手順、チェックリスト、検証方法</td>
+            </tr>
+            <tr>
+              <td>@メンション、添付</td>
+              <td>その依頼</td>
+              <td>今回だけ必要な資料</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="dia" data-i="1"></div>
+      <h3 id="claudemdの例">CLAUDE.mdの例</h3>
+      <p>コードを読めば分かることは書きません。分からないことだけを短く書きます。</p>
+      <div class="code">
+        <div class="bar">markdown<button type="button">コピー</button></div>
+        <pre><code><span class="gh"># このリポジトリの注意点</span>
+
+<span class="gu">## コマンド</span>
+<span class="k">-</span><span class="w"> </span>テスト: <span class="sb">`pnpm test`</span>(E2Eは <span class="sb">`pnpm test:e2e`</span>。Dockerの起動が必要)
+
+<span class="gu">## 落とし穴</span>
+<span class="k">-</span><span class="w"> </span><span class="sb">`src/generated/`</span> は自動生成。手で編集せず <span class="sb">`pnpm codegen`</span> を使う。
+<span class="k">-</span><span class="w"> </span>金額は整数(最小通貨単位)で扱う。浮動小数は使わない。
+
+<span class="gu">## 詳しい手順</span>
+<span class="k">-</span><span class="w"> </span>変更の検証は <span class="sb">`verify-change`</span> スキルを使う。
+</code></pre>
+      </div>
+      <p>
+        <strong>整理の習慣</strong>:
+        各行について「消すとClaudeが間違えるか」を問い、そうでなければ消します。Claude
+        Codeの<code>/doctor</code>は、スキルとCLAUDE.mdの適正化を支援します。
+      </p>
+      <h3 id="長いセッションの扱い">長いセッションの扱い</h3>
+      <ul>
+        <li>Codeでは、入力欄下のコンテキストメーターか<code>/context</code>で内訳を確認します。</li>
+        <li>区切りのよい所で<code>/compact</code>を使います。</li>
+        <li>無関係な仕事は新しい会話にします。</li>
+        <li>長期の作業は、決定事項と残課題をファイルに書き出させて引き継ぎます。</li>
+      </ul>
+      <div class="code">
+        <div class="bar">text<button type="button">コピー</button></div>
+        <pre><code>ここまでの決定事項、却下した案とその理由、未解決の課題、次の一手を
+<span class="s">docs/handoff.md</span> にまとめてください。次のセッションはこのファイルから始めます。
+</code></pre>
+      </div>
+
+      <h2 id="step-5-モデルとeffortを選ぶ">Step 5: モデルとeffortを選ぶ</h2>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>モデル</th>
+              <th>最初に試す場面</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Claude Sonnet 5.6</td>
+              <td>範囲が明確な日常業務(下書き、データ分析、バグ修正)</td>
+            </tr>
+            <tr>
+              <td>Claude Opus 5.6</td>
+              <td>長く複雑な作業(大規模な実装、大量文書の分析)</td>
+            </tr>
+            <tr>
+              <td>Claude Haiku 5.5</td>
+              <td>分類や抽出などの速く大量な処理</td>
+            </tr>
+            <tr>
+              <td>Claude Fable 5.2</td>
+              <td>Opus 5.6でeffortを上げても届かない難問</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        effortは思考量の設定です(low、medium、high、xhigh、max。アプリではxhighがExtra
+        highと表示されます)。上げるほど丁寧になる一方、時間と使用量が増えます。
+      </p>
+      <div class="dia" data-i="2"></div>
+      <h3 id="使用量を節約する">使用量を節約する</h3>
+      <ul>
+        <li>関連する作業は1つのタスクにまとめます。</li>
+        <li>無関係な作業は新しい会話にします。</li>
+        <li>短い回答で足りる時は、そう伝えます。</li>
+        <li>Settings › Usage で残量を確認します。</li>
+      </ul>
+
+      <h2 id="step-6-検証ループを組み込む">Step 6: 検証ループを組み込む</h2>
+      <p>
+        複数の開発者と公式ドキュメントが共通して重視するのが、<strong>Claude自身が合否を判定できる手段を渡すこと</strong>です。
+      </p>
+      <div class="dia" data-i="3"></div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>仕事</th>
+              <th>検証手段</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>コード</td>
+              <td>テスト、ビルド、リンター、型チェック</td>
+            </tr>
+            <tr>
+              <td>画面</td>
+              <td>プレビューのスクリーンショットとデザインの比較</td>
+            </tr>
+            <tr>
+              <td>集計</td>
+              <td>元データの件数や合計との照合</td>
+            </tr>
+            <tr>
+              <td>調査</td>
+              <td>主張ごとの出典URLと、確認できなかった点の一覧</td>
+            </tr>
+            <tr>
+              <td>文書</td>
+              <td>要件チェックリストとの突き合わせ</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="code">
+        <div class="bar">text<button type="button">コピー</button></div>
+        <pre><code>完了と報告する前に、実行したコマンド、その結果、<span class="k">確認</span>できなかった項目を示してください。
+「問題ないはず」という推測は、完了の根拠に<span class="k">しないでください</span>。
+</code></pre>
+      </div>
+      <p>
+        <strong>別の目で見る</strong>:
+        重要な成果物は、新しい会話やセッションに「厳しいレビュアー」として確認させます。作った本人の文脈を引き継がないことに意味があります。
+      </p>
+
+      <h2 id="step-7-codeタブを使いこなす">Step 7: Codeタブを使いこなす</h2>
+      <h3 id="7-1-権限モード">7-1. 権限モード</h3>
+      <p>
+        入力欄下のモードセレクタ、または
+        <code>Cmd/Ctrl + Shift + M</code>
+        で切り替えます。デスクトップでは、ターミナル版の<code>Shift+Tab</code>による切り替えは使えません。
+      </p>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>モード</th>
+              <th>動作</th>
+              <th>使いどころ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Manual</td>
+              <td>編集とコマンドの前に確認</td>
+              <td>本番に近いコード、初めてのリポジトリ</td>
+            </tr>
+            <tr>
+              <td>Accept edits</td>
+              <td>編集と一部のファイル操作は自動</td>
+              <td>承認済み計画の実装</td>
+            </tr>
+            <tr>
+              <td>Plan</td>
+              <td>調査して計画を提示してから着手</td>
+              <td>複雑な変更の入口</td>
+            </tr>
+            <tr>
+              <td>Auto</td>
+              <td>定型の確認を省き、安全分類器が操作を点検</td>
+              <td>範囲と検証が明確な長い作業</td>
+            </tr>
+            <tr>
+              <td>Bypass permissions</td>
+              <td>ほとんどの確認を省略</td>
+              <td>隔離されたコンテナやVMに限る</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <strong>定番の流れ</strong>: Planで計画を固め、承認後にAccept editsかManualで実行します。
+      </p>
+      <p>
+        ローカルで選んだモードはフォルダごとに記憶されます。<strong>最初の送信前にモードを確認</strong>してください。
+      </p>
+      <h3 id="7-2-並列セッションとworktree">7-2. 並列セッションとworktree</h3>
+      <p>
+        Gitリポジトリでは、開始前に
+        <strong>Worktree</strong> をオンにすると、セッションごとに隔離された作業コピーができます。
+      </p>
+      <blockquote>
+        <p>
+          現行の<a href="https://code.claude.com/docs/en/desktop">デスクトップ版の公式ページ</a
+          >ではWorktreeは<strong>既定でオフ</strong>です。自動で作られると書いた資料もあるため、画面の設定を必ず確認してください。
+        </p>
+      </blockquote>
+      <div class="dia" data-i="4"></div>
+      <ul>
+        <li>同じファイルを触る作業は、並列にしないでください。</li>
+        <li>
+          <code>.env</code
+          >などGit管理外のファイルが必要なら、<code>.worktreeinclude</code>に指定します。
+        </li>
+        <li>アーカイブ前に、残したい変更はコミットし、Git管理外の必要ファイルは退避します。</li>
+        <li>レビューしきれる数から始めます。最初は2〜3本が目安です。</li>
+      </ul>
+      <div class="code">
+        <div class="bar">text<button type="button">コピー</button></div>
+        <pre><code><span class="c"># .worktreeinclude</span>
+<span class="s">.env</span>
+<span class="s">.env.local</span>
+</code></pre>
+      </div>
+      <h3 id="7-3-ペインとレビュー">7-3. ペインとレビュー</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>機能</th>
+              <th>操作(Windowsは Cmd を Ctrl に読み替え)</th>
+              <th>使い方</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>差分</td>
+              <td><code>Cmd+Shift+D</code></td>
+              <td>行にコメントし、<code>Cmd+Enter</code>でまとめて送る</td>
+            </tr>
+            <tr>
+              <td>ブラウザ</td>
+              <td><code>Cmd+Shift+B</code></td>
+              <td>開発中のアプリを確認</td>
+            </tr>
+            <tr>
+              <td>ターミナル</td>
+              <td><code>Ctrl+バッククォート</code></td>
+              <td>同じ作業ディレクトリでコマンド実行</td>
+            </tr>
+            <tr>
+              <td>サイドチャット</td>
+              <td><code>Cmd+;</code> または <code>/btw</code></td>
+              <td>本筋を汚さずに質問</td>
+            </tr>
+            <tr>
+              <td>表示の詳しさ</td>
+              <td><code>Ctrl+O</code></td>
+              <td>不可解な動作はVerboseで追跡</td>
+            </tr>
+            <tr>
+              <td>ショートカット一覧</td>
+              <td><code>Cmd+/</code></td>
+              <td>全操作の確認</td>
+            </tr>
+            <tr>
+              <td>コードレビュー</td>
+              <td><code>/code-review</code></td>
+              <td>コミット前の点検</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="7-4-プレビューの自動検証">7-4. プレビューの自動検証</h3>
+      <p>
+        <code>.claude/launch.json</code
+        >で開発サーバーの起動方法を固定します。<code>autoVerify</code>は既定で有効で、編集後に画面やエラーを確認します。
+      </p>
+      <div class="code">
+        <div class="bar">json<button type="button">コピー</button></div>
+        <pre><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"0.0.1"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"autoVerify"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"configurations"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"web"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"runtimeExecutable"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pnpm"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"runtimeArgs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"dev"</span><span class="p">],</span>
+<span class="w">      </span><span class="nt">"port"</span><span class="p">:</span><span class="w"> </span><span class="mi">3000</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"autoPort"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre>
+      </div>
+      <p>秘密情報はこのファイルに書かないでください。リポジトリにコミットされます。</p>
+      <h3 id="7-5-prと長時間作業">7-5. PRと長時間作業</h3>
+      <ul>
+        <li>
+          <strong>Auto-fix</strong>は失敗したCIへの対応を、<strong>Merge when ready</strong
+          >は自動マージを支援します。GitHub
+          CLI(<code>gh</code>)の認証が必要です。マージ条件はブランチ保護で担保してください。
+        </li>
+        <li>長い作業はCloud環境を選ぶと、アプリを閉じても継続します。</li>
+        <li>
+          別のセッションの状況は、「認証の改修はどのセッションで扱った?」のように聞けます。参照できるのはデスクトップアプリが動かすセッションだけで、クラウドやCLIのセッションは見えません。
+        </li>
+      </ul>
+
+      <h2 id="step-8-コネクタmcpスキルプラグイン">Step 8: コネクタ、MCP、スキル、プラグイン</h2>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>仕組み</th>
+              <th>役割</th>
+              <th>例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>コネクタ</td>
+              <td>外部サービスへの接続</td>
+              <td>メール、ドライブ、GitHub</td>
+            </tr>
+            <tr>
+              <td>ローカルMCP</td>
+              <td>PC上のツールやデータへの接続</td>
+              <td>社内CLI、ローカルDB</td>
+            </tr>
+            <tr>
+              <td>スキル</td>
+              <td>やり方の知識</td>
+              <td>レビュー手順、報告書の型</td>
+            </tr>
+            <tr>
+              <td>プラグイン</td>
+              <td>スキル、コネクタ、エージェントなどの束</td>
+              <td>チームの標準一式</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="8-1-権限は最小にする">8-1. 権限は最小にする</h3>
+      <p>
+        コネクタは、コネクタ画面の
+        <strong>Permissions</strong>
+        タブでツールごとに設定できます(段階的に展開中)。送信や削除の系統は
+        <strong>Always ask</strong>
+        にします。同じ情報や操作に届く別のツールがないかも確認してください。
+      </p>
+      <h3 id="8-2-ローカルmcpを追加する">8-2. ローカルMCPを追加する</h3>
+      <p>
+        <strong
+          >Settings › Desktop app › Extensions横の「Manage」› Local MCP servers › Edit
+          config</strong
+        >
+        で設定ファイルを開きます。組織の設定によっては Settings › Developer に表示されます。
+      </p>
+      <div class="code">
+        <div class="bar">json<button type="button">コピー</button></div>
+        <pre><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"filesystem"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"npx"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">        </span><span class="s2">"-y"</span><span class="p">,</span>
+<span class="w">        </span><span class="s2">"@modelcontextprotocol/server-filesystem"</span><span class="p">,</span>
+<span class="w">        </span><span class="s2">"--confine-roots"</span><span class="p">,</span>
+<span class="w">        </span><span class="s2">"/Users/johndoe/claude-work"</span>
+<span class="w">      </span><span class="p">]</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+      </div>
+      <ul>
+        <li>
+          <code>args</code>
+          の最後の値は例です。Claudeに許可する、既存の作業フォルダの絶対パスに置き換えます。<code
+            >--confine-roots</code
+          >
+          は、クライアント側のRootsで許可範囲が広がらないようにする指定です(<a
+            href="https://unpkg.com/@modelcontextprotocol/server-filesystem@2.5.0/README.md"
+            >README</a
+          >)。
+        </li>
+        <li>このファイルはアプリの設定も持つため、既存の内容を消さずに追記します。</li>
+        <li>
+          保存後は、ウィンドウを閉じるだけでなく<strong>アプリを終了して再起動</strong>します。
+        </li>
+        <li><code>npx</code>を使うにはNode.jsが必要です。</li>
+        <li>Windowsのパスは、バックスラッシュを二重にします。</li>
+        <li>ローカルMCPは、通常のプログラムと同じ権限で動きます。提供元を確認してください。</li>
+      </ul>
+      <h3 id="8-3-良いスキルを作る">8-3. 良いスキルを作る</h3>
+      <div class="code">
+        <div class="bar">markdown<button type="button">コピー</button></div>
+        <pre><code>---
+name: verify-change
+<span class="gu">description: コード変更後の検証手順。実装の完了を報告する前や、PR作成の前に使う。</span>
+<span class="gu">---</span>
+
+<span class="gh"># 変更の検証</span>
+
+<span class="k">1.</span> <span class="sb">`pnpm typecheck`</span> と <span class="sb">`pnpm test`</span> を実行する。
+<span class="k">2.</span> 画面の変更があれば、プレビューで対象画面を確認する。
+<span class="k">3.</span> 実行結果と未確認の項目を報告する。
+
+<span class="gu">## 落とし穴</span>
+<span class="k">-</span><span class="w"> </span>テストDBが古いと失敗する。`pnpm db:reset` の実行前には必ず確認を取る。
+</code></pre>
+      </div>
+      <ul>
+        <li><code>description</code>には「いつ使うか」を書きます。</li>
+        <li>一般常識は書かず、自分たち固有の判断と落とし穴を書きます。</li>
+        <li>長くなったら補足ファイルに分け、必要な時に読ませます。</li>
+        <li>1日に何度も繰り返す作業は、スキル化の候補です。</li>
+      </ul>
+
+      <h2 id="step-9-ブラウザとコンピュータ操作">Step 9: ブラウザとコンピュータ操作</h2>
+      <p>Claudeは正確な手段を優先します。コンピュータ操作は最も広く、最も遅い手段です。</p>
+      <div class="dia" data-i="5"></div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>手段</th>
+              <th>特徴</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>内蔵ブラウザ</td>
+              <td>個人のブラウザとは別のプロファイル。開発や検証向け</td>
+            </tr>
+            <tr>
+              <td>Claude in Chrome</td>
+              <td>自分のログイン状態を使う。権限が強いので対象を絞る</td>
+            </tr>
+            <tr>
+              <td>コンピュータ操作</td>
+              <td>ネイティブアプリ向け。Settings › Capabilities で有効化</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>コンピュータ操作の注意点は次のとおりです。</p>
+      <ul>
+        <li>
+          アプリの種類で操作範囲が固定されます。ブラウザと取引系は閲覧のみ、ターミナルとIDEはクリックのみ、その他の多くは全操作です。
+        </li>
+        <li>macOSではアクセシビリティと画面収録の許可が必要です。</li>
+        <li>バックグラウンド動作はmacOS 15以降と、Pro、Max、UltraのWindowsで使えます。</li>
+        <li>
+          接続フォルダの制限や削除保護は及びません。銀行や医療などのアプリはDenied
+          appsに登録します。
+        </li>
+      </ul>
+
+      <h2 id="step-10-定期タスクで自動化する">Step 10: 定期タスクで自動化する</h2>
+      <p>
+        Coworkの定期タスクはクラウドで実行され、PCが停止していても動きます。ローカルフォルダやローカルコネクタが必要な場合は別です。そのPCのアプリで、タスクの
+        <strong>Advanced settings › General › Require this computer</strong>
+        を設定し、実行時はPCとアプリを起動しておきます。
+      </p>
+      <p>
+        <strong>クラウドへ移したタスクの注意</strong>:
+        PCに保存されていたタスクをクラウドへ移すと、以後の実行では、承認モードに関係なく、タスクのフォルダ内のファイルの読み取り、変更、コマンドの実行が承認なしで行われます(<a
+          href="https://claude.com/docs/cowork/scheduled-tasks"
+          >公式の説明</a
+        >)。<a href="#11-1-承認モードを使い分ける">11-1</a
+        >のManualにしていても同じです。フォルダ内のファイルの操作で承認が必要なのは、削除だけです。アプリを開いている間に、自動で移ることもあります。タスクには、変更されてもよい専用のフォルダか、バックアップのあるフォルダだけを使ってください。
+      </p>
+      <div class="dia" data-i="6"></div>
+      <div class="code">
+        <div class="bar">text<button type="button">コピー</button></div>
+        <pre><code>毎週月曜に、指定のGitHubリポジトリの先週の変更を要約してください。
+参照するのはこのリポジトリだけです。
+出力は「主な変更」「リスク」「要判断事項」の3節。
+変更がなければ「変更なし」とだけ報告してください。
+投稿、送信、マージ、設定変更は<span class="k">しないでください</span>。
+</code></pre>
+      </div>
+      <p>使わなくなったタスクは停止か削除をします。結果はタスクの History で確認できます。</p>
+
+      <h2 id="step-11-安全に運用する">Step 11: 安全に運用する</h2>
+      <h3 id="11-1-承認モードを使い分ける">11-1. 承認モードを使い分ける</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>表示</th>
+              <th>動作</th>
+              <th>使いどころ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Manual</td>
+              <td>
+                操作の前に承認を求める。ただし、<strong>Always allow</strong>
+                にしたツールは承認済みとして扱われ、操作ごとの確認はない
+              </td>
+              <td>送信、購入、削除、機密、初めて使う道具</td>
+            </tr>
+            <tr>
+              <td>Auto</td>
+              <td>自動点検し、危険と判断した操作を止める</td>
+              <td>信頼できる範囲の通常作業</td>
+            </tr>
+            <tr>
+              <td>Skip all approvals(表示される場合)</td>
+              <td>自動点検なしで進む</td>
+              <td>対象すべてを完全に信頼できる場合だけ</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        毎回の承認が必要なツールは、コネクタの設定で
+        <strong>Always ask</strong> にします。Manualを選ぶだけでは、<strong>Always allow</strong>
+        のツールは止まりません。
+      </p>
+      <p>
+        Autoでも万能ではありません。コネクタで
+        <strong>Always allow</strong>
+        にしたツールは、破壊的と示されたものを除き、自動点検を受けません。
+      </p>
+      <h3 id="11-2-危険な組み合わせを避ける">11-2. 危険な組み合わせを避ける</h3>
+      <p>
+        開発者のSimon
+        Willisonは、次の3つがそろうとデータを盗まれ得ると指摘し、「致命的な三要素(lethal
+        trifecta)」と呼んでいます。
+      </p>
+      <div class="dia" data-i="7"></div>
+      <p>メール、Webページ、外部の文書は、すべて「信頼できない内容」になり得ます。</p>
+      <h3 id="11-3-チェックリスト">11-3. チェックリスト</h3>
+      <ul>
+        <li class="chk">
+          <input type="checkbox" /> 専用の作業フォルダだけを接続し、重要ファイルはバックアップした
+        </li>
+        <li class="chk">
+          <input type="checkbox" /> 認証情報や財務資料を、接続フォルダに置いていない
+        </li>
+        <li class="chk"><input type="checkbox" /> 送信、削除、購入の操作は承認制にした</li>
+        <li class="chk">
+          <input type="checkbox" /> 拡張機能、プラグイン、MCPは提供元と権限を確認した
+        </li>
+        <li class="chk">
+          <input type="checkbox" /> 頼んでいないファイルやサイトへのアクセスがないか見ている
+        </li>
+        <li class="chk"><input type="checkbox" /> 不審な挙動があれば、すぐ停止して報告する</li>
+      </ul>
+      <p>実行した操作の責任は利用者に残ります。</p>
+
+      <h2 id="step-12-トラブルを切り分ける">Step 12: トラブルを切り分ける</h2>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>症状</th>
+              <th>確認すること</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>ローカルファイルに届かない</td>
+              <td>アプリが起動中か、フォルダを接続したか</td>
+            </tr>
+            <tr>
+              <td>「Add folder」が押せない</td>
+              <td>ボタンにカーソルを合わせて理由を確認</td>
+            </tr>
+            <tr>
+              <td>MCPがFailed</td>
+              <td>サーバーを選び、エラーとView logsを確認。<code>npx</code>ならNode.js</td>
+            </tr>
+            <tr>
+              <td>MCPが一覧に出ない</td>
+              <td>JSONの書式を確認。<code>url</code>だけの項目はカスタムコネクタで追加</td>
+            </tr>
+            <tr>
+              <td>MCPはRunningだが使われない</td>
+              <td>会話の「+」メニューのスイッチ</td>
+            </tr>
+            <tr>
+              <td>使用量の消費が速い</td>
+              <td>会話の分割、effort、不要なコネクタを見直す</td>
+            </tr>
+            <tr>
+              <td>画面が不安定</td>
+              <td>Help › Troubleshooting › Clear Cache and Restart</td>
+            </tr>
+            <tr>
+              <td>古いサーバーへのSSHが失敗</td>
+              <td>DSAやDiffie-Hellmanの旧方式は、早ければ2027年1月4日から接続できなくなる可能性</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <strong>Reset App Data</strong> や
+        <strong>Delete Cowork Data</strong>
+        はデータを完全に削除します。先にほかの方法を試してください。
+      </p>
+
+      <h2 id="アンチパターンと上達ロードマップ">アンチパターンと上達ロードマップ</h2>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>アンチパターン</th>
+              <th>改善</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>「いい感じにして」と頼む</td>
+              <td>完了条件と検証方法を書く</td>
+            </tr>
+            <tr>
+              <td>CLAUDE.mdに何でも追記する</td>
+              <td>落とし穴に絞り、手順はスキルへ</td>
+            </tr>
+            <tr>
+              <td>1つの会話で別々の仕事を続ける</td>
+              <td>仕事ごとに分ける</td>
+            </tr>
+            <tr>
+              <td>最初から並列を大量に走らせる</td>
+              <td>レビューできる本数から増やす</td>
+            </tr>
+            <tr>
+              <td>同じファイルを並列で編集する</td>
+              <td>担当範囲を分ける</td>
+            </tr>
+            <tr>
+              <td>確認が面倒でBypassにする</td>
+              <td>権限ルールの整備か、隔離環境を使う</td>
+            </tr>
+            <tr>
+              <td>完了報告をそのまま信じる</td>
+              <td>証拠と差分を確認する</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>時期の目安</th>
+              <th>取り組むこと</th>
+              <th>到達点</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1週目</td>
+              <td>指示の整備、依頼の型、Planモード</td>
+              <td>手戻りが減る</td>
+            </tr>
+            <tr>
+              <td>2週目</td>
+              <td>CLAUDE.md、検証手段</td>
+              <td>証拠つきで完了する</td>
+            </tr>
+            <tr>
+              <td>3週目</td>
+              <td>スキル化、コネクタの権限整理</td>
+              <td>同じ説明をしなくて済む</td>
+            </tr>
+            <tr>
+              <td>4週目</td>
+              <td>worktreeの並列、定期タスク</td>
+              <td>安全に任せる範囲が広がる</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="補足-追加のベストプラクティスと根拠ソース">
+        補足: 追加のベストプラクティスと根拠ソース
+      </h2>
+      <h3 id="a-追加のベストプラクティス">A. 追加のベストプラクティス</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>実践</th>
+              <th>根拠</th>
+              <th>デスクトップ版での応用</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>複雑な作業は計画から始め、崩れたら再計画する</td>
+              <td>Boris Cherny(Claude Codeの開発者)</td>
+              <td>CodeのPlanモード</td>
+            </tr>
+            <tr>
+              <td>検証も計画に含める</td>
+              <td>Boris Cherny</td>
+              <td>依頼文の「検証」欄</td>
+            </tr>
+            <tr>
+              <td>間違いが起きたら指示ファイルに反映する</td>
+              <td>Boris Cherny</td>
+              <td>CLAUDE.mdを短く保ちながら更新</td>
+            </tr>
+            <tr>
+              <td>規則で縛りすぎず、判断の材料を渡す</td>
+              <td>Thariq Shihipar(Anthropic)</td>
+              <td>古い強調や重複した指示を削る</td>
+            </tr>
+            <tr>
+              <td>段階的開示を使う</td>
+              <td>Thariq Shihipar、Anthropic Engineering</td>
+              <td>スキルとファイル分割</td>
+            </tr>
+            <tr>
+              <td>並列エージェントは、部下を持つように管理する</td>
+              <td>Addy Osmani</td>
+              <td>担当範囲、完了条件、定期確認を決める</td>
+            </tr>
+            <tr>
+              <td>検証の証拠を完了の条件にする</td>
+              <td>Addy Osmani</td>
+              <td>テスト結果や画面の提示を必須に</td>
+            </tr>
+            <tr>
+              <td>致命的な三要素を同時に持たせない</td>
+              <td>Simon Willison</td>
+              <td>接続と権限の分離</td>
+            </tr>
+            <tr>
+              <td>長期作業は要約、メモ、サブエージェントで支える</td>
+              <td>Anthropic Engineering</td>
+              <td>引き継ぎファイルと<code>/compact</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        開発者の投稿には、ターミナル版や以前のモデルを前提にしたものがあります。操作方法はデスクトップ版の公式ドキュメントで読み替えてください。
+      </p>
+      <h3 id="b-公式ソース">B. 公式ソース</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>テーマ</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Codeタブのリファレンス</td>
+              <td>https://code.claude.com/docs/en/desktop</td>
+            </tr>
+            <tr>
+              <td>Claude Codeのベストプラクティス(日本語)</td>
+              <td>https://code.claude.com/docs/ja/best-practices</td>
+            </tr>
+            <tr>
+              <td>worktree</td>
+              <td>https://code.claude.com/docs/en/worktrees</td>
+            </tr>
+            <tr>
+              <td>Claude Codeの変更履歴</td>
+              <td>https://code.claude.com/docs/en/changelog</td>
+            </tr>
+            <tr>
+              <td>Coworkを始める(承認モード、指示、使用量)</td>
+              <td>
+                https://support.claude.com/en/articles/13345190-get-started-with-claude-cowork
+              </td>
+            </tr>
+            <tr>
+              <td>Web、デスクトップ、モバイルでのCowork</td>
+              <td>
+                https://support.claude.com/en/articles/15520349-use-claude-cowork-on-web-desktop-and-mobile
+              </td>
+            </tr>
+            <tr>
+              <td>Coworkを安全に使う</td>
+              <td>https://support.claude.com/en/articles/13364135-use-claude-cowork-safely</td>
+            </tr>
+            <tr>
+              <td>統合版(Team向け設定)</td>
+              <td>
+                https://support.claude.com/en/articles/18342806-set-up-and-manage-the-new-unified-claude-experience-for-your-team-organization
+              </td>
+            </tr>
+            <tr>
+              <td>定期タスク</td>
+              <td>https://claude.com/docs/cowork/scheduled-tasks</td>
+            </tr>
+            <tr>
+              <td>ローカルMCP</td>
+              <td>https://support.claude.com/en/articles/10949351</td>
+            </tr>
+            <tr>
+              <td>コンピュータ操作</td>
+              <td>https://support.claude.com/en/articles/14128542</td>
+            </tr>
+            <tr>
+              <td>インストールと更新</td>
+              <td>https://support.claude.com/en/articles/10065433</td>
+            </tr>
+            <tr>
+              <td>新しい画面</td>
+              <td>https://support.claude.com/en/articles/18694317</td>
+            </tr>
+            <tr>
+              <td>使用量のベストプラクティス</td>
+              <td>https://support.claude.com/en/articles/9797557-usage-limit-best-practices</td>
+            </tr>
+            <tr>
+              <td>Opus 5.6とSonnet 5.6</td>
+              <td>https://claude.com/changelog/claude-opus-5-6-and-sonnet-5-6</td>
+            </tr>
+            <tr>
+              <td>デスクトップ版の変更履歴</td>
+              <td>https://claude.com/docs/cowork/changelog</td>
+            </tr>
+            <tr>
+              <td>プロンプト設計</td>
+              <td>https://platform.claude.com/docs/en/build-with-claude/prompt-engineering</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="c-開発者と技術ブログ">C. 開発者と技術ブログ</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>著者</th>
+              <th>内容</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Boris Cherny</td>
+              <td>Claude Codeチームの使い方(2026年1月31日)</td>
+              <td>https://x.com/bcherny/status/2017742745365057733</td>
+            </tr>
+            <tr>
+              <td>Thariq Shihipar / Anthropic</td>
+              <td>Claude 5世代のコンテキスト設計</td>
+              <td>
+                https://claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models
+              </td>
+            </tr>
+            <tr>
+              <td>Anthropic Engineering</td>
+              <td>エージェントのコンテキスト設計</td>
+              <td>
+                https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+              </td>
+            </tr>
+            <tr>
+              <td>Addy Osmani</td>
+              <td>並列エージェントの管理(2026年1月8日)</td>
+              <td>https://addyosmani.com/blog/coding-agents-manager/</td>
+            </tr>
+            <tr>
+              <td>Addy Osmani</td>
+              <td>Agent Skills(2026年5月3日)</td>
+              <td>https://addyosmani.com/blog/agent-skills/</td>
+            </tr>
+            <tr>
+              <td>Simon Willison</td>
+              <td>致命的な三要素(2025年6月16日)</td>
+              <td>https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h3 id="d-二次情報参考">D. 二次情報(参考)</h3>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>内容</th>
+              <th>URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Thariqのスキル活用の知見(転載)</td>
+              <td>
+                https://github.com/shanraisshan/claude-code-best-practice/blob/main/tips/claude-thariq-tips-17-mar-26.md
+              </td>
+            </tr>
+            <tr>
+              <td>モデル選択の解説</td>
+              <td>https://www.velza.com/blog/claude-opus-5-6-what-changed/</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        モデルの使い分けの表は、上の解説と公開情報をもとにした出発点の目安です。実際の仕事で品質、時間、使用量を比べて決めてください。
+      </p>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.16.1/dist/mermaid.min.js"></script>
+    <script>
+      const D = [
+        'flowchart TD\n    A["やりたいこと"] --> B{"Gitリポジトリやコードを<br/>直接変更する?"}\n    B -->|はい| C["Code タブ"]\n    B -->|いいえ| D{"複数ステップの作業や<br/>ファイル生成がある?"}\n    D -->|はい| E["統合版Claude<br/>または Cowork"]\n    D -->|いいえ| F["通常の会話"]\n    C --> G{"アプリを閉じても<br/>続けたい?"}\n    G -->|はい| H["Cloud 環境"]\n    G -->|いいえ| I["Local または SSH 環境"]\n',
+        'flowchart TD\n    A["残しておきたい情報"] --> B{"ほぼ毎回必要?"}\n    B -->|はい| C{"特定のリポジトリだけ?"}\n    B -->|いいえ| D{"繰り返す手順や<br/>専門知識?"}\n    C -->|はい| E["CLAUDE.md"]\n    C -->|いいえ| F["Instructions for Claude"]\n    D -->|はい| G["スキル"]\n    D -->|いいえ| H["今回の依頼に添付"]\n',
+        'flowchart LR\n    A["mediumで開始"] --> B{"品質は十分?"}\n    B -->|はい| C["そのまま使う"]\n    B -->|いいえ| D["依頼と材料を見直す"]\n    D --> E["effortを1段上げる"]\n    E --> F{"まだ不足?"}\n    F -->|はい| G["上位モデルを試す"]\n    F -->|いいえ| C\n',
+        'flowchart TD\n    A["調査する"] --> B["計画を立てる<br/>検証方法も含める"]\n    B --> C{"人が計画を承認?"}\n    C -->|いいえ| B\n    C -->|はい| D["実装、作成する"]\n    D --> E["テストや照合を実行"]\n    E --> F{"合格?"}\n    F -->|いいえ| D\n    F -->|はい| G["証拠を提示させる"]\n    G --> H["人が差分と証拠を確認"]\n',
+        'flowchart TD\n    A["大きな目標"] --> B["独立した作業に分割"]\n    B --> C["セッション1<br/>機能追加 + Worktree"]\n    B --> D["セッション2<br/>テスト整備 + Worktree"]\n    B --> E["セッション3<br/>調査のみ"]\n    C --> F["差分レビュー"]\n    D --> F\n    E --> F\n    F --> G["順番にマージして再テスト"]\n',
+        'flowchart TD\n    A["外部の操作が必要"] --> B{"コネクタがある?"}\n    B -->|はい| C["コネクタ"]\n    B -->|いいえ| D{"コマンドで可能?"}\n    D -->|はい| E["シェル"]\n    D -->|いいえ| F{"Web上の作業?"}\n    F -->|はい| G["内蔵ブラウザ<br/>または Claude in Chrome"]\n    F -->|いいえ| H["コンピュータ操作"]\n',
+        'flowchart LR\n    A["手動で1回実行"] --> B["結果を確認して<br/>指示を修正"]\n    B --> C["読み取り中心で定期化"]\n    C --> D["履歴を毎回点検"]\n    D --> E{"安定した?"}\n    E -->|いいえ| B\n    E -->|はい| F["必要な権限だけ追加"]\n',
+        'flowchart TD\n    A["非公開データへのアクセス"] --> D{"3つが同時にそろう?"}\n    B["信頼できない内容の読み込み"] --> D\n    C["外部への送信手段"] --> D\n    D -->|はい| E["危険: どれか1つを外す"]\n    D -->|いいえ| F["リスクは下がるが監視は続ける"]\n',
+      ];
+      document.querySelectorAll('.bar button').forEach(
+        (b) =>
+          (b.onclick = () =>
+            navigator.clipboard
+              .writeText(b.closest('.code').querySelector('code').textContent)
+              .then(
+                () => (b.textContent = 'コピーしました'),
+                () => (b.textContent = '選択してコピー'),
+              )),
+      );
+      const L = [...document.querySelectorAll('nav a')],
+        H = L.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+      function spy() {
+        let n = 0;
+        H.forEach((h, i) => {
+          if (h.getBoundingClientRect().top < innerHeight * 0.25) n = i;
+        });
+        L.forEach((a, i) => a.classList.toggle('on', i == n));
+      }
+      addEventListener('scroll', spy, { passive: true });
+      spy();
+      (async () => {
+        const els = [...document.querySelectorAll('.dia')];
+        if (!window.mermaid) {
+          els.forEach(
+            (e) =>
+              (e.textContent =
+                '図を読み込めませんでした。インターネット接続を確認して再読み込みしてください。'),
+          );
+          return;
+        }
+        await document.fonts.ready;
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'base',
+          themeVariables: {
+            fontSize: '16px',
+            fontFamily: 'Noto Sans JP, sans-serif',
+            primaryColor: '#eaf5f5',
+            primaryBorderColor: '#0a6a72',
+            primaryTextColor: '#17222e',
+            lineColor: '#516173',
+          },
+          flowchart: { useMaxWidth: false },
+        });
+        for (const e of els) {
+          const { svg } = await mermaid.render('m' + e.dataset.i, D[e.dataset.i]);
+          e.innerHTML = svg;
+        }
+      })();
+    </script>
+  </body>
+</html>
