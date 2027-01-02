@@ -595,6 +595,41 @@ class TestOpenAI:
         assert (model.price_in, model.price_out) == (openai._FALLBACKS[name] if is_unit else (3.10, 15.10))
         assert model.scrape_status == ("fallback" if is_unit else "success")
 
+    # 標準の単位の後ろにある、別のセルやブロックの語を、単位の続きと読まないこと。
+    @pytest.mark.parametrize("note", ["", "<sup>1</sup>"])
+    @pytest.mark.parametrize("text", ["Image input supported", "Requests", "B", "onth"])
+    @pytest.mark.parametrize(
+        "row",
+        [
+            "<tr><td>{name}</td><td>{field} / 1M{note}</td><td>{text}</td></tr>",
+            "<tr><td>{name}</td><th>{field} / 1M{note}</th><th>{text}</th></tr>",
+            "<div><div>{name} {field} / 1M{note}</div><div>{text}</div></div>",
+            "<dl><dt>{name}</dt><dd>{field} / 1M{note}</dd><dd>{text}</dd></dl>",
+        ],
+        ids=["td", "th", "div", "dd"],
+    )
+    def test_unit_does_not_continue_into_the_next_cell_or_block(self, row, text, note):
+        name = "GPT-6.2 Sol"
+        page = "".join(
+            row.format(name=name, field=field, note=note, text=text) for field in ("Input: $3.10", "Output: $15.10")
+        )
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (3.10, 15.10)
+        assert model.scrape_status == "success"
+
+    # 同じセルの中なら、インラインのタグを挟んでも単位の続きと読むこと。
+    @pytest.mark.parametrize("unit", ["1M <b>images</b>", "1M<span> images</span>", "1M<sup>1</sup> <b>images</b>", "1<b>M</b>B"])
+    def test_unit_continues_across_inline_tags_in_a_cell(self, unit):
+        name = "GPT-6.2 Sol"
+        page = "".join(
+            f"<tr><td>{name}</td><td>{field} / {unit}</td><td>Text</td></tr>" for field in ("Input: $3.10", "Output: $15.10")
+        )
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
     # 標準の単位に注記が付いていても、後ろのラベルが別の欄を指す価格は採用しないこと。
     @pytest.mark.parametrize("note", ["", "<sup>1</sup>", "<sup>b</sup>", "<sup><a>b</a></sup>", "<sup>b,c</sup>", "<sup>*</sup>"])
     def test_label_after_annotated_unit_names_the_field(self, note):

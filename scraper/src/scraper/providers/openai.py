@@ -44,13 +44,17 @@ _FIELD_HEADING = (
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
 # 標準とは別単価の区分。
 _TIER = r"\b(?:batch|flex|priority)\b"
+_BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
+# 単位の表記は、セルとブロックの区切りを越えて続かない。その中だけを読む、タグと、空白とタグの並び。
+_UNIT_TAG = rf"(?!{_BLOCK_TAG}|</?(?:t[dh]|dd)\b)<[^<>]*>"
+_UNIT_GAP = rf"(?:\s|&nbsp;|{_UNIT_TAG})*"
 # 単位に付く上付きの注記の、番号・1 文字・記号と、その並び（"1M<sup>b</sup>" の b・"1M<sup>1,2</sup>" の 1,2）。
-_NOTE_REF = rf"(?:\d+|[a-z]|[*†‡])(?:{_SP},{_SP}(?:\d+|[a-z]|[*†‡]))*(?=\s*<)"
+_NOTE_REF = rf"(?:\d+|[a-z]|[*†‡])(?:{_UNIT_GAP},{_UNIT_GAP}(?:\d+|[a-z]|[*†‡]))*(?=\s*<)"
 # 100 万トークン単位（"1M" / "million" / "MTok" / "1,000,000"）。文字数や画像の 100 万単位は含めない。
 # "<b>m</b>inute" のように、タグで分かれた単位名の m は含めない。"1M<sup>b</sup>" の b は注記で、MB の一部ではない。
 _PER_MILLION = (
-    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?(?!(?:<[^<>]*>)+(?:inute|onth)|(?:<(?!sup\b)[^<>]*>)+b\b)|1,?000,?000)\b"
-    rf"(?!{_SP}(?:{_NOTE_REF}{_SP})?(?:char|image|pixel|request|call|quer|page|second|minute))"
+    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?(?!(?:{_UNIT_TAG})+(?:inute|onth)|(?:(?!<sup\b){_UNIT_TAG})+b\b)|1,?000,?000)\b"
+    rf"(?!{_UNIT_GAP}(?:{_NOTE_REF}{_UNIT_GAP})?(?:char|image|pixel|request|call|quer|page|second|minute))"
 )
 # それ以外の単位（"/ 1K" / "per token" / "/ image" など）。"input / output" のような区切りの `/` は単位ではない。
 _PER_OTHER = rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
@@ -66,7 +70,6 @@ _NOT_OUTPUT = rf"\b(?:input|cached?)\b|{_TIER}|{_LABEL_UNIT}"
 _OUTPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_OUTPUT}")
 # 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
 # ブロックの先頭からモデル名までを、別モデル名とブロックの区切りを挟まずに読む。
-_BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
 _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_LABEL_UNIT}")
