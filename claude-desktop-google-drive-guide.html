@@ -2382,7 +2382,12 @@
         const menuBtn = document.getElementById('menu');
         const closeBtn = document.getElementById('toc-close');
         const backdrop = document.getElementById('nav-backdrop');
-        const mainEl = document.getElementById('main-content');
+        // 目次を開いている間、フォーカスが移らないようにする、目次の外の要素。
+        const outside = [
+          document.querySelector('.skip-link'),
+          menuBtn,
+          document.getElementById('main-content'),
+        ];
         const mq = window.matchMedia('(max-width: 900px)');
 
         const setOpen = (open) => {
@@ -2392,8 +2397,10 @@
           backdrop.classList.toggle('open', active);
           menuBtn.setAttribute('aria-expanded', String(active));
           menuBtn.setAttribute('aria-label', active ? '目次を閉じる' : '目次を開く');
+          outside.forEach((el) => {
+            el.inert = active;
+          });
           if (isMobile) {
-            mainEl.inert = active;
             if (active) {
               toc.setAttribute('role', 'dialog');
               toc.setAttribute('aria-modal', 'true');
@@ -2403,7 +2410,6 @@
               toc.removeAttribute('aria-modal');
             }
           } else {
-            mainEl.inert = false;
             toc.removeAttribute('role');
             toc.removeAttribute('aria-modal');
           }

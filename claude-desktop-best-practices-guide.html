@@ -1200,6 +1200,21 @@ description: 週次報告を作成するときに使う手順。
         >
       </p>
       <p>
+        <strong>登録する前に、使うコネクタのツールの権限も確認してください。</strong> ツールが
+        <strong>Always ask</strong>
+        の場合や、組織が承認を必須にしている場合、定期タスクは回答を待って止まるか、そのツールを使わずに終わることがあります。<a
+          class="cite"
+          href="#refs"
+          >[S21]</a
+        >
+        次の例では、Slackの読み取りツールの権限を確認します。承認が必要な設定なら、登録後に一度手動で実行し、<strong>読み取りのツールだけ</strong>に
+        <strong>Allow for all scheduled runs</strong>
+        を選びます。組織が承認を必須にしているツールでは選べないため、承認できる時間に実行してください。
+      </p>
+      <p>
+        実行後は、結果が出たことだけでなく、結果を開いて<strong>Slackを実際に読み取れたこと</strong>も確かめてください。
+      </p>
+      <p>
         従来の画面では <strong>Scheduled</strong> → <strong>New task</strong> →
         <strong>Create with Claude</strong> で依頼します。<a class="cite" href="#refs">[S21]</a>
       </p>
