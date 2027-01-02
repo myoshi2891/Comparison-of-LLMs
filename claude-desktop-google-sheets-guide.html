@@ -1,0 +1,1761 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>デスクトップ版 Claude × Google スプレッドシート 実践ガイド(初学者向け)</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css"
+    />
+    <style>
+      :root {
+        --bg: #f4f7f5;
+        --card: #fff;
+        --ink: #1f2933;
+        --line: #dbe4de;
+        --acc: #17734a;
+        --acc-d: #0f5436;
+        --soft: #eaf5ee;
+        --head: #f7fbf8;
+        --shadow: 0 1px 2px rgba(23, 60, 40, 0.06), 0 4px 14px rgba(23, 60, 40, 0.06);
+        --link: #2c46a8;
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          1rem/1.85 'Noto Sans JP',
+          sans-serif;
+      }
+      a {
+        color: var(--link);
+      }
+      nav {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 290px;
+        overflow: auto;
+        background: var(--card);
+        border-right: 1px solid var(--line);
+        padding: 16px 12px;
+        box-shadow: var(--shadow);
+      }
+      nav a {
+        display: block;
+        padding: 7px 10px;
+        margin: 1px 0;
+        color: var(--ink);
+        text-decoration: none;
+        border-left: 3px solid transparent;
+        border-radius: 0 8px 8px 0;
+        font-size: 0.95rem;
+        line-height: 1.6;
+        transition: background 0.15s;
+      }
+      nav a:hover {
+        background: var(--soft);
+      }
+      nav a.on {
+        border-left-color: var(--acc);
+        background: var(--soft);
+        color: var(--acc-d);
+        font-weight: 700;
+      }
+      main {
+        margin-left: 290px;
+        min-width: 0;
+      }
+      header,
+      section {
+        padding: 36px clamp(20px, 3.5vw, 56px);
+        overflow-wrap: break-word;
+      }
+      section {
+        margin: 20px clamp(12px, 2vw, 32px);
+        padding: 32px clamp(20px, 2.5vw, 44px);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        box-shadow: var(--shadow);
+      }
+      section > :last-child {
+        margin-bottom: 0;
+      }
+      header {
+        border-bottom: 3px solid var(--acc);
+        background:
+          radial-gradient(circle at 92% 0%, rgba(23, 115, 74, 0.14), transparent 45%),
+          linear-gradient(135deg, var(--head), var(--soft));
+      }
+      h1,
+      h2,
+      h3,
+      h4 {
+        font-family: 'Noto Serif JP', serif;
+        line-height: 1.45;
+      }
+      h1 {
+        font-size: 2.1rem;
+        margin: 0 0 16px;
+        color: var(--acc-d);
+        letter-spacing: 0.01em;
+      }
+      h2 {
+        font-size: 1.6rem;
+        border-bottom: 2px solid var(--line);
+        position: relative;
+        padding-bottom: 8px;
+        margin-top: 0;
+      }
+      h2::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        bottom: -2px;
+        width: 88px;
+        height: 2px;
+        background: var(--acc);
+      }
+      h3 {
+        font-size: 1.25rem;
+        margin-top: 32px;
+        padding-left: 12px;
+        border-left: 4px solid var(--acc);
+      }
+      h4 {
+        font-size: 1.05rem;
+      }
+      .step {
+        font-family: 'Noto Sans JP', sans-serif;
+        font-size: 1rem;
+        background: var(--acc);
+        color: var(--bg);
+        padding: 2px 12px;
+        border-radius: 4px;
+        margin-right: 10px;
+        white-space: nowrap;
+      }
+      blockquote {
+        margin: 16px 0;
+        padding: 4px 18px;
+        background: var(--soft);
+        border-left: 4px solid var(--acc);
+        border-radius: 0 10px 10px 0;
+      }
+      .tw {
+        overflow-x: auto;
+        margin: 16px 0;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        min-width: 480px;
+        background: var(--card);
+      }
+      tbody tr:nth-child(even) td {
+        background: var(--head);
+      }
+      tbody tr:hover td {
+        background: var(--soft);
+      }
+      .tw tr > :first-child {
+        border-left: 0;
+      }
+      .tw tr > :last-child {
+        border-right: 0;
+      }
+      .tw thead tr:first-child > * {
+        border-top: 0;
+      }
+      .tw tbody tr:last-child > * {
+        border-bottom: 0;
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        padding: 8px 12px;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      th {
+        background: var(--soft);
+        color: var(--acc-d);
+        white-space: nowrap;
+      }
+      code {
+        font-size: 1em;
+        background: var(--soft);
+        padding: 0 4px;
+        border-radius: 3px;
+        overflow-wrap: anywhere;
+      }
+      .cb {
+        margin: 16px 0;
+        background: #282c34;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: var(--shadow);
+      }
+      .cbh {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 12px;
+        color: #c9d1e0;
+        border-bottom: 1px solid #454b57;
+      }
+      button {
+        font: inherit;
+        font-size: 1rem;
+        cursor: pointer;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--card);
+        color: var(--ink);
+        padding: 2px 12px;
+      }
+      pre {
+        margin: 0;
+        overflow-x: auto;
+      }
+      pre code,
+      pre code.hljs {
+        display: block;
+        padding: 14px;
+        background: #282c34;
+        color: #abb2bf;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 700;
+      }
+      .diagram {
+        display: flex;
+        justify-content: safe center;
+        overflow-x: auto;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        padding: 16px;
+        margin: 16px 0;
+        min-width: 0;
+      }
+      .diagram svg {
+        flex-shrink: 0;
+        max-width: none !important;
+      }
+      .sr-only {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      [role='region']:focus-visible {
+        outline: 3px solid var(--acc);
+        outline-offset: 2px;
+      }
+      .mermaidTooltip {
+        font-size: 1rem !important;
+      }
+      li:has(input) {
+        list-style: none;
+      }
+      input {
+        width: 1.1rem;
+        height: 1.1rem;
+        font-size: 1rem;
+        accent-color: var(--acc);
+      }
+      input:checked + span {
+        text-decoration: line-through;
+        opacity: 0.65;
+      }
+      #menu {
+        display: none;
+      }
+      @media (max-width: 860px) {
+        nav {
+          transform: translateX(-100%);
+          visibility: hidden;
+          pointer-events: none;
+          z-index: 5;
+          padding-top: 64px;
+        }
+        nav.open {
+          transform: none;
+          visibility: visible;
+          pointer-events: auto;
+        }
+        main {
+          margin-left: 0;
+        }
+        #menu {
+          display: block;
+          position: fixed;
+          top: 10px;
+          right: 10px;
+          z-index: 6;
+        }
+        header {
+          padding-top: 60px;
+        }
+        header {
+          padding-left: 18px;
+          padding-right: 18px;
+        }
+        section {
+          margin: 12px 8px;
+          padding: 22px 16px;
+        }
+        h1 {
+          font-size: 1.5rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sr-only" id="copy-status" role="status"></div>
+    <button
+      id="menu"
+      type="button"
+      aria-controls="toc"
+      aria-expanded="false"
+      aria-label="目次を開く"
+    >
+      目次
+    </button>
+    <nav id="toc">
+      <a href="#s1">1. まず全体像をつかむ</a><a href="#s2">2. 事前準備</a
+      ><a href="#s3">3. 接続する(STEP 1〜3)</a><a href="#s4">4. 練習用シートを作る(STEP 4)</a
+      ><a href="#s5">5. 基本の使い方(STEP 5〜8)</a
+      ><a href="#s6">6. コピペで使える指示文テンプレート</a
+      ><a href="#s7">7. 安全に使うための必須知識</a><a href="#s8">8. 困ったときの対処</a
+      ><a href="#s9">9. 中級者向けの選択肢</a
+      ><a href="#s10">10. 著名な開発者・研究者に学ぶ補足ベストプラクティス</a
+      ><a href="#s11">11. チェックリスト</a><a href="#s12">12. 参考ソース一覧</a>
+    </nav>
+    <main>
+      <header>
+        <h1>デスクトップ版 Claude × Google スプレッドシート 実践ガイド(初学者向け)</h1>
+        <blockquote>
+          <p>
+            <strong>情報の基準日:2027年1月1日</strong>
+            画面の名称、対応プラン、ベータ版の扱いは変わることがあります。手元の画面と違う場合は、<a
+              href="#s12"
+              >参考ソース</a
+            >の公式ページを優先してください。
+          </p>
+        </blockquote>
+      </header>
+      <section id="s1">
+        <h2>1. まず全体像をつかむ</h2>
+        <h3>1.1 できること</h3>
+        <ul>
+          <li>日本語で依頼して、新しいスプレッドシートを作る</li>
+          <li>既存のシートを読み取り、要約や分析をする</li>
+          <li>数式を作る、直す、意味を説明してもらう</li>
+          <li>表記ゆれや日付形式をそろえる</li>
+          <li>Claude が編集する様子を見ながら、自分も同じファイルを同時に編集する</li>
+        </ul>
+        <h3>1.2 連携方法は1つではない</h3>
+        <p>
+          「Claude
+          とスプレッドシートの連携」には複数の方法があります。混同すると設定で迷うので、最初に区別しましょう。
+        </p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>方法</th>
+                <th>使う場所</th>
+                <th>できること</th>
+                <th>向いている人</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Google Sheets コネクタ</strong>(本資料の中心)</td>
+                <td>Claude デスクトップアプリのチャット</td>
+                <td>シートの作成と編集。条件がそろえば横のペインにシートが表示される</td>
+                <td>まず始めたい初学者</td>
+              </tr>
+              <tr>
+                <td><strong>Google Drive コネクタ</strong></td>
+                <td>同上</td>
+                <td>ファイルの検索、読み取り、アップロード。Sheets は読み取り(テキストのみ)</td>
+                <td>複数ファイルを探して参照したい人</td>
+              </tr>
+              <tr>
+                <td><strong>Claude for Google Workspace</strong>(アドオン、ベータ)</td>
+                <td>Google スプレッドシートのサイドバー</td>
+                <td>開いているファイルを直接編集。ピボットテーブルやグラフの作成</td>
+                <td>1つのシートを深く作り込む人(有料プラン)</td>
+              </tr>
+              <tr>
+                <td><strong>Google 公式 Sheets MCP サーバー</strong></td>
+                <td>Claude のカスタムコネクタ</td>
+                <td>値や数式の更新、行の追加などを API 経由で実行</td>
+                <td>Google Cloud の設定ができる人</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <blockquote>
+          <p>
+            <strong>混同注意</strong>:「Claude Sheets」は Claude
+            の中に組み込まれた別の表計算機能で、Google
+            スプレッドシートではありません。2026年12月17日に一般提供となり、無料プランを含む全プランに順次展開されています。
+          </p>
+        </blockquote>
+        <p>
+          Docs、Sheets、Slides の各コネクタとアドオンは、2026年10月にベータとして発表されました。
+        </p>
+        <h3>1.3 どれを選ぶか</h3>
+        <div class="diagram" data-i="0"></div>
+      </section>
+      <section id="s2">
+        <h2>2. 事前準備</h2>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>必要なもの</th>
+                <th>補足</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Claude アカウント</td>
+                <td>Google Workspace 系コネクタは公式ヘルプ上、幅広いユーザーが対象です</td>
+              </tr>
+              <tr>
+                <td>Claude デスクトップアプリ</td>
+                <td>最新版に更新しておきます</td>
+              </tr>
+              <tr>
+                <td>Google アカウント</td>
+                <td>仕事用の場合は、管理者の許可が必要なことがあります</td>
+              </tr>
+              <tr>
+                <td>内蔵ブラウザ(推奨)</td>
+                <td>
+                  横のペインでシートを表示するために必要です。Pro、Max、Ultra、Team、Enterprise
+                  で提供されています
+                </td>
+              </tr>
+              <tr>
+                <td>練習用のシート</td>
+                <td>本番データでいきなり試さないでください</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>無料プランの方へ</strong
+          >:内蔵ブラウザの提供対象は有料プランです。ペインが出ない場合は、チャットに表示されるファイルカードの「Open
+          in Google」から普段のブラウザで開いてください。
+        </p>
+        <p>
+          <strong>Team / Enterprise の方へ</strong>:Owner
+          が組織レベルでコネクタを有効化していないと、個人では接続できません。
+        </p>
+      </section>
+      <section id="s3">
+        <h2>3. 接続する(STEP 1〜3)</h2>
+        <blockquote>
+          <p>
+            画面の項目名は英語表記で記載しています。表示言語や組織の設定で異なることがあります。
+          </p>
+        </blockquote>
+        <h3><b class="step">STEP 1</b>コネクタを追加する</h3>
+        <ol>
+          <li>Claude デスクトップアプリを開きます。</li>
+          <li>
+            <strong>Plugins</strong> ページ(claude.ai/plugins)を開きます。組織によっては
+            <strong>Customize → Connectors</strong> です。
+          </li>
+          <li>
+            次のコネクタを検索し、<strong>Add</strong> または <strong>Connect</strong> を押します。
+            <ul>
+              <li><strong>Google Sheets</strong>(作成と編集)</li>
+              <li><strong>Google Drive</strong>(検索と読み取り。任意ですが推奨)</li>
+            </ul>
+          </li>
+          <li>Google のログイン画面で、使うアカウントを選んで許可します。</li>
+        </ol>
+        <p>
+          Sheets と Drive
+          は<strong>別々のコネクタ</strong>です。片方をつないでも、もう片方は有効になりません。
+        </p>
+        <h3><b class="step">STEP 2</b>チャットで有効にする</h3>
+        <ol>
+          <li>入力欄の <strong>+</strong> を押します。</li>
+          <li>
+            <strong>Plugins → Connectors</strong> を開きます(環境により
+            <strong>Connectors</strong>)。
+          </li>
+          <li><strong>Google Sheets</strong>(必要に応じて Google Drive)をオンにします。</li>
+        </ol>
+        <p>使わないコネクタはオフにすると、意図しない操作を防げます。</p>
+        <h3><b class="step">STEP 3</b>内蔵ブラウザをオンにする(ペイン表示)</h3>
+        <ol>
+          <li><strong>Settings</strong> を開きます。</li>
+          <li>
+            <strong>Capabilities → Where Claude works</strong> の
+            <strong>Preferred browser</strong> で
+            <strong>Built-in browser</strong> を選びます。古い画面では
+            <strong>Settings → Cowork</strong> にあります。
+          </li>
+          <li>
+            ペインで Google
+            へのログインを求められたら、<strong>コネクタに接続したものと同じアカウント</strong>でログインします。
+          </li>
+        </ol>
+        <p>
+          この項目は、有料プランで選べるブラウザが複数ある場合に表示されます。
+          設定項目が見当たらない場合は、プランや組織の制限を確認してください。
+        </p>
+      </section>
+      <section id="s4">
+        <h2>4. 練習用シートを作る(STEP 4)</h2>
+        <p>AI に正しく読ませるコツは、<strong>データの形を整えること</strong>です。</p>
+        <h3>4.1 表の形の原則</h3>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>原則</th>
+                <th>良い例</th>
+                <th>避けたい例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>見出しは1行</td>
+                <td><code>日付</code>, <code>担当者</code>, <code>数量</code></td>
+                <td>2段組みの見出し</td>
+              </tr>
+              <tr>
+                <td>1行は1件のデータ</td>
+                <td>1注文で1行</td>
+                <td>1行に複数の注文</td>
+              </tr>
+              <tr>
+                <td>1セルに1つの値</td>
+                <td>数量 <code>10</code></td>
+                <td><code>10個(予約)</code></td>
+              </tr>
+              <tr>
+                <td>日付の形式を統一</td>
+                <td><code>2026-12-01</code></td>
+                <td><code>12/1</code> と <code>R8.12.1</code> の混在</td>
+              </tr>
+              <tr>
+                <td>セル結合を使わない</td>
+                <td>値を各行に入力</td>
+                <td>担当者名を縦に結合</td>
+              </tr>
+              <tr>
+                <td>色を情報にしない</td>
+                <td><code>状態</code> 列を作る</td>
+                <td>赤いセルは未払い</td>
+              </tr>
+              <tr>
+                <td>元データと集計を分ける</td>
+                <td><code>raw</code> と <code>summary</code> タブ</td>
+                <td>元データの下に合計行</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>4.2 サンプルデータ</h3>
+        <p>新しいスプレッドシート「Claude練習_売上」を作り、次の3つのタブを用意します。</p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>タブ名</th>
+                <th>役割</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>raw</code></td>
+                <td>元データ。原則として上書きしない</td>
+              </tr>
+              <tr>
+                <td><code>summary</code></td>
+                <td>集計と確認</td>
+              </tr>
+              <tr>
+                <td><code>README</code></td>
+                <td>列の意味、単位、ルールのメモ</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <code>raw</code> タブの A1 に、次の CSV を貼り付けます。貼り付け後に
+          <strong>データ → テキストを列に分割</strong> を実行してください。
+        </p>
+        <div class="cb">
+          <div class="cbh"><span>csv</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-csv">日付,担当者,商品,カテゴリ,数量,単価
+2026-12-01,佐藤,ノートA,文具,10,200
+2026-12-02,鈴木,ボールペン,文具,25,120
+2026-12-03,佐藤,マウス,PC周辺,3,1800
+2026-12-05,高橋,キーボード,PC周辺,2,4500
+2026-12-08,鈴木,ノートA,文具,15,200
+2026-12-10,高橋,コーヒー豆,食品,4,1500
+2026-12-12,佐藤,緑茶,食品,12,150
+2026-12-15,鈴木,マウス,PC周辺,5,1800
+2026-12-18,高橋,ボールペン,文具,40,120
+2026-12-22,佐藤,コーヒー豆,食品,2,1500
+</code></pre>
+        </div>
+        <p><code>README</code> タブには、次のように書いておきます。</p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>列</th>
+                <th>意味</th>
+                <th>ルール</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>日付</td>
+                <td>注文日</td>
+                <td>YYYY-MM-DD</td>
+              </tr>
+              <tr>
+                <td>担当者</td>
+                <td>販売担当</td>
+                <td>姓のみ</td>
+              </tr>
+              <tr>
+                <td>数量</td>
+                <td>販売個数</td>
+                <td>1以上の整数</td>
+              </tr>
+              <tr>
+                <td>単価</td>
+                <td>税込単価</td>
+                <td>円</td>
+              </tr>
+              <tr>
+                <td>売上</td>
+                <td>数量 × 単価</td>
+                <td>数式で計算し、手入力しない</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section id="s5">
+        <h2>5. 基本の使い方(STEP 5〜8)</h2>
+        <h3>基本の流れ</h3>
+        <div class="diagram" data-i="1"></div>
+
+        <h3><b class="step">STEP 5</b>最初は「読むだけ」</h3>
+        <p>シートの URL をコピーしてチャットに貼り、次のように依頼します。</p>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">このスプレッドシートを読んでください。まだ何も変更しないでください。
+(ここにシートのURL)
+
+次の3点を教えてください。
+1. タブの一覧と、それぞれの役割
+2. raw タブの列名、データ件数、各列のデータ型
+3. 表記ゆれ、空白セル、日付形式の乱れなどの問題点
+</code></pre>
+        </div>
+        <p>
+          <strong>確認ポイント</strong
+          >:件数が10件、列が6つと認識されていれば正常です。違う場合は、この時点で貼り付け方を直します。
+        </p>
+        <h3><b class="step">STEP 6</b>計画を確認してから編集する</h3>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">raw タブに「売上」列を追加し、summary タブにカテゴリ別の集計を作りたいです。
+
+まず、次の内容を箇条書きで提示してください。まだ編集しないでください。
+- 変更するタブとセル範囲
+- 使う数式
+- 既存データへの影響
+- 結果が正しいことを確かめる方法
+</code></pre>
+        </div>
+        <p>
+          内容に納得したら「この計画の1番目だけ実行してください」と依頼します。<strong>一度に全部を任せず、1ステップずつ</strong>進めるのがコツです。
+        </p>
+        <p>
+          編集の前に、<strong>ファイル → 変更履歴 → 現在の版に名前を付ける</strong>
+          で「Claude編集前」と保存しておくと、安心して戻せます。
+        </p>
+        <h3><b class="step">STEP 7</b>値ではなく数式で作ってもらう</h3>
+        <p>
+          Claude
+          には「計算結果の数値を直接書き込まず、数式を入れてください」と伝えます。数式なら、元データが変わっても結果が更新され、計算の根拠も後から追えます。
+        </p>
+        <p>
+          <strong>売上列</strong>(<code>raw</code> タブの G1 に <code>売上</code> と入力し、G2
+          に数式を1つだけ置きます):
+        </p>
+        <div class="cb">
+          <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-excel">=ARRAYFORMULA(IF(E2:E=&quot;&quot;,,E2:E*F2:F))
+</code></pre>
+        </div>
+        <p><strong>カテゴリ別集計</strong>(<code>summary</code> タブの A1):</p>
+        <div class="cb">
+          <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-excel">=QUERY(raw!A1:G, &quot;select D, sum(G) where D is not null group by D label sum(G) '売上合計'&quot;, 1)
+</code></pre>
+        </div>
+        <p><strong>合計の突き合わせ</strong>(<code>summary</code> タブの D1):</p>
+        <details>
+          <summary>厳密な突き合わせの数式を表示(1行の長い数式)</summary>
+          <div class="cb">
+            <div class="cbh"><span>excel</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+            <pre><code class="language-excel">=LET(summary_key, ARRAYFORMULA(A2:A&amp;&quot;&quot;), raw_key, ARRAYFORMULA(raw!D2:D&amp;&quot;&quot;), IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!E2:E)=FALSE))&gt;0, &quot;NG:数量が未入力または数値でない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!F2:F)=FALSE))&gt;0, &quot;NG:単価が未入力または数値でない行があります&quot;, IF(SUM(B2:B)&lt;&gt;SUM(raw!G2:G), &quot;NG:合計が一致しません&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(ISNUMBER(raw!G2:G)=FALSE))&gt;0, &quot;NG:売上が未計算の行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*IFERROR(ABS(raw!G2:G-raw!E2:E*raw!F2:F)&gt;0.001, TRUE))&gt;0, &quot;NG:売上が数量×単価と一致しない行があります&quot;, IF(SUMPRODUCT((((raw!A2:A&lt;&gt;&quot;&quot;)+(raw!B2:B&lt;&gt;&quot;&quot;)+(raw!C2:C&lt;&gt;&quot;&quot;)+(raw!D2:D&lt;&gt;&quot;&quot;)+(raw!E2:E&lt;&gt;&quot;&quot;)+(raw!F2:F&lt;&gt;&quot;&quot;))&gt;0)*(raw!D2:D=&quot;&quot;))&gt;0, &quot;NG:カテゴリが未入力の行があります&quot;, IF(SUM(MAP(summary_key, B2:B, LAMBDA(key, total, IF(key=&quot;&quot;, N(total&lt;&gt;&quot;&quot;), IF(SUMPRODUCT(--(summary_key=key))&lt;&gt;1, 1, IF(SUMPRODUCT(--(raw_key=key))=0, 1, IF(ISNUMBER(total), N(ABS(total-SUMPRODUCT(--(raw_key=key), raw!G2:G))&gt;0.001), 1)))))))+SUM(MAP(UNIQUE(raw_key), LAMBDA(key, IF(key=&quot;&quot;, 0, N(SUMPRODUCT(--(summary_key=key))=0)))))&gt;0, &quot;NG:カテゴリ別の集計が一致しません&quot;, IF(AND(COUNT(raw!G2:G)&gt;0, COUNT(B2:B)&gt;0), &quot;OK&quot;, &quot;NG:売上データがありません&quot;)))))))))
+</code></pre>
+          </div>
+        </details>
+        <p>
+          合計を比べるだけだと、両方が空で 0
+          どうし一致する場合や、数量・単価の空欄、古い手入力値、カテゴリの入れ替わりを見落とします。上の数式は、次のすべてを満たすときだけ
+          <code>OK</code> を表示します。
+        </p>
+        <ul>
+          <li>全データ行で数量と単価が数値(0 は許容)、カテゴリ(D列)が入力済み</li>
+          <li>売上が計算されていて、数量×単価と一致(差 0.001 まで許容)</li>
+          <li>
+            <code>summary</code> の各カテゴリ合計が <code>raw</code> の D
+            列ごとの合計と過不足・重複なく一致(<code>raw</code> にないカテゴリが残っていれば、合計 0
+            でも不一致)
+          </li>
+          <li>両方に売上の数値がある</li>
+        </ul>
+        <p>
+          先頭の <code>summary_key</code> と <code>raw_key</code>
+          は、カテゴリ名を文字列にそろえたものです。<code>MAP</code>
+          でカテゴリを1つずつ取り出し、件数と合計を <code>=</code> で比べます。<code>COUNTIF</code> と
+          <code>SUMIF</code> を使わないのは、条件を数値やワイルドカードとして読むためです。<code>=</code>
+          なら、<code>01</code> と <code>1</code>、<code>A*</code> と <code>AB</code>
+          を別のカテゴリとして数えます。
+        </p>
+        <p>
+          <strong>大文字と小文字</strong>:この数式は、<code>PC</code> と
+          <code>pc</code> のように大文字と小文字だけが違う名前を、同じカテゴリとみなします。集計する前に、<code>raw</code>
+          の D 列の表記を1つにそろえてください。表記が混ざり、<code>summary</code>
+          で別々の行に分かれた場合は、重複として「NG:カテゴリ別の集計が一致しません」と表示します。元の表記を残したいときは、<a
+            href="#s6"
+            >6.2</a
+          >
+          のように別のタブで整え、数式の参照先もそのタブに変えます。
+        </p>
+        <blockquote>
+          <p>
+            <strong>本番運用のコツ</strong>:練習では分かりやすさのため <code>raw</code> の右端に
+            <code>売上</code>
+            列を足しています。元データを厳密に保ちたい場合は、計算列を別のタブ(例:<code>calc</code>)に置いてください。
+          </p>
+        </blockquote>
+        <p>数式の意味が分からないときは、次のように聞きましょう。</p>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">summary!A1 の数式を、初学者向けに部品ごとに分けて説明してください。
+データが1行増えた場合と、カテゴリが空欄の場合にどうなるかも教えてください。
+</code></pre>
+        </div>
+        <h3><b class="step">STEP 8</b>必ず検証する</h3>
+        <p>練習データの正解は次のとおりです。Claude の結果と照らし合わせてください。</p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>区分</th>
+                <th>項目</th>
+                <th>売上(円)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>カテゴリ別</td>
+                <td>PC周辺</td>
+                <td>23,400</td>
+              </tr>
+              <tr>
+                <td>カテゴリ別</td>
+                <td>食品</td>
+                <td>10,800</td>
+              </tr>
+              <tr>
+                <td>カテゴリ別</td>
+                <td>文具</td>
+                <td>12,800</td>
+              </tr>
+              <tr>
+                <td>担当者別</td>
+                <td>佐藤</td>
+                <td>12,200</td>
+              </tr>
+              <tr>
+                <td>担当者別</td>
+                <td>鈴木</td>
+                <td>15,000</td>
+              </tr>
+              <tr>
+                <td>担当者別</td>
+                <td>高橋</td>
+                <td>19,800</td>
+              </tr>
+              <tr>
+                <td>全体</td>
+                <td>総合計</td>
+                <td><strong>47,000</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>本番データには正解表がありません。代わりに次の方法で確かめます。</p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>検証方法</th>
+                <th>具体例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>合計の突き合わせ</td>
+                <td>集計の合計と元データの合計を比べる</td>
+              </tr>
+              <tr>
+                <td>件数の確認</td>
+                <td>処理の前後で行数が変わっていないか見る</td>
+              </tr>
+              <tr>
+                <td>抜き取り確認</td>
+                <td>3行ほど選び、手計算する</td>
+              </tr>
+              <tr>
+                <td>境界のテスト</td>
+                <td>
+                  本番のシートではなくテスト用のコピーに、空欄、0、重複、マイナス値の行を加えて確かめる
+                </td>
+              </tr>
+              <tr>
+                <td>数式の目視</td>
+                <td>結果のセルに、固定値ではなく数式が入っているか見る</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Claude
+          は編集の前に内容を読み直しますが、共同編集が多いファイルでは、公式ヘルプも結果の確認を勧めています。
+        </p>
+      </section>
+      <section id="s6">
+        <h2>6. コピペで使える指示文テンプレート</h2>
+        <p>良い指示には、<strong>目的、対象範囲、制約、完了の確認方法</strong>の4つを入れます。</p>
+        <h3>6.1 万能テンプレート</h3>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown"># 目的
+(何のために、誰が見る表か)
+
+# 対象
+ファイル:(URL)
+タブと範囲:(例 raw!A1:F11)
+
+# 制約
+- raw タブの既存の値は変更しない
+- 計算は固定値ではなく数式で行う
+- 不明な点は推測せず、先に質問する
+
+# 完了条件
+- 集計の合計が元データの合計と一致する
+- 変更したセル範囲の一覧を最後に報告する
+</code></pre>
+        </div>
+        <h3>6.2 表記ゆれの整理</h3>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">raw タブの「担当者」列の表記ゆれ(全角と半角の空白、敬称など)を調べてください。
+まず「現在の値 → 修正案 → 件数」の対応表を提示してください。
+私が承認するまで編集しないでください。
+承認後は raw を上書きせず、clean という新しいタブに結果を作ってください。
+</code></pre>
+        </div>
+        <h3>6.3 エラーの原因調査</h3>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">summary タブの B5 が #REF! になっています。
+原因を調べ、修正案を「原因、直し方、影響するセル」の順で説明してください。
+IFERROR でエラーを隠すだけの修正はしないでください。
+</code></pre>
+        </div>
+        <h3>6.4 シートを新規作成</h3>
+        <div class="cb">
+          <div class="cbh"><span>markdown</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+          <pre><code class="language-markdown">Google スプレッドシートで「2027年の家計簿」を新しく作ってください。
+タブは「入力」「月別集計」「README」の3つです。
+入力タブのカテゴリ列はプルダウンにし、月別集計は数式で自動計算してください。
+作成後、私が入力してよいセルと、触らないほうがよいセルを教えてください。
+</code></pre>
+        </div>
+        <p>
+          「スプレッドシートを作って」だけでは、Google
+          ではなくダウンロード用のファイルが作られる場合があります。<strong
+            >「Google スプレッドシートで」と明記</strong
+          >してください。
+        </p>
+      </section>
+      <section id="s7">
+        <h2>7. 安全に使うための必須知識</h2>
+        <h3>7.1 承認の設定</h3>
+        <p>初学者は、操作のたびに確認する設定にしてください。</p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>場所</th>
+                <th>推奨</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>デスクトップアプリ</td>
+                <td>
+                  Sheets の編集ツールの権限を <strong>Always ask</strong> にする。選べない場合は
+                  <strong>Needs approval</strong> にし、Manual モードも使う。<strong
+                    >Always allow</strong
+                  >
+                  のツールは、Manual モードでも確認なしで実行される
+                </td>
+              </tr>
+              <tr>
+                <td>アドオン(サイドバー)</td>
+                <td>既定の <strong>Ask before edits</strong> のまま使う</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          Auto
+          モードでは、承認なしで操作が実行される場合があります。自動チェックは危険な操作を見逃す可能性があります。
+        </p>
+        <h3>7.2 プロンプトインジェクション</h3>
+        <p>
+          他人が作ったシートや、外部から取り込んだデータには、<strong
+            >AI への命令文が紛れ込んでいる</strong
+          >ことがあります。白い文字など、人の目に見えにくい形もあります。
+        </p>
+        <p>
+          特に注意したいのが、<strong>外部と通信する数式</strong>です。セキュリティ企業 PromptArmor
+          は、隠された命令が AI
+          にこの種の数式を書かせ、シートの中身を外部へ送らせる手口を報告しています。
+        </p>
+        <div class="diagram" data-i="2"></div>
+
+        <p>
+          <strong>承認画面だけに頼らないでください。</strong> 公式ヘルプには、承認画面に数式や URL
+          が表示されるとは書かれていません(2026年12月31日に確認。実機では未確認)。PromptArmor
+          も、数式が見えないまま承認を求める表計算 AI
+          が多いと指摘しています。編集を承認する前に、次の順で確かめます。
+        </p>
+        <ol>
+          <li>
+            「入力する数式を、セル番地と一緒に全文で見せてください。まだ編集しないでください」と依頼します。
+          </li>
+          <li>下の表の関数と、身に覚えのない URL がないかを確認します。</li>
+          <li>
+            承認画面にも数式が表示される場合は、1
+            の数式と同じか比べます。表示されない場合は許可せず、確認した数式を自分でセルに貼り付けます。
+          </li>
+        </ol>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>要注意の数式</th>
+                <th>理由</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <code>IMPORTDATA</code> / <code>IMPORTXML</code> / <code>IMPORTHTML</code> /
+                  <code>IMPORTFEED</code>
+                </td>
+                <td>指定 URL へアクセスする</td>
+              </tr>
+              <tr>
+                <td><code>IMAGE</code></td>
+                <td>画像の URL にアクセスする</td>
+              </tr>
+              <tr>
+                <td><code>HYPERLINK</code></td>
+                <td>クリックすると情報付きの URL を開く可能性がある</td>
+              </tr>
+              <tr>
+                <td><code>IMPORTRANGE</code></td>
+                <td>別のスプレッドシートのデータを取り込む</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h4>外部通信する数式を点検するスクリプト</h4>
+        <p>
+          <strong>拡張機能 → Apps Script</strong>
+          に貼り付けて実行すると、該当する数式を一覧表示します。読み取り専用で、シートは変更しません。
+        </p>
+        <details>
+          <summary>外部通信する数式の点検スクリプトを表示</summary>
+          <div class="cb">
+            <div class="cbh"><span>javascript</span><button type="button" aria-label="コードをコピー">コピー</button></div>
+            <pre><code class="language-javascript">function auditExternalFormulas() {
+  const pattern = /\b(IMPORTDATA|IMPORTXML|IMPORTHTML|IMPORTFEED|IMPORTRANGE|IMAGE|HYPERLINK)\s*\(/i;
+  const hits = [];
+
+  SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach((sheet) =&gt; {
+    const formulas = sheet.getDataRange().getFormulas();
+    formulas.forEach((row, r) =&gt; {
+      row.forEach((formula, c) =&gt; {
+        if (pattern.test(formula)) {
+          const cell = sheet.getRange(r + 1, c + 1).getA1Notation();
+          hits.push(`${sheet.getName()}!${cell}: ${formula}`);
+        }
+      });
+    });
+  });
+
+  console.log(hits.length ? hits.join('\n') : '該当する数式はありません');
+}
+</code></pre>
+          </div>
+        </details>
+        <p>
+          このスクリプトは簡易点検です。独自関数や Apps Script
+          内の通信は検出できないため、「該当なし」でも安全の保証にはなりません。
+        </p>
+        <h3>7.3 危険な組み合わせを避ける</h3>
+        <p>
+          開発者 Simon Willison
+          は、次の3つがそろうと情報が盗まれうると指摘しています(<strong>致命的な三要素</strong>)。
+        </p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>要素</th>
+                <th>スプレッドシート作業での例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>非公開データへのアクセス</td>
+                <td>顧客名簿や売上のシート、Gmail、Drive</td>
+              </tr>
+              <tr>
+                <td>信頼できない内容の読み込み</td>
+                <td>取引先から届いた表、Web から集めたデータ</td>
+              </tr>
+              <tr>
+                <td>外部への送信手段</td>
+                <td>外部通信する数式、Web アクセス、メール送信</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <strong>実践ルール</strong>:出所の分からないデータを扱うチャットでは、不要なコネクタ(特に
+          Gmail)と Web 検索をオフにします。
+        </p>
+        <h3>7.4 データの取り扱い</h3>
+        <ul>
+          <li>
+            公式ヘルプによると、Gmail、Drive、Calendar のコネクタデータはモデル学習に使われません。
+          </li>
+          <li>
+            ただし個人向けプランでモデル改善への利用を許可している場合、コネクタの内容を<strong>自分でコピー&amp;ペースト</strong>した部分や、コネクタ由来の情報を含む回答は利用対象になりえます。
+          </li>
+          <li>取得したデータはチャットと一緒に保存されます。削除するにはチャットを削除します。</li>
+          <li>
+            マイナンバー、カード番号、健康情報などを含むシートは、接続しないことをおすすめします。仕事のデータは社内規程を確認してください。
+          </li>
+        </ul>
+      </section>
+      <section id="s8">
+        <h2>8. 困ったときの対処</h2>
+        <div class="diagram" data-i="3"></div>
+
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>症状</th>
+                <th>主な原因</th>
+                <th>対処</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Google ではなくファイルが作られる</td>
+                <td>依頼に Google の指定がない</td>
+                <td>「Google スプレッドシートで」と書く</td>
+              </tr>
+              <tr>
+                <td>読めるが編集できない</td>
+                <td>Drive コネクタだけが有効</td>
+                <td>Google Sheets コネクタも有効にする</td>
+              </tr>
+              <tr>
+                <td>「Access blocked」と表示される</td>
+                <td>Workspace 管理者の制限</td>
+                <td>管理者に Claude を信頼済みアプリにしてもらう</td>
+              </tr>
+              <tr>
+                <td>ペインと接続アカウントが違う</td>
+                <td>複数の Google アカウント</td>
+                <td>同じアカウントでログインし直す</td>
+              </tr>
+              <tr>
+                <td>再接続を求められる</td>
+                <td>認証の期限切れなど</td>
+                <td>コネクタを一度切断して接続し直す</td>
+              </tr>
+              <tr>
+                <td>大きいシートで精度が落ちる</td>
+                <td>一度に扱う範囲が広すぎる</td>
+                <td>タブと範囲を指定し、分割して依頼する</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section id="s9">
+        <h2>9. 中級者向けの選択肢</h2>
+        <h3>9.1 Claude for Google Workspace(アドオン)</h3>
+        <p>シートを開いたまま Claude を使う方法です。有料プラン向けのベータ版です。</p>
+        <ol>
+          <li>Google Workspace Marketplace で <strong>Claude</strong> をインストールします。</li>
+          <li>
+            シートを再読み込みし、<strong>拡張機能 → Claude → Open Claude</strong> を選びます。
+          </li>
+          <li>Claude アカウントでログインします。</li>
+        </ol>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>知っておきたい制限</th>
+                <th>内容</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>サイドバー</td>
+                <td>作業中に閉じると処理が止まる</td>
+              </tr>
+              <tr>
+                <td>実行時間</td>
+                <td>1回の長い操作は最大6分</td>
+              </tr>
+              <tr>
+                <td>対応ブラウザ</td>
+                <td>Chrome、Edge、Safari。Firefox は非対応</td>
+              </tr>
+              <tr>
+                <td>Connected Sheets</td>
+                <td>BigQuery 連携タブは読み書きできない</td>
+              </tr>
+              <tr>
+                <td>追加の権限</td>
+                <td>
+                  ネイティブグラフ用の Sheets
+                  権限を許可すると、<strong>開けるすべてのスプレッドシート</strong>を読み書き、削除できる。不要なら許可しない
+                </td>
+              </tr>
+              <tr>
+                <td>機密用途</td>
+                <td>保護対象の医療情報には使わない(HIPAA 対象外)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>9.2 Google 公式 Sheets MCP サーバー</h3>
+        <p>
+          API レベルの操作が必要な場合の方法です。Google の公式ページは Claude の
+          Pro、Max、Team、Enterprise を条件にしています。一方、Claude
+          のヘルプでは、無料プランもカスタムコネクタを1つ追加できるとされています。
+        </p>
+        <p>
+          <strong>Google 側の準備</strong>:個人利用なら、公式ページの簡易セットアップ(Quick setup
+          for personal use)で API の有効化と OAuth
+          クライアントの作成ができます。手動の場合は、<strong>Google Sheets API</strong> と
+          <strong>Sheets MCP API</strong> を有効にし、OAuth 同意画面と OAuth クライアント(Web
+          アプリ)を作ります。どちらの場合も、リダイレクト URI に
+          <code>https://claude.ai/api/mcp/auth_callback</code> を登録し、<strong
+            >Use this client for an AI-powered agent</strong
+          >
+          にチェックを入れます。
+        </p>
+        <p>
+          <strong>Claude 側の設定(個人プラン)</strong>:<a
+            href="https://claude.ai/customize/connectors"
+            >コネクタの一覧</a
+          >で <strong>+ Add → Add custom connector</strong> を選び、URL を入力して
+          <strong>Continue</strong> を押します。
+        </p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>画面の項目</th>
+                <th>入力・選択する内容</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>名前</td>
+                <td><code>Sheets</code></td>
+              </tr>
+              <tr>
+                <td>リモート MCP サーバー URL</td>
+                <td><code>https://sheetsmcp.googleapis.com/mcp/v1</code></td>
+              </tr>
+              <tr>
+                <td>Sign-in method</td>
+                <td>OAuth</td>
+              </tr>
+              <tr>
+                <td>クライアントの指定</td>
+                <td>Your own OAuth client</td>
+              </tr>
+              <tr>
+                <td>Client ID と Client secret</td>
+                <td>Google Cloud で作成した値</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>クライアントシークレットは、シートやチャットに貼り付けないでください。</p>
+        <p>
+          <strong>Team / Enterprise の場合</strong>は、Owner が
+          <strong>Organization settings → Connectors → Add → Custom → Web</strong>
+          で追加します。その後、<strong>使う人がそれぞれ</strong>コネクタの一覧で
+          <strong>Sheets</strong> の <strong>Connect</strong> を押し、自分の Google
+          アカウントで認証します。
+        </p>
+      </section>
+      <section id="s10">
+        <h2>10. 著名な開発者・研究者に学ぶ補足ベストプラクティス</h2>
+        <p>
+          「元の考え」は各ソースの要旨です。「スプレッドシートでの応用」は、本資料の筆者による解釈を含みます。多くはコーディング向けの助言で、表計算専用ではありません。
+        </p>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>発信者</th>
+                <th>元の考え</th>
+                <th>スプレッドシートでの応用</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Boris Cherny</strong>(Claude Code 開発者)</td>
+                <td>Claude に自分の成果を確かめる手段を与える</td>
+                <td>合計の突き合わせセルを作り、「OK になるまで確認して」と依頼する</td>
+              </tr>
+              <tr>
+                <td><strong>Boris Cherny</strong></td>
+                <td>細かい手順より、目標を同僚に話すように伝える</td>
+                <td>「月次の売上を、上司が1分で把握できる表にして」と目的を伝える</td>
+              </tr>
+              <tr>
+                <td><strong>Andrej Karpathy</strong>(OpenAI 共同創業者)</td>
+                <td>AI は手綱を握り、小さな単位で進めて確認する</td>
+                <td>1回の依頼は1タブ、1作業にする</td>
+              </tr>
+              <tr>
+                <td><strong>Simon Willison</strong>(Django 共同開発者)</td>
+                <td>致命的な三要素を同時にそろえない</td>
+                <td>外部データを扱うときは、送信手段を切る</td>
+              </tr>
+              <tr>
+                <td><strong>Google Workspace 開発者ドキュメント</strong></td>
+                <td>出所不明のシートを処理させず、操作を必ず確認する</td>
+                <td>受け取ったファイルは、点検してから接続する</td>
+              </tr>
+              <tr>
+                <td><strong>PromptArmor</strong></td>
+                <td>表計算 AI は数式経由で情報を漏らしうる</td>
+                <td>承認前に数式と URL を自分で確かめ、確かめられない編集は許可しない</td>
+              </tr>
+              <tr>
+                <td><strong>Simon Willison</strong></td>
+                <td>Claude Code の Auto モードを突破した事例もブログで取り上げている</td>
+                <td>自動の安全チェックに任せきりにしない</td>
+              </tr>
+              <tr>
+                <td><strong>Karl Broman、Kara Woo</strong></td>
+                <td>表は1つの長方形にし、生データで計算しない</td>
+                <td><code>raw</code> と <code>summary</code> を分ける</td>
+              </tr>
+              <tr>
+                <td><strong>Hadley Wickham</strong>(tidyverse 開発者)</td>
+                <td>整然データ:変数は列、観測は行</td>
+                <td>月を横に並べず、「月」列を作る</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>さらに一歩進むためのコツ</h3>
+        <ul>
+          <li>
+            <strong>指示を使い回す</strong>:よく使うルール(日付形式、通貨、禁止事項)は、Claude
+            のプロジェクトの指示にまとめます。
+          </li>
+          <li>
+            <strong>ルールをシート側にも書く</strong>:<code>README</code> タブを作り、「まず README
+            を読んで」と依頼します。
+          </li>
+          <li>
+            <strong>指示は短く保つ</strong>:古くなったルールは消します。誤った説明が残ると、AI
+            の判断も誤ります。
+          </li>
+          <li>
+            <strong>任せる範囲は段階的に広げる</strong
+            >:読み取り、数式の提案、編集、定型化の順に進めます。
+          </li>
+        </ul>
+      </section>
+      <section id="s11">
+        <h2>11. チェックリスト</h2>
+        <h3>始める前</h3>
+        <ul>
+          <li>
+            <label><input type="checkbox" /> <span>練習用のコピーを使っている</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>見出しが1行で、セル結合がない</span></label>
+          </li>
+          <li>
+            <label
+              ><input type="checkbox" /> <span>必要なコネクタだけがオンになっている</span></label
+            >
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>操作を承認する設定になっている</span></label>
+          </li>
+          <li>
+            <label
+              ><input type="checkbox" />
+              <span>機密情報が含まれていない、または利用が許可されている</span></label
+            >
+          </li>
+        </ul>
+        <h3>編集するとき</h3>
+        <ul>
+          <li>
+            <label><input type="checkbox" /> <span>先に読み取りと計画を依頼した</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>版に名前を付けた</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>対象のタブと範囲を指定した</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>数式で作るよう伝えた</span></label>
+          </li>
+        </ul>
+        <h3>編集したあと</h3>
+        <ul>
+          <li>
+            <label><input type="checkbox" /> <span>合計と件数が一致する</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>数行を手計算で確認した</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>身に覚えのない外部通信の数式がない</span></label>
+          </li>
+          <li>
+            <label><input type="checkbox" /> <span>変更履歴を確認した</span></label>
+          </li>
+        </ul>
+      </section>
+      <section id="s12">
+        <h2>12. 参考ソース一覧</h2>
+        <h3>公式情報(最優先)</h3>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>内容</th>
+                <th>URL</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Google Workspace コネクタの使い方(ペイン編集、権限、制限)</td>
+                <td>
+                  <a
+                    href="https://support.claude.com/en/articles/10166901-use-google-workspace-connectors"
+                    >https://support.claude.com/en/articles/10166901-use-google-workspace-connectors</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Claude for Google Workspace(アドオン)</td>
+                <td>
+                  <a
+                    href="https://support.claude.com/en/articles/16951679-use-claude-in-google-docs-sheets-and-slides"
+                    >https://support.claude.com/en/articles/16951679-use-claude-in-google-docs-sheets-and-slides</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>内蔵ブラウザの使い方と安全上の注意</td>
+                <td>
+                  <a
+                    href="https://support.claude.com/en/articles/16607400-use-the-built-in-browser-in-claude-cowork"
+                    >https://support.claude.com/en/articles/16607400-use-the-built-in-browser-in-claude-cowork</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>発表記事(2026年10月、ベータ公開)</td>
+                <td>
+                  <a
+                    href="https://claude.com/resources/articles/claude-now-works-in-google-docs-sheets-and-slides"
+                    >https://claude.com/resources/articles/claude-now-works-in-google-docs-sheets-and-slides</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Google 公式 Sheets MCP サーバーの設定</td>
+                <td>
+                  <a
+                    href="https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server"
+                    >https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>カスタムコネクタの追加と、メンバーごとの接続</td>
+                <td>
+                  <a
+                    href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp"
+                    >https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Claude Sheets の一般提供</td>
+                <td>
+                  <a href="https://claude.com/changelog/claude-sheets-is-generally-available"
+                    >https://claude.com/changelog/claude-sheets-is-generally-available</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Google Workspace の MCP サーバー一覧</td>
+                <td>
+                  <a href="https://developers.google.com/workspace/guides/configure-mcp-servers"
+                    >https://developers.google.com/workspace/guides/configure-mcp-servers</a
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>開発者・研究者の発信</h3>
+        <div class="tw">
+          <table>
+            <thead>
+              <tr>
+                <th>内容</th>
+                <th>URL</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Simon Willison:致命的な三要素</td>
+                <td>
+                  <a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/"
+                    >https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Boris Cherny:使い方のスレッド(2026年12月、原文)</td>
+                <td>
+                  <a href="https://x.com/bcherny/status/2135821781680509089"
+                    >https://x.com/bcherny/status/2135821781680509089</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>上記スレッドの解説(Flavio Copes。本資料はこの解説を参照)</td>
+                <td>
+                  <a href="https://flaviocopes.com/boris-cherny-claude-code-2026/"
+                    >https://flaviocopes.com/boris-cherny-claude-code-2026/</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Simon Willison:プロンプトインジェクションの記事一覧</td>
+                <td>
+                  <a href="https://simonwillison.net/tags/prompt-injection/"
+                    >https://simonwillison.net/tags/prompt-injection/</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Andrej Karpathy:講演の書き起こし</td>
+                <td>
+                  <a href="https://singjupost.com/andrej-karpathy-software-is-changing-again/"
+                    >https://singjupost.com/andrej-karpathy-software-is-changing-again/</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Latent Space(swyx):同講演のまとめ</td>
+                <td><a href="https://www.latent.space/p/s3">https://www.latent.space/p/s3</a></td>
+              </tr>
+              <tr>
+                <td>PromptArmor:表計算 AI の情報流出リスク</td>
+                <td>
+                  <a
+                    href="https://www.promptarmor.com/resources/ai-in-excel-and-google-sheets-prompt-injection-and-data-exfiltration-risks"
+                    >https://www.promptarmor.com/resources/ai-in-excel-and-google-sheets-prompt-injection-and-data-exfiltration-risks</a
+                  >
+                </td>
+              </tr>
+              <tr>
+                <td>Broman &amp; Woo:Data Organization in Spreadsheets</td>
+                <td>
+                  <a href="https://peerj.com/preprints/3183">https://peerj.com/preprints/3183</a>
+                </td>
+              </tr>
+              <tr>
+                <td>Hadley Wickham:Tidy Data</td>
+                <td>
+                  <a
+                    href="https://wiki.nci.nih.gov/download/attachments/382835654/tidy-data.pdf?api=v2"
+                    >https://wiki.nci.nih.gov/download/attachments/382835654/tidy-data.pdf?api=v2</a
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script type="text/plain" id="d0">
+      flowchart TD
+          A["やりたいことは?"] --> B{"シートを編集する?"}
+          B -->|"読むだけ"| C["Google Drive コネクタ"]
+          B -->|"編集する"| D{"作業の起点は?"}
+          D -->|"Claude のチャット<br/>新規作成や複数ファイル"| E["Google Sheets コネクタ"]
+          D -->|"開いているシート<br/>1ファイルを作り込む"| F["Claude for<br/>Google Workspace"]
+          E --> G{"API レベルの<br/>細かい操作が必要?"}
+          G -->|"はい"| H["Google 公式<br/>Sheets MCP"]
+          G -->|"いいえ"| I["そのまま使う"]
+    </script>
+    <script type="text/plain" id="d1">
+      flowchart TD
+          A["1. 読み取りだけ依頼"] --> B["2. 編集の計画を出させる"]
+          B --> C{"計画は正しい?"}
+          C -->|"いいえ"| B
+          C -->|"はい"| D["3. 版に名前を付ける"]
+          D --> E["4. 小さな単位で編集"]
+          E --> F["5. 数値と数式を検証"]
+          F --> G{"一致した?"}
+          G -->|"いいえ"| H["原因を調べて修正"]
+          H --> F
+          G -->|"はい"| I["次の作業へ"]
+    </script>
+    <script type="text/plain" id="d2">
+      flowchart TD
+          A["外部から入手したデータ<br/>隠れた命令を含む"] --> B["AI が分析のために読み込む"]
+          B --> C["AI が外部通信する数式を挿入"]
+          C --> D["数式が URL にアクセス"]
+          D --> E["URL に埋め込まれた<br/>機密データが流出"]
+          F["対策:承認する前に、数式と URL を自分で確かめる"] -.->|"確かめられない編集は許可しない"| C
+    </script>
+    <script type="text/plain" id="d3">
+      flowchart TD
+          A["うまく動かない"] --> B{"Claude がシートを<br/>開ける?"}
+          B -->|"開けない"| C["コネクタのオン状態と<br/>Google の共有権限を確認"]
+          B -->|"開ける"| D{"横のペインは出る?"}
+          D -->|"出ない"| E["内蔵ブラウザの設定を確認<br/>または Open in Google"]
+          D -->|"出る"| F{"編集できる?"}
+          F -->|"できない"| G["Sheets コネクタと<br/>編集権限を確認"]
+          F -->|"できる"| H["指示文を具体化し<br/>範囲を小さくする"]
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/excel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.12.0/dist/mermaid.min.js"></script>
+    <script>
+      const $$ = (q) => [...document.querySelectorAll(q)];
+      const dedent = (t) => {
+        const l = t.replace(/^\n+|\s+$/g, '').split('\n');
+        const n = Math.min(...l.filter((x) => x.trim()).map((x) => x.match(/^ */)[0].length));
+        return l.map((x) => x.slice(n)).join('\n');
+      };
+      if (window.hljs) {
+        hljs.registerLanguage('csv', () => ({
+          contains: [
+            { className: 'number', begin: /\d{4}-\d\d-\d\d|\b\d+\b/ },
+            { className: 'punctuation', begin: /,/ },
+            { className: 'string', begin: /[^,\n\d]+/ },
+          ],
+        }));
+        hljs.highlightAll();
+      }
+      // ボタンの名前は aria-label で固定しているので、結果は読み上げ用の領域で伝える。
+      const copyStatus = document.getElementById('copy-status');
+      let copyStatusTimer;
+      const announceCopy = (message) => {
+        clearTimeout(copyStatusTimer);
+        // 一度空にして、同じ文が続いても読み上げられるようにする。
+        copyStatus.textContent = '';
+        copyStatusTimer = setTimeout(() => {
+          copyStatus.textContent = message;
+        }, 100);
+      };
+      $$('.cb button').forEach(
+        (b) =>
+          (b.onclick = () => {
+            const t = b.closest('.cb').querySelector('code').textContent;
+            const done = (m, status = m) => {
+              b.textContent = m;
+              announceCopy(status);
+              setTimeout(() => (b.textContent = 'コピー'), 1500);
+            };
+            (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+              () => done('コピーしました'),
+              () =>
+                done(
+                  '選択してコピーしてください',
+                  'コピーできませんでした。コードを選択して、手動でコピーしてください',
+                ),
+            );
+          }),
+      );
+      (async () => {
+        if (!window.mermaid) {
+          $$('.diagram').forEach(
+            (e) => (e.textContent = '図を表示するにはインターネット接続が必要です'),
+          );
+          return;
+        }
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'base',
+          themeVariables: {
+            fontSize: '16px',
+            primaryColor: '#eaf5ee',
+            primaryBorderColor: '#17734a',
+            primaryTextColor: '#222a33',
+            lineColor: '#55645c',
+          },
+          flowchart: { useMaxWidth: false },
+        });
+        try {
+          await document.fonts.ready;
+          for (const e of $$('.diagram')) {
+            const i = e.dataset.i;
+            e.innerHTML = (
+              await mermaid.render('m' + i, dedent(document.getElementById('d' + i).textContent))
+            ).svg;
+          }
+        } finally {
+          // 図の描画で、章の位置と図の幅が変わる。
+          spy();
+          syncScrollers();
+        }
+      })();
+      const nav = document.querySelector('nav'),
+        links = $$('nav a'),
+        secs = $$('section');
+      const spy = () => {
+        let c = secs[0];
+        secs.forEach((s) => {
+          if (s.getBoundingClientRect().top <= innerHeight * 0.25) c = s;
+        });
+        if (innerHeight + scrollY >= document.body.scrollHeight - 4) c = secs.at(-1);
+        links.forEach((a) => a.classList.toggle('on', a.hash === '#' + c.id));
+      };
+      ['scroll', 'resize', 'load'].forEach((type) =>
+        addEventListener(type, () => requestAnimationFrame(spy), { passive: true }),
+      );
+      spy();
+      // 横にはみ出す表と図に、キーボードでフォーカスしてスクロールできるようにする。
+      const titles = $$('h1, h2, h3');
+      const titleOf = (e) => {
+        const title = titles
+          .findLast((h) => h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .cloneNode(true);
+        title.querySelectorAll('.step').forEach((x) => x.remove());
+        return title.textContent.trim();
+      };
+      const scrollers = Object.entries({ '.tw': '表', '.diagram': '図' }).flatMap(
+        ([selector, kind]) => $$(selector).map((e) => [e, `${titleOf(e)}の${kind}`]),
+      );
+      const syncScrollers = () =>
+        scrollers.forEach(([e, name]) => {
+          const isOverflowing = e.scrollWidth > e.clientWidth;
+          Object.entries({ tabindex: '0', role: 'region', 'aria-label': name }).forEach(
+            ([key, value]) =>
+              isOverflowing ? e.setAttribute(key, value) : e.removeAttribute(key),
+          );
+        });
+      ['resize', 'load'].forEach((type) => addEventListener(type, syncScrollers));
+      syncScrollers();
+      const menu = document.getElementById('menu');
+      const setMenuOpen = (isOpen) => {
+        nav.classList.toggle('open', isOpen);
+        menu.setAttribute('aria-expanded', String(isOpen));
+        menu.setAttribute('aria-label', isOpen ? '目次を閉じる' : '目次を開く');
+      };
+      menu.onclick = () => setMenuOpen(!nav.classList.contains('open'));
+      links.forEach((a) => a.addEventListener('click', () => setMenuOpen(false)));
+    </script>
+  </body>
+</html>

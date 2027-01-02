@@ -44,10 +44,17 @@ _FIELD_HEADING = (
 _RECORD_END = rf"{_MODEL_NAME}|{RECORD_END_TAG}|<h[1-6]\b(?![^<>]*>{_SP}{_FIELD_HEADING})"
 # 標準とは別単価の区分。
 _TIER = r"\b(?:batch|flex|priority)\b"
+_BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
+# 単位の表記は、セルとブロックの区切りを越えて続かない。その中だけを読む、タグと、空白とタグの並び。
+_UNIT_TAG = rf"(?!{_BLOCK_TAG}|</?(?:t[dh]|dd)\b)<[^<>]*>"
+_UNIT_GAP = rf"(?:\s|&nbsp;|{_UNIT_TAG})*"
+# 単位に付く上付きの注記の、番号・1 文字・記号と、その並び（"1M<sup>b</sup>" の b・"1M<sup>1,2</sup>" の 1,2）。
+_NOTE_REF = rf"(?:\d+|[a-z]|[*†‡])(?:{_UNIT_GAP},{_UNIT_GAP}(?:\d+|[a-z]|[*†‡]))*(?=\s*<)"
 # 100 万トークン単位（"1M" / "million" / "MTok" / "1,000,000"）。文字数や画像の 100 万単位は含めない。
+# "<b>m</b>inute" のように、タグで分かれた単位名の m は含めない。"1M<sup>b</sup>" の b は注記で、MB の一部ではない。
 _PER_MILLION = (
-    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?|1,?000,?000)\b"
-    rf"(?!{_SP}(?:char|image|pixel|request|call|quer|page|second|minute))"
+    rf"(?:(?:(?:1|one|a){_SP})?m(?:illion|tok(?:en)?s?)?(?!(?:{_UNIT_TAG})+(?:inute|onth)|(?:(?!<sup\b){_UNIT_TAG})+b\b)|1,?000,?000)\b"
+    rf"(?!{_UNIT_GAP}(?:{_NOTE_REF}{_UNIT_GAP})?(?:char|image|pixel|request|call|quer|page|second|minute))"
 )
 # それ以外の単位（"/ 1K" / "per token" / "/ image" など）。"input / output" のような区切りの `/` は単位ではない。
 _PER_OTHER = rf"\bper\b{_SP}(?!{_PER_MILLION})[^\s<&]"
@@ -63,7 +70,6 @@ _NOT_OUTPUT = rf"\b(?:input|cached?)\b|{_TIER}|{_LABEL_UNIT}"
 _OUTPUT_GAP = bounded_gap(rf"{_RECORD_END}|{_NOT_OUTPUT}")
 # 価格がモデル名より前にある並びでは、その価格が直前のモデルのものでないことを確かめるため、
 # ブロックの先頭からモデル名までを、別モデル名とブロックの区切りを挟まずに読む。
-_BLOCK_TAG = r"</?(?:p|div|tr|li|ul|ol|dl|dt|table|section|article|h[1-6])\b"
 _BLOCK_START = rf"(?:\A|{_BLOCK_TAG}[^<>]*>)"
 _REVERSE_INPUT_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_NOT_INPUT}")
 _REVERSE_GAP = bounded_gap(rf"{_MODEL_NAME}|{_BLOCK_TAG}|{_TIER}|{_LABEL_UNIT}")
@@ -83,13 +89,28 @@ _NOTE_CHAR = r"[^<>()\[\]（）［］$]"
 _NOTE_TEXT = rf"(?:(?!{_BLOCK_TAG})(?:<[^<>]*>|{_NOTE_CHAR}|[(\[（［]{_NOTE_CHAR}*[)\]）］]))*+"
 _NOTE = rf"[(\[（［]{_NOTE_TEXT}[)\]）］]"
 # 入れ子の sup は、番号に最も近いものだけを注記の始まりとする（読み方が分岐すると、指数的に後戻りする）。
-_NOTE_MARK = r"[*†‡¹²³]|<sup\b[^<>]*>(?:\s|<(?!sup\b)[^<>]*>)*(?:\d+|[a-z])\b"
+# "1,2" や "b,c" のような並びは、同じ sup の中だけを読む。
+_NOTE_SP = r"(?:\s|&nbsp;|<(?!/?sup\b)[^<>]*>)*"
+_NOTE_MARK = (
+    rf"[*†‡¹²³]|<sup\b[^<>]*>{_NOTE_SP}(?:\d+|[a-z])\b(?:{_NOTE_SP},{_NOTE_SP}(?:\d+|[a-z])\b)*+"
+)
 _UNIT_LEAD = (
     rf"(?:(?!{_BLOCK_TAG})(?:{_NOTE}|{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|\(|\b(?:usd|input|output|tokens?)\b))*"
 )
+# 単位の名前は、"ses<b>sion</b>" のように途中にタグがあっても読む。
+# 文字ごとに繰り返すため、タグの種類は見ない（ブロックの区切りまで調べると、コンパイルの時間が倍になる）。
+_LETTER_TAGS = r"(?:<[^<>]*>)*+"
+_UNIT_NAMES = (
+    "thousand", "token", "character", "image", "pixel", "request", "call", "page", "second", "minute", "hour",
+    "day", "week", "month", "year", "session", "container", "file", "user", "seat",
+)
 _UNIT_NOUN = (
-    r"\b(?:1?k|1,?000|thousand|tokens?|characters?|images?|pixels?|requests?|calls?|quer(?:y|ies)|pages?|seconds?|minutes?|hours?"
-    r"|days?|weeks?|months?|years?|sessions?|containers?|search(?:es)?|files?|users?|seats?)\b"
+    r"\b(?:1?k|1,?000|"
+    + "|".join(
+        [_LETTER_TAGS.join(name) + rf"(?:{_LETTER_TAGS}s)?" for name in _UNIT_NAMES]
+        + [_LETTER_TAGS.join(name) for name in ("query", "queries", "search", "searches")]
+    )
+    + r")\b"
 )
 # 単位だけの表記には現れず、説明文に現れる語と文の区切り。"on-demand" のような、ハイフンでつながる語の一部は除く。
 _PROSE = (
@@ -97,24 +118,35 @@ _PROSE = (
     r"|pric(?:es?|ing)|bill(?:ed|ing)|charge[ds]?|rates?|fees?)\b(?!(?:<[^<>]*>)*[‐‑-](?:<[^<>]*>)*\w)|[.;](?!\d)"
 )
 _UNIT_SP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>))*"
-_ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:\d(?:[\d.,]*\d)?{_UNIT_SP}(?:k\b{_UNIT_SP})?|thousand\b{_UNIT_SP})?[a-z][a-z\d-]*"
+# 名前を問わない 1 語の単位では、ブロックやセルの区切り・改行と、注記の sup を、語の途中のタグとみなさない。
+_WORD_TAGS = rf"(?:(?!{_BLOCK_TAG}|</?(?:t[dh]|br|sup)\b)<[^<>]*>)*+"
+_ONE_WORD_UNIT = rf"(?:\bper\b|/){_UNIT_SP}(?:\d(?:[\d.,]*\d)?{_UNIT_SP}(?:k\b{_UNIT_SP})?|thousand\b{_UNIT_SP})?[a-z](?:{_WORD_TAGS}[a-z\d-])*"
 _UNIT_TEXT = rf"(?:(?!{_BLOCK_TAG}|{_PROSE})(?:<[^<>]*>|&nbsp;|[^<>$:]))"
 # 単位の後ろに、括弧なしで続く寸法（"per image, 1024x1024"・"per image at 1024 × 1024 px"）。
-_DIMENSION = r"(?:\bat\s+)?\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
-# 単位の後ろに、括弧なしで続く短い条件（"per container with 1 GB RAM"・"per image at high quality"・"per session up to 20 min"）。
-# 説明文の語や文の区切りを含まず、1 つの条件の語数に上限を設ける。
+_SIZE = r"\b\d[\d,]*\s*[x×]\s*\d[\d,]*(?:\s*px\b)?"
+_DIMENSION = rf"(?:\bat\s+)?{_SIZE}"
+_UNIT_END_TAG = rf"(?:{_BLOCK_TAG}|</?t[dh]\b)"
+# 単位の後ろに、括弧なしで続く条件（"per container with 1 GB RAM"・"per image at high quality"・"per session up to 20 min"）。
+# 長さによらず、ブロックやセルの終わりまで説明文の語・文の区切り・金額が現れなければ、単位の一部とする。
+# 1 つの条件が、数と寸法を除いて 6 語を超えるものは、"our" や "also" など、短い条件（"per seat for your team"）には現れ得る語も説明文の語とする。
 _COND_INTRO = rf"\b(?:with|for|at|up{_UNIT_SP}to|under|over)\b"
-_COND_SEP = rf"(?:(?!{_BLOCK_TAG})(?:\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
+# 注記は条件の語ではないため、全体を区切りとして読む。
+_COND_SEP = rf"(?:(?!{_UNIT_END_TAG})(?:{_NOTE_MARK}|\s|&nbsp;|<[^<>]*>|[,、–—-]))++"
 _COND_WORD = rf"(?!{_PROSE})[a-z\d](?:[a-z\d/×+]|[.,](?=\d)|-(?=[a-z\d]))*+"
 # 条件を始める語。後ろに語が続かないもの（"18 and over" の over など）は、条件の中の語とする。
 _COND_START = rf"{_COND_INTRO}(?={_COND_SEP}{_COND_WORD})"
 _COND_TOKEN = rf"(?!{_COND_START}){_COND_WORD}"
-_UNIT_CONDITION = rf"(?:{_COND_START}{_COND_SEP})+{_COND_TOKEN}(?:{_COND_SEP}{_COND_TOKEN}){{0,5}}+"
-_UNIT_END_TAG = rf"{_BLOCK_TAG}|</?t[dh]\b"
+# 数だけの語と寸法（"1,024"・"1024 × 1024 px"）。条件の語数には数えない。"4-core" などは 1 語と数える。
+_COND_NUMBER = rf"(?:{_SIZE}|\d+(?:[.,]\d+)*)(?![a-z\d/×+]|[.,]\d|-[a-z\d])(?:{_COND_SEP})?+"
+_UNIT_CONDITION = (
+    rf"(?:{_COND_START}{_COND_SEP})+"
+    rf"(?:(?={_COND_TOKEN})(?:{_COND_NUMBER})*+(?:{_COND_TOKEN}(?:{_COND_SEP})?+(?:{_COND_NUMBER})*+){{0,6}}+(?!{_COND_TOKEN})"
+    rf"|(?:{_COND_NUMBER}|(?!\b(?:we|our|you|your|they|their|also)\b){_COND_TOKEN}(?:{_COND_SEP})?+)++)"
+)
 _UNIT_QUALIFIER = rf"(?:(?!{_UNIT_END_TAG})(?:[(\[（［]{_NOTE_TEXT}|{_NOTE_MARK}|{_DIMENSION}|&#?\w+;|[])）］\s\d,、–—-]|<[^<>]*>))"
 _UNIT_SUFFIX = (
     rf"{_UNIT_QUALIFIER}*+"
-    rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+){{0,6}}"
+    rf"(?:{_UNIT_CONDITION}{_UNIT_QUALIFIER}*+)*+"
     rf"(?:(?!{_UNIT_END_TAG})(?:[.;。]|&#?\w+;|<[^<>]*>|\s))*"
 )
 _UNIT_BLOCK = (
@@ -146,11 +178,11 @@ def _not_priced_as(label: str) -> str:
     "$3.10 / 1M input ($0.31 cached)" の括弧の中は、別の欄の金額なので含めない。
     """
     return (
-        rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?"
+        rf"(?!{_INLINE_SP}(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:{_NOTE_REF}{_INLINE_SP})?(?:tokens?\b{_INLINE_SP})?"
         rf"(?:{label})\b(?!{_INLINE_SP}(?:\([^()$]*\){_INLINE_SP})?{_CURRENCY}"
         rf"(?::{_RECORD_SP}{_CURRENCY}(?:\([^()$]*\){_RECORD_SP}{_CURRENCY})?)?"
         rf"(?:\${_INLINE_SP}\.?\d|\({_INLINE_SP}{_CURRENCY}\${_INLINE_SP}\.?\d[\d.,]*{_INLINE_SP}"
-        rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:tokens?\b{_INLINE_SP})?)?\))))"
+        rf"(?:(?:/|\bper\b){_INLINE_SP}{_PER_MILLION}{_INLINE_SP}(?:{_NOTE_REF}{_INLINE_SP})?(?:tokens?\b{_INLINE_SP})?)?\))))"
     )
 
 
@@ -309,10 +341,14 @@ def _has_rates(html: str) -> bool:
     extractor.feed(html)
     extractor.close()
     text = re.sub(r"[ \t\xa0]+", " ", "".join(extractor.parts))
+    # "Non-<b>cache</b>" は、タグの位置に空白が入って "Non- cache" になる。"No cache"・"Without cache" も、同じ意味なのでそろえる。
+    text = re.sub(r"\b(?:non? ?- ?|(?:no|without) )(?=cach(?:ed?|ing)\b)", "non-", text, flags=re.IGNORECASE)
 
     def amounts(label: str) -> set[int]:
         """ラベルの直後か、同じ行で単位を挟んで直前にある金額の位置を返す。"""
-        after = re.finditer(rf"(?<!cached )\b{label}\b{_RATE_WORD}*(\$)\s*\.?\d", text, re.IGNORECASE)
+        # "Cache input"・"Cached input" は除き、"Non-cache input" は標準の入力として読む。
+        not_cached = r"(?<!(?<!non[- ])\bcached )(?<!(?<!non[- ])\bcache )"
+        after = re.finditer(rf"{not_cached}\b{label}\b{_RATE_WORD}*(\$)\s*\.?\d", text, re.IGNORECASE)
         before = re.finditer(rf"(\$) *\.?\d[\d.,]*(?:(?!\n){_RATE_WORD})*{label}\b", text, re.IGNORECASE)
         return {m.start(1) for m in (*after, *before)}
 

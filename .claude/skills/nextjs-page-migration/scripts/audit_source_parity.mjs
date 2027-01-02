@@ -425,8 +425,9 @@ function resultOperands(expression, isAwaited = NOT_AWAITED, canAwait = null) {
       if (isGroup) {
         pending.push({ expression: operand, isAwaited, level: level + 1 });
       } else if (awaited !== undefined) {
+        // A regular expression is masked to spaces, so it leaves nothing after `await`.
         const awaitedExpr = awaited.trim();
-        const canBeAwaitOp = canAwait !== false && awaitedExpr !== "" && !/^(?:\?\.(?!\d)|\.(?!\d))/.test(awaitedExpr);
+        const canBeAwaitOp = canAwait !== false && !/^(?:\?\.(?!\d)|\.(?!\d))/.test(awaitedExpr);
         if (canBeAwaitOp) {
           pending.push({ expression: awaitedExpr, isAwaited: AWAITED, level: level + 1 });
         }
@@ -529,10 +530,22 @@ const HEADER_KEYWORD_RE = /(?<![\p{ID_Continue}$.])(?:if|for|while|switch|catch|
 // An element that an array literal skips. It reads what `Array.prototype` or `Object.prototype` has at its index, which
 // another script can set, so its value is not known.
 const ARRAY_HOLE = ",";
+// A value that is not known, as a spread, which can hold any.
+const UNKNOWN_SPAN = { text: "...unknown", from: -1 };
 // `function`, with its name if it has one, right before the parameters.
 const KEYWORD_HEAD_RE = /(?<![\p{ID_Continue}$.])function(?:\s*\*)?\s*([\p{ID_Continue}$]*)\s*$/u;
 const isFunctionValue = text => ARROW_VALUE_RE.test(text) || FUNCTION_VALUE_RE.test(text);
+// The names of the global object that are its own properties too. `frames`, and `parent` and `top`, which are the same
+// object in a page that is not framed, only count as members here, since a script often has variables of its own with
+// those names.
+const SELF_NAMES = ["window", "self", "globalThis", "frames", "parent", "top"];
 const NEW_RE = /^new(?![\p{ID_Continue}$])\s*/u;
+
+// A number at the start of an expression. Its own dot belongs to it: `1..w` is a member of `1.`, but `017.w` is one of `017`.
+const NUMBER_RE = /^(?:0[xob][\da-f_]+n?|0[0-7]+(?!\d)|\d[\d_]*n|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d[\d_]*)?)/i;
+
+// Classes of the language and the browser whose objects have no member named like the global object.
+const BUILT_IN_CLASS_RE = /^(?:Object|Function|Array|Date|RegExp|Promise|(?:Weak)?(?:Map|Set)|(?:Aggregate|Eval|Range|Reference|Syntax|Type|URI)?Error|EventTarget|(?:Custom)?Event|(?:HTML|SVG)\w*Element)$/;
 
 /**
  * Traces by name where the global object may flow, to tell `w.eval` on it from the `eval` of another object. Names are
@@ -1426,7 +1439,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     for (const outer of flowFrom(pos).calls) {
       if (runsOwnFunction(outer)) continue;
       for (let call = outer; call; ) {
-        args.push(...call.args, ...(call.asMethod?.args ?? []));
+        args.push(...call.argSpans, ...(call.asMethod?.argSpans ?? []));
         const dot = endBefore(call.start) - 1;
         const end = executable[dot] === "." ? receiverEnd(dot) : 0;
         call = executable[end - 1] === ")" ? calls().get(parenOpen.get(end - 1)) : undefined;
@@ -1581,12 +1594,12 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
   };
 
   // The values that `arguments[index] = …` gives the parameter at `index` of `fn`: in sloppy code, both are the same
-  // variable if all parameters are plain names. An unknown value is a spread, which can hold any.
+  // variable if all parameters are plain names.
   const argumentsWrites = (fn, index) => {
     if (mentionsOf("arguments").length === 0 || /=>\s*$/.test(executable.slice(fn.start, fn.body)) || isStrictFunction(fn) ||
       !parameters(fn).every(param => /^\s*[\p{ID_Start}$_][\p{ID_Continue}$]*\s*$/u.test(param))) return [];
     const { names, isReturned, isShared } = argumentsHolders(fn);
-    if (isShared) return ["...arguments"];
+    if (isShared) return [UNKNOWN_SPAN];
     return memberWrites(String(index)).flatMap(({ accessAt, valueAt }) => {
       const key = executable[accessAt] === "[" ? executable.slice(accessAt + 1, bracketClose.get(accessAt)).trim() : "";
       if (/^\d+$/.test(key) && Number(key) !== index) return [];
@@ -1596,7 +1609,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       const isOwn = holder === "arguments" && !isSpacedMemberName(executable, start);
       const isHeld = isOwn ? argumentsOwner(start) === fn : holder === "" ? isReturned : names.has(holder);
       if (!isHeld) return [];
-      return [valueAt < 0 ? "...arguments" : executable.slice(valueAt, expressionEnd(executable, valueAt))];
+      return [valueAt < 0 ? UNKNOWN_SPAN : { text: executable.slice(valueAt, expressionEnd(executable, valueAt)), from: valueAt }];
     });
   };
 
@@ -1640,22 +1653,22 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
   // Resolve an argument span against a parameter pattern. Array destructuring uses the argument's iterator, so
   // elements are extracted only when the argument is a fresh array literal and the array iterator cannot be replaced.
   const bindPatternSpan = (span, path) => {
-    if (!path) return "...pattern";
-    if (path.kind === "rest") return "[]";
-    if (path.indices.length === 0) return span.text;
-    if (mayReplaceArrayIterator()) return "...pattern";
+    if (!path) return UNKNOWN_SPAN;
+    if (path.kind === "rest") return { text: "[]", from: -1 };
+    if (path.indices.length === 0) return span;
+    if (mayReplaceArrayIterator()) return UNKNOWN_SPAN;
     let current = span;
     for (const elemIndex of path.indices) {
-      if (!current || isSpread(current.text) || current.text === ARRAY_HOLE) return "...pattern";
+      if (!current || isSpread(current.text) || current.text === ARRAY_HOLE) return UNKNOWN_SPAN;
       const elements = arrayElementSpans(current.from, current.to);
-      if (elements === null) return "...pattern";
+      if (elements === null) return UNKNOWN_SPAN;
       const expanded = expandSpreadSpans(elements, false);
       const spreadAt = expanded.findIndex(el => isSpread(el.text));
-      if (spreadAt >= 0 && spreadAt <= elemIndex) return "...pattern";
-      if (elemIndex >= expanded.length) return "";
+      if (spreadAt >= 0 && spreadAt <= elemIndex) return UNKNOWN_SPAN;
+      if (elemIndex >= expanded.length) return { text: "", from: -1 };
       current = expanded[elemIndex];
     }
-    return current.text;
+    return current;
   };
 
   // Index functions by declared parameter name once per tracer to avoid rescanning all scopes on every lookup.
@@ -1703,7 +1716,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
   const spendArgumentFlowWork = (cost = 1) => (argumentFlowWork += cost) > MAX_ARGUMENT_FLOW_WORK;
 
   // The values that may reach the parameter `name` of `fn`: those `given` in a call of it, and those `relayed` by other
-  // code, which may take them out of a promise first, as `then` does. Returns null when the shared work budget runs out.
+  // code, which may take them out of a promise first, as `then` does. A value is its `text` and where it starts (`from`), or
+  // -1 for one that is not written in the source. Returns null when the shared work budget runs out.
   const argumentsForCache = new Map();
   const argumentsFor = (fn, name, entry = null) => {
     const resolved = entry ?? parameterScopes(name).find(item => item.fn === fn);
@@ -1713,7 +1727,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (argumentsForCache.has(cacheKey)) return argumentsForCache.get(cacheKey);
     const path = arrayPatternPath(param, name);
     const isPattern = !path || path.kind !== "direct" || path.indices.length > 0;
-    const bindSpan = span => (isPattern ? bindPatternSpan(span, path) : span.text);
+    const bindSpan = span => (isPattern ? bindPatternSpan(span, path) : span);
     const { names, hasUnknownName, isInvoked } = describeFunction(fn);
     const escapes = traceEscapes(fn);
     let candidates;
@@ -1735,7 +1749,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const given = [];
     const rawRelayed = escapes.flatMap(argumentsBeside);
     const relayed = isPattern
-      ? rawRelayed.map(value => (path?.kind === "rest" ? "[]" : value.trim() === "" ? "" : "...pattern"))
+      ? rawRelayed.map(({ text }) => path?.kind !== "rest" && text.trim() !== "" ? UNKNOWN_SPAN : { text: path?.kind === "rest" ? "[]" : "", from: -1 })
       : rawRelayed;
     for (const call of candidates) {
       if (spendArgumentFlowWork()) return null;
@@ -1750,10 +1764,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       if (spread >= 0 && spread <= index) values.push(bindSpan(call.argSpans[spread]));
       else values.push(...call.argSpans.slice(isDirect || !isShifted ? index : 0, index + 1).map(bindSpan));
       // A parameter without an argument has no value (or `[]` for a rest parameter).
-      if (isDirect && spread < 0 && call.args.length <= index) values.push(path?.kind === "rest" ? "[]" : "");
+      if (isDirect && spread < 0 && call.args.length <= index) values.push({ text: path?.kind === "rest" ? "[]" : "", from: -1 });
     }
     // Without an argument, `arguments` has no element for the parameter.
-    if (escapes.length > 0 || given.length === 0 || given.some(value => value !== "")) given.push(...argumentsWrites(fn, index));
+    if (escapes.length > 0 || given.length === 0 || given.some(({ text }) => text !== "")) given.push(...argumentsWrites(fn, index));
     const result = { given, relayed };
     argumentsForCache.set(cacheKey, result);
     return result;
@@ -1766,6 +1780,13 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     return at < end && isSpacedMemberName(executable, at) ? executable.lastIndexOf(".", at) : -1;
   };
 
+  // The number that fills the bracket at `open`, as the name of the member, or undefined for any other key. Only the
+  // spelling that names have is taken, so `00` and `0x0` are not known.
+  const numericKey = open => {
+    const { lo, hi } = stripOuterParensSpan(executable, open + 1, bracketClose.get(open), parenClose);
+    return /^(?:0|[1-9]\d{0,14})$/.exec(executable.slice(lo, hi))?.[0];
+  };
+
   // Every write to a member, by its name, or by undefined for a key that is not known: where the member is accessed and
   // where the value starts, as in `assignmentTargets`.
   let memberWriteCache = null;
@@ -1775,7 +1796,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       for (const { end, valueAt } of assignmentTargets()) {
         const accessAt = memberAccessAt(end);
         if (accessAt < 0) continue;
-        const { value } = nameBefore(end);
+        const value = nameBefore(end).value ?? (executable[accessAt] === "[" ? numericKey(accessAt) : undefined);
         if (memberWriteCache.has(value)) memberWriteCache.get(value).push({ accessAt, valueAt });
         else memberWriteCache.set(value, [{ accessAt, valueAt }]);
       }
@@ -1901,8 +1922,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     if (!maySetProperty(defining, name)) return false;
     const { call, method } = defining;
     // `Reflect.set` writes to its fourth argument if it has one. A list that is not known can hold that too.
-    const receiver = method === "set" ? call.args.slice(0, 4).find(isSpread) ?? call.args[3] : undefined;
-    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "") || (receiver !== undefined && mayBeGlobal(receiver)));
+    const receiver = method === "set" ? call.argSpans.slice(0, 4).find(({ text }) => isSpread(text)) ?? call.argSpans[3] : undefined;
+    return isGlobalOwner(call.open, () => mayBeGlobal(call.args[0] ?? "", -1, -1, undefined, null, call.argSpans[0]?.from) || (receiver !== undefined && mayBeGlobal(receiver.text, -1, -1, undefined, null, receiver.from)));
   });
 
   // Whether the property `name` of the global object may get a value without an assignment to that name:
@@ -1933,15 +1954,34 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       !splitTopLevelCommas(value.slice(1, -1)).some(member => /^\s*(?:\.\.\.|\[)/.test(member));
   };
 
+  // Whether the script may write the property `name`: as a member, as a variable of the global object, or by a call that
+  // defines it there.
+  const mayWriteProperty = name => memberWrites(name).length > 0 ||
+    (variableWrites(name).length > 0 && mayBeGlobalVariable(name) &&
+      !(isModule && declarationsOf(name).some(({ at }) => braceAround(at) < 0))) ||
+    mayDefineGlobal(name);
+
+  // The names that the member path `path` may read last, where it is written in the expression at `from`.
+  const lastKeysOf = (path, from) => {
+    const last = expressionEnd(executable, from) - path.length;
+    const keys = [];
+    for (let at = executable.indexOf(path, from); at >= 0 && at <= last; at = executable.indexOf(path, at + 1)) {
+      if (referenceStart(at + path.length) === at) keys.push(nameBefore(at + path.length)?.value);
+    }
+    return keys;
+  };
+
   // The object that `text` reads one of the global object's own names from: `root` in `root.window`, or undefined for any
-  // other expression. String contents are masked, so quoted keys of the same length are not told apart.
+  // other expression. String contents are masked, so a quoted key of the same length looks the same. It is read from the
+  // source in the expression at `from`, if that is known. A member that the script writes, also by a key that is not known,
+  // may hold the global object and counts as such a name.
   let selfCache = null;
-  const selfOwner = text => {
+  const selfOwner = (text, from = -1) => {
     if (!selfCache) {
       selfCache = new Map();
       // `referenceStart` tells groups from calls.
       calls();
-      for (const mention of ["window", "self", "globalThis"].flatMap(mentionsOf)) {
+      for (const mention of SELF_NAMES.flatMap(mentionsOf)) {
         const end = mentionEnd(mention);
         const accessAt = memberAccessAt(end);
         const start = accessAt < 0 ? -1 : referenceStart(end);
@@ -1949,9 +1989,149 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
       }
     }
     const lead = NEW_RE.exec(text)?.[0] ?? "";
-    const owner = selfCache.get(text.slice(lead.length));
+    const path = text.slice(lead.length);
+    const owner = selfCache.get(path);
+    if (owner !== undefined && from >= 0) {
+      const keys = lastKeysOf(path, from);
+      if (keys.length > 0 && keys.every(key => !SELF_NAMES.includes(key) && !mayWriteProperty(key))) return undefined;
+    }
     // In `new C().self` it is the new object, and `new lib.self` runs a member of `lib`.
-    return lead === "" || owner === undefined ? owner : owner.endsWith(")") ? lead + owner : undefined;
+    return lead === "" || owner === undefined ? owner : constructionLength(text) <= lead.length + owner.length ? lead + owner : undefined;
+  };
+
+  // Whether braces are a pattern, which takes members out of an object, as `import` and `export` do.
+  const isPatternBrace = (open, close) => /^\s*(?:=(?![=>])|(?:of|in|from)(?![\p{ID_Continue}$]))/u.test(executable.slice(close + 1, close + 257)) ||
+    /(?<![\p{ID_Continue}$.])export\s*$/u.test(textBefore(open)) ||
+    (scopes.some(fn => fn.start <= open && close < fn.body) && !/=\s*$/.test(textBefore(open)));
+
+  // Whether the script shows the members of a prototype or a parent class: one that it writes, null or a built-in one. The
+  // values of a variable are looked at, and `seen` has the names on the way.
+  const isInspected = (text, at, seen = new Set()) => resultOperands(text)?.every(({ operand }) => {
+    if (/^(?:null|undefined)$/.test(operand) || isBuiltInObject(operand) ||
+      (operand[0] === "{" && findMatchingClose(operand, 0, "{", "}") === operand.length - 1)) return true;
+    const open = operand.indexOf("(");
+    const isCall = open >= 0 && findMatchingClose(operand, open, "(", ")") === operand.length - 1;
+    // The prototype that `Object.create` is given is looked at there.
+    if (isCall && /^Object\s*\.\s*create\s*\(/.test(operand)) return true;
+    const path = NEW_RE.test(operand) ? operand.slice(0, isCall ? open : undefined).replace(NEW_RE, "") : operand;
+    const name = /^([\p{ID_Start}$_][\p{ID_Continue}$]*)(?:\s*\.\s*prototype)?\s*$/u.exec(path)?.[1];
+    if (name === undefined || isParameterAt(name, at, true)) return false;
+    if (seen.has(name)) return true;
+    seen.add(name);
+    const declarations = declarationsOf(name);
+    const writes = variableWrites(name);
+    if (declarations.length === 0 && writes.length === 0) return BUILT_IN_CLASS_RE.test(name);
+    return (writes.length > 0 || declarations.some(({ kind }) => /^(?:class|function)$/.test(kind))) &&
+      writes.every(({ valueAt }) => valueAt >= 0 && isInspected(executable.slice(valueAt, expressionEnd(executable, valueAt)), valueAt, seen));
+  }) ?? false;
+
+  // The calls that make an object with a prototype or give it one: where the prototype is, and the `descriptors` of the
+  // members that `Object.create` adds. Without `isKnown`, the arguments are not known.
+  const prototypeCalls = () => Array.from(calls().values()).flatMap(call => {
+    const accessAt = memberAccessAt(call.end);
+    const method = nameBefore(call.end)?.value;
+    const isCreate = method === "create" && accessAt >= 0 && /(?<![\p{ID_Continue}$])Object$/u.test(textBefore(receiverEnd(accessAt)));
+    if (!isCreate && method !== "setPrototypeOf") return [];
+    const [first, second] = call.argSpans;
+    return [{
+      isKnown: call.invoker !== "bind" && !call.argSpans.some(({ text }) => isSpread(text)),
+      prototype: isCreate ? first : second, descriptors: isCreate ? second : undefined,
+    }];
+  });
+
+  // Whether the script gives an object a prototype, or a class a parent, whose members it does not show.
+  const mayInheritUnknown = () => {
+    const isUnknownAt = valueAt => valueAt < 0 || !isInspected(executable.slice(valueAt, expressionEnd(executable, valueAt)), valueAt);
+    const unknownWrites = new Set(memberWrites(undefined));
+    return ["__proto__", "prototype"].some(name => memberWrites(name).some(write => !unknownWrites.has(write) && isUnknownAt(write.valueAt)) ||
+        definingCalls().some(defining => defining.method === "set" && maySetProperty(defining, name))) ||
+      // `{ __proto__: value }`, but not `{ ["__proto__"]: value }`.
+      mentionsOf("__proto__").some(({ at, end }) => {
+        const colon = /^\s*:/.exec(executable.slice(end, end + 256))?.[0];
+        const open = braceAround(at);
+        return colon !== undefined && open >= 0 && /[{,]\s*$/.test(textBefore(at)) && !isPatternBrace(open, braceClose.get(open)) && isUnknownAt(end + colon.length);
+      }) ||
+      prototypeCalls().some(({ isKnown, prototype, descriptors }) => !isKnown || (prototype && !isInspected(prototype.text, prototype.from)) ||
+        (descriptors && !isPlainObject(descriptors.text))) ||
+      classBodyRanges(executable).some(({ at, open }) => {
+        const parent = /(?<![\p{ID_Continue}$.])extends(?![\p{ID_Continue}$])([\s\S]*)$/u.exec(executable.slice(at, open))?.[1];
+        // `extends (A) {` looks like a method with the parameter `A` from the brace on.
+        return parent !== undefined && !isInspected(parent, at);
+      });
+  };
+
+  // What the script writes to members without a known name: the `values` of computed keys by where they start, and
+  // whether these are all (`isComplete`). The members of an object that is spread or assigned to another one, or is its
+  // prototype, are not known, unless it is written there. A method or getter with such a name counts for any call already.
+  let unnamedMembersCache = null;
+  const unnamedMembers = () => {
+    if (unnamedMembersCache) return unnamedMembersCache;
+    const values = [];
+    let isComplete = !mayInheritUnknown() && !definingCalls().some(({ call, method }) => method === "assign" &&
+      (call.invoker === "bind" || call.argSpans.some(({ text }) => isSpread(text)) || !call.argSpans.slice(1).every(({ text }) => isPlainObject(text))));
+    const spansCache = new Map();
+    // The part of an object literal that begins at `at`.
+    const literalPart = at => {
+      const open = braceAround(at);
+      const close = braceClose.get(open);
+      if (open < 0 || isPatternBrace(open, close)) return undefined;
+      if (!spansCache.has(open)) spansCache.set(open, splitCommaSpans(open + 1, close));
+      return spansCache.get(open).find(({ text, from }) => from + /^\s*/.exec(text)[0].length === at);
+    };
+    for (const { 0: token, index: at } of executable.matchAll(/\.\.\.|\[/g)) {
+      const before = textBefore(at);
+      if (token === "...") {
+        const part = /[{,]\s*$/.test(before) ? literalPart(at) : undefined;
+        if (part && !isPlainObject(part.text.trim().slice(token.length))) isComplete = false;
+        continue;
+      }
+      const close = bracketClose.get(at);
+      const after = close === undefined ? null : /^\s*(?::|=(?![=>]))/.exec(executable.slice(close + 1, close + 257))?.[0];
+      if (!after || stringValue(at + 1, close) !== undefined || numericKey(at) !== undefined) continue;
+      if (after.endsWith("=")
+        ? /(?:[{};]|(?<![\p{ID_Continue}$.])static)\s*$/u.test(before) && classBodyRanges(executable).some(({ open }) => open === braceAround(at))
+        : /[{,]\s*$/.test(before) && literalPart(at)) values.push(close + 1 + after.length);
+    }
+    return unnamedMembersCache = { values, isComplete };
+  };
+
+  // Where the script writes the values that a member `name` of an object may have: `values` by where they start, or -1 for
+  // one that is not known, and `getters` by their functions. Which object has the member is not looked at. Without
+  // `isComplete`, it may have other values too.
+  const memberValuesCache = new Map();
+  const memberValues = name => {
+    if (memberValuesCache.has(name)) return memberValuesCache.get(name);
+    const unnamed = unnamedMembers();
+    const values = [...memberWrites(name).map(({ valueAt }) => valueAt), ...unnamed.values];
+    const getters = [];
+    if (definingCalls().some(defining => defining.method !== "assign" && maySetProperty(defining, name))) values.push(-1);
+    const fieldWrites = variableWrites(name);
+    const classOpens = new Set(fieldWrites.length > 0 ? classBodyRanges(executable).map(({ open }) => open) : []);
+    for (const { at, valueAt } of fieldWrites) if (classOpens.has(braceAround(at))) values.push(valueAt);
+    for (const mention of mentionsOf(name)) {
+      const end = mentionEnd(mention);
+      const start = end > mention.end ? endBefore(mention.at) - 1 : mention.at;
+      const before = textBefore(start);
+      const after = /^\s*([:,(}])/.exec(executable.slice(end, end + 256));
+      if (!after) continue;
+      if (after[1] === "(") {
+        const head = end + after[0].length - 1;
+        if (/(?<![\p{ID_Continue}$.])get\s*$/u.test(before)) getters.push(...scopes.filter(fn => fn.start === head));
+        continue;
+      }
+      if (!/[{,]\s*$/.test(before) || (after[1] !== ":" && end !== start + name.length)) continue;
+      const open = braceAround(start);
+      const close = braceClose.get(open);
+      // In a list, the name is an element or an argument.
+      if (open < 0 || !splitCommaSpans(open + 1, close).some(({ text, from }) => from + /^\s*/.exec(text)[0].length === start)) continue;
+      if (!isPatternBrace(open, close)) values.push(after[1] === ":" ? end + after[0].length : start);
+    }
+    // The descriptors of `Object.create` are not looked at.
+    const isDescribed = prototypeCalls().some(({ descriptors }) => descriptors &&
+      mentionsOf(name).some(({ at }) => descriptors.from <= at && at < descriptors.to));
+    const result = { values, getters, isComplete: unnamed.isComplete && !isDescribed };
+    memberValuesCache.set(name, result);
+    return result;
   };
 
   // The callee that ends at `pos`, as a call has it in `calls`.
@@ -2015,6 +2195,12 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     }
     const open = pos + /^\s*/.exec(executable.slice(pos, pos + 256))[0].length;
     return { calleeEnd: pos, end: executable[open] === "(" ? parenClose.get(open) + 1 : pos };
+  };
+
+  // How much of `text`, which begins with `new`, makes the object. In `new new C()()`, only the inner one is looked at.
+  const constructionLength = text => {
+    const at = executable.indexOf(text);
+    return at < 0 ? 0 : constructionAt(at + /^(?:new(?![\p{ID_Continue}$])\s*)+/u.exec(text)[0].length).end - at;
   };
 
   // The functions of the script that may run when `text` is a call, or `{ constructed }` with the function that `new` runs,
@@ -2145,29 +2331,98 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     (/^(?:(?:async\s+)?function|class)(?![\p{ID_Continue}$])/u.test(value) && value.endsWith("}")) ||
     (value[0] === "[" && findMatchingClose(value, 0, "[", "]") === value.length - 1);
 
+  // Whether an operand is the value of a member or a call: `b.w`, `lib.get()`, `[a][0]`. The length and
+  // the characters of a string are no other objects, but its other members are not looked at. A regular expression is
+  // masked, so its member begins with the dot: `/x/.w` is `.w`. A number and the object of `new` are no other objects
+  // either, but their members are not looked at. For `new new C()()`, the second list counts as a call.
+  const isMemberOrCall = operand => {
+    const closeAt = open => operand[open] === "`" ? operand.indexOf("`", open + 1)
+      : /[[(]/.test(operand[open] ?? "") ? findMatchingClose(operand, open, operand[open], operand[open] === "[" ? "]" : ")") : -1;
+    const name = /^(?:new\s*\.\s*target(?![\p{ID_Continue}$])|(?!(?:typeof|void|delete|new)(?![\p{ID_Continue}$]))[\p{ID_Start}$_][\p{ID_Continue}$]*)/u.exec(operand)?.[0];
+    const isConstruction = name === undefined && NEW_RE.test(operand);
+    const first = isConstruction ? constructionLength(operand)
+      : name?.length ?? NUMBER_RE.exec(operand)?.[0].length ?? (/['"`]/.test(operand[0] ?? "") ? operand.indexOf(operand[0], 1) : closeAt(0)) + 1;
+    if (/^['"`]/.test(operand) && !/^\s*(?:\?\.|\.|\[)(?!\s*(?:length|\d+\s*\])\s*$)/.test(operand.slice(first))) return false;
+    if (first === 0 && !/^\??\./.test(operand)) return isConstruction;
+    let pos = first;
+    while (pos < operand.length) {
+      const rest = operand.slice(pos);
+      const member = /^\s*\??\.\s*#?[\p{ID_Start}$_][\p{ID_Continue}$]*/u.exec(rest)?.[0].length;
+      const end = member === undefined ? closeAt(pos + /^\s*(?:\?\.)?\s*/.exec(rest)[0].length) + 1 : pos + member;
+      if (end <= pos) return false;
+      pos = end;
+    }
+    return pos > first;
+  };
+
   /**
    * Whether an expression may be the global object: by name, or through assignments, arguments and the functions of the
    * script that it calls. With `thisAt`, it is the receiver of a call there, and no value counts too, since it gives a
    * sloppy function the global object. With `exprAt`, `this` in the expression is resolved against its owning method
-   * using `onMethod`.
+   * using `onMethod`. `from` is where the expression is written, if only that is known.
    */
-  const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal, initialInvocation = null) => {
+  const mayBeGlobal = (expression, thisAt = -1, exprAt = -1, onMethod = mayRunOnGlobal, initialInvocation = null, from = exprAt) => {
     if (argumentFlowWork > MAX_ARGUMENT_FLOW_WORK) return true;
     // The names to look at the values of, and the functions to look at what they return. `await` also gives what a
     // promise holds, so a source that was only queued without it is queued again.
     const queue = [];
     const queued = new Map();
+    // What each function, name or member that was looked at led to, and those with a value that nothing was looked at of.
+    const links = new Map();
+    const unread = new Set();
+    let current = null;
+    // Whether a function that calls itself may return such a value. The trace of it ends without an answer then.
+    const endsUnread = () => unread.size > 0 && Array.from(links.keys()).some(fn => {
+      if (fn === null || typeof fn !== "object") return false;
+      // Sources added while iterating are visited too.
+      const reached = new Set(links.get(fn));
+      for (const source of reached) links.get(source)?.forEach(next => reached.add(next));
+      return reached.has(fn) && Array.from(reached).some(source => unread.has(source));
+    });
     // Whether the script awaits an object that it made, and whether other code is given something that it awaits, as an
     // argument or as a member of an object. That code may add a `then` to the object.
     let awaitsOwnObject = false;
     let passesAwaited = false;
+    // The receivers that the functions of an invocation have, by the nearest call of each. `this` only depends on whether
+    // they may be the global object, with a missing one as such or not, and not on the calls that led there.
+    const receiverCache = new Map();
+    const receiversOf = invocation => {
+      const receivers = new Map();
+      for (let frame = invocation; frame; frame = frame.parent) {
+        if (receivers.has(frame.fn)) continue;
+        if (!receiverCache.has(frame)) {
+          receiverCache.set(frame, [-1, 0].map(at => isCallReceiverGlobal(frame.fn, frame.call, onMethod, frame.parent, at)).join());
+        }
+        receivers.set(frame.fn, receiverCache.get(frame));
+      }
+      return receivers;
+    };
+    // The invocation in which a call runs `fn`. A function that does not read its `this` adds nothing, and one that runs
+    // again goes back to the invocation that had the same receivers, so that the trace of a recursion ends.
+    const enterFunction = (fn, call, parent) => {
+      if (!readsOwnThis(fn)) return parent;
+      const entered = { fn, call, parent };
+      let isRunning = false;
+      for (let frame = parent; frame; frame = frame.parent) isRunning ||= frame.fn === fn;
+      if (!isRunning) return entered;
+      const receivers = receiversOf(entered);
+      for (let earlier = parent; earlier; earlier = earlier.parent) {
+        const others = receiversOf(earlier);
+        if (Array.from(receivers).every(([key, value]) => others.get(key) === value)) return earlier;
+      }
+      return entered;
+    };
     const invocationKey = inv => (inv ? `${inv.fn.start}:${inv.call.open}:${inv.call.invoker}|${invocationKey(inv.parent)}` : "");
     const enqueue = (source, depth, isAwaited, invocation = null) => {
       const sourceKey = typeof source === "string"
         ? `v:${source}`
+        : source.member !== undefined
+        ? `m:${source.member}`
         : source.constructed
           ? `c:${source.constructed.start}`
           : `f:${source.fn.start}:${source.call.open}:${source.call.invoker}`;
+      if (!links.has(current)) links.set(current, new Set());
+      links.get(current).add(source.constructed ?? source.fn ?? sourceKey);
       const key = `${sourceKey}@${invocationKey(invocation)}`;
       if (queued.has(key) && queued.get(key) >= isAwaited) return;
       queued.set(key, isAwaited);
@@ -2405,8 +2660,9 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     };
     // True for the global object itself. Another plain name is queued to look at the values it is given, and a function
     // of the script to look at the values it returns. For `new` (`isConstructed`), `this` and a value that is no object give
-    // the new object.
-    const isGlobal = (text, depth, at = -1, isAwaited = NOT_AWAITED, isConstructed = false, invocation = null) => {
+    // the new object. `from` is where the expression is written, also where `this` in it is not looked at (`at` is -1). It
+    // tells whether `await` is the operator there.
+    const isGlobal = (text, depth, at = -1, isAwaited = NOT_AWAITED, isConstructed = false, invocation = null, from = at) => {
       const value = text.trim();
       // The elements of an unknown list are not known to be other objects.
       if (isSpread(value) || value === ARRAY_HOLE) return true;
@@ -2417,9 +2673,10 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         return isAwaited && isAwaitedObjectGlobal(value, depth, at);
       }
       if (namesGlobalObject(value)) return true;
-      const operands = resultOperands(value, isAwaited, isAwaitContext(at));
+      const operands = resultOperands(value, isAwaited, isAwaitContext(from));
       if (operands === null) return true;
-      const isMissing = ({ operand }) => /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)?$/u.test(operand) &&
+      // An empty operand of an expression that is not empty is a masked regular expression, not a missing value.
+      const isMissing = ({ operand }) => (operand === "" ? value === "" : /^(?:null|undefined|void(?![\p{ID_Continue}$])[\s\S]*)$/u.test(operand)) &&
         !(depth === 0 && operand === "undefined" && isShadowed(operand, thisAt));
       if (thisAt >= 0 && !isConstructed && operands.some(isMissing)) return true;
       for (const { operand, isAwaited: awaited } of operands) {
@@ -2434,22 +2691,41 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
             if (!isConstructed && (at < 0 || isGlobalThis(at, onMethod, invocation, thisAt))) return true;
           } else enqueue(operand, depth, awaited, invocation);
         }
-        for (const fn of calledFunctions(operand)) enqueue(fn, depth, awaited, invocation);
-        const holder = selfOwner(operand);
-        if (holder !== undefined && isGlobal(holder, depth, at, NOT_AWAITED, isConstructed, invocation)) return true;
+        const called = calledFunctions(operand);
+        for (const fn of called) enqueue(fn, depth, awaited, invocation);
+        const holder = selfOwner(operand, from);
+        if (holder === undefined) {
+          // `selfOwner` has looked at a member that is named like the global object.
+          if (called.length === 0 && isMemberOrCall(operand) && !SELF_NAMES.some(name => operand.endsWith(`.${name}`))) unread.add(current);
+          continue;
+        }
+        if (isGlobal(holder, depth, at, NOT_AWAITED, isConstructed, invocation, from)) return true;
+        // Another object may hold the global object in the member, so its values are looked at too.
+        const key = /[\p{ID_Continue}$]+$/u.exec(operand)?.[0];
+        const keys = key !== undefined ? [key] : from < 0 ? [] : lastKeysOf(operand.replace(NEW_RE, ""), from);
+        if (keys.length === 0 || keys.includes(undefined)) return true;
+        for (const member of keys) enqueue({ member }, depth, awaited);
       }
       return false;
     };
-    if (isGlobal(expression, 0, exprAt, NOT_AWAITED, false, initialInvocation)) return true;
+    if (isGlobal(expression, 0, exprAt, NOT_AWAITED, false, initialInvocation, from)) return true;
     // Names and functions queued while iterating are visited too.
     for (const { source, depth, isAwaited, invocation } of queue) {
+      current = typeof source === "string" ? `v:${source}` : source.member !== undefined ? `m:${source.member}` : source.constructed ?? source.fn;
       if (depth >= MAX_ALIAS_PROOF_DEPTH || spendArgumentFlowWork()) return true;
+      if (source.member !== undefined) {
+        const { values, getters, isComplete } = memberValues(source.member);
+        if (!isComplete) unread.add(current);
+        const starts = [...values, ...getters.flatMap(fn => returnsOf(fn).map(({ start }) => start))];
+        if (starts.some(valueAt => valueAt < 0 || isGlobal(executable.slice(valueAt, expressionEnd(executable, valueAt)), depth + 1, valueAt, isAwaited))) return true;
+        continue;
+      }
       if (typeof source !== "string") {
         const isConstructed = Boolean(source.constructed);
         const fn = source.constructed ?? source.fn;
         const { isAsync, isGenerator } = describeFunction(fn);
         if (isGenerator || (isAsync && !isAwaited)) continue;
-        const nextInvocation = isConstructed ? invocation : { fn, call: source.call, parent: invocation };
+        const nextInvocation = isConstructed ? invocation : enterFunction(fn, source.call, invocation);
         if (returnsOf(fn).some(({ start, end }) => isGlobal(executable.slice(start, end), depth + 1, start, isAwaited, isConstructed, nextInvocation))) return true;
         continue;
       }
@@ -2490,11 +2766,11 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
         const result = argumentsFor(entry.fn, source, entry);
         if (result === null) return true;
         const { given, relayed } = result;
-        if (given.some(value => isGlobal(value, depth + 1, -1, isAwaited))) return true;
-        if (relayed.some(value => isGlobal(value, depth + 1, -1, Math.max(isAwaited, MAY_BE_AWAITED)))) return true;
+        if (given.some(({ text, from }) => isGlobal(text, depth + 1, -1, isAwaited, false, null, from))) return true;
+        if (relayed.some(({ text, from }) => isGlobal(text, depth + 1, -1, Math.max(isAwaited, MAY_BE_AWAITED), false, null, from))) return true;
       }
     }
-    return awaitsOwnObject && passesAwaited;
+    return (awaitsOwnObject && passesAwaited) || endsUnread();
   };
 
   /**
@@ -2565,7 +2841,7 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const name = executable.slice(start, end);
     if (name === "") return false;
     if (isSpacedMemberName(executable, start)) {
-      return namesGlobalObject(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod, invocation);
+      return SELF_NAMES.includes(name) && readsFromGlobal(executable.lastIndexOf(".", start), onMethod, invocation);
     }
     return name === "this" ? isGlobalThis(start, onMethod, invocation) : mayBeGlobal(name, -1, -1, onMethod, invocation);
   };
@@ -2576,7 +2852,8 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     const isStrict = isStrictFunction(fn);
     if (call.invoker === "call" || call.invoker === "apply") {
       if (!call.hasSpread && /^[\s(]*this[\s)]*$/.test(call.receiver ?? "")) {
-        return isGlobalThis(call.open, onMethod, parentInvocation, thisAt);
+        // `fn` turns a missing `this` that it is given into the global object, unless it is strict.
+        return isGlobalThis(call.open, onMethod, parentInvocation, isStrict && thisAt < 0 ? -1 : call.open);
       }
       if (activeReceiverCalls.has(call) || activeReceiverCalls.size >= MAX_ALIAS_PROOF_DEPTH) return true;
       activeReceiverCalls.add(call);
@@ -2612,10 +2889,16 @@ function createGlobalObjectTracer(executable, rawSource, scopes, isModule = fals
     }
   };
 
+  // The function that `this` at `pos` belongs to, which an arrow takes from around it, or undefined.
+  const thisOwner = pos => scopes.filter(f => f.start < pos && pos < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
+
+  let thisOwnersCache = null;
+  const readsOwnThis = fn => (thisOwnersCache ??= new Set(mentionsOf("this").map(({ at }) => thisOwner(at)))).has(fn);
+
   /** Whether `this` at `pos` may be the global object. */
   const isGlobalThis = (pos, onMethod, invocation = null, thisAt = -1) => {
-    // Arrows keep the `this` around them; a sloppy function called without a receiver gets the global object.
-    const owner = scopes.filter(f => f.start < pos && pos < f.end && !/=>\s*$/.test(executable.slice(f.start, f.body))).at(-1);
+    // A sloppy function called without a receiver gets the global object.
+    const owner = thisOwner(pos);
     for (let frame = invocation; frame; frame = frame.parent) {
       if (frame.fn === owner) return isCallReceiverGlobal(frame.fn, frame.call, onMethod, frame.parent, thisAt);
     }
@@ -2648,7 +2931,7 @@ function evalReferences(executable, rawSource, scopes, isModule = false, segment
     }
     const equals = /^\s*=(?![=>])/.exec(executable.slice(close + 1));
     const value = close + 1 + (equals?.[0].length ?? 0);
-    return equals !== null && tracer.mayBeGlobal(executable.slice(value, expressionEnd(executable, value)));
+    return equals !== null && tracer.mayBeGlobal(executable.slice(value, expressionEnd(executable, value)), -1, -1, undefined, null, value);
   };
   const add = (index, end, accessAt, quoted) => {
     const after = executable.slice(end);

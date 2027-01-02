@@ -1322,7 +1322,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans JP",
 <p>📰 botmonster は、17のコーディングベンチマークを1つにまとめた Models Engineering Index で、Neon が66.0、Opus 5.5 が63.2、Carbon が61.2と報告しています。ただし、この指数に誤差範囲はなく、順位は発表後1週間ほどで入れ替わりました。日常の使用感を比べる Reddit の議論では、「モデル自体は互角に近いが、ハーネス(Claude Code)の差が日常業務では効く」という意見が優勢だったと紹介されています。</p>
 <h3>12.5 自社評価のワークフロー</h3>
 <p>公開ベンチマークは「候補を絞る」ために使い、「採用を決める」のは自社評価です。</p>
-<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 11: 自社評価のワークフロー"><div class="diagram-canvas" data-diagram-id="diag-10" role="img" aria-label="図 11" aria-describedby="diag-10-desc"></div><p class="sr-only" id="diag-10-desc">実業務のプロンプトを 10 から 20 件集め、候補モデル × 4 レベルで実行して品質・thought トークン・時間・status を記録し、タスク単価を算出する。品質基準を満たす最小の構成はどれかを判断して採用構成を決定し、本番で usage を監視する。次に品質低下またはコスト逸脱かを判定し、いいえなら本番での usage 監視を継続し、はいなら候補モデル × 4 レベルでの実行へ戻って再評価する。</p></div></div>
+<div class="diagram-card"><div class="diagram-wrap" tabindex="0" role="region" aria-label="図 11: 自社評価のワークフロー"><div class="diagram-canvas" data-diagram-id="diag-10" role="img" aria-label="図 11" aria-describedby="diag-10-desc"></div><p class="sr-only" id="diag-10-desc">実業務のプロンプトを 10 から 20 件集め、候補モデル × 各モデルが対応する思考レベル(Neon は 4 レベル)で実行して品質・thought トークン・時間・status を記録し、タスク単価を算出する。品質基準を満たす最小の構成はどれかを判断して採用構成を決定し、本番で usage を監視する。次に品質低下またはコスト逸脱かを判定し、いいえなら本番での usage 監視を継続し、はいなら候補モデル × 各モデルが対応する思考レベルでの実行へ戻って再評価する。</p></div></div>
 </div></section>
 <section class="section" id="s13"><div class="sec-head"><span class="sec-num">13</span><h2>Step 11:安全性と信頼性を設計に組み込む</h2></div><div class="prose"><h3>13.1 Google が公表している数値</h3>
 <p>✅ 以下は Google の内部評価、または指定された第三者評価の値です。</p>
@@ -2032,6 +2032,8 @@ interaction = client.interactions.create(
     input="Design a 3-step plan to migrate our REST order service to gRPC in Go.",
     store=True,
 )
+if plan.status != "completed" or not (plan.output_text or "").strip():
+    raise RuntimeError(f"計画を作成できませんでした(status: {plan.status}, id: {plan.id})")
 
 step = client.interactions.create(
     model="gemini-helium",  # ガイドの例は gemini-4-hydrogen。自社評価で選ぶ
@@ -2160,7 +2162,7 @@ const DIAGRAMS = {
     D -->|"いいえ"| S
     D -->|"はい"| W["swarm を使う<br/>まず read-only の監査から始める"]`,
   'diag-10': `flowchart TD
-    A["実業務のプロンプトを<br/>10 から 20 件集める"] --> B["候補モデル × 4 レベルで実行"]
+    A["実業務のプロンプトを<br/>10 から 20 件集める"] --> B["候補モデル × 各モデルが<br/>対応する思考レベルで実行<br/>(Neon は 4 レベル)"]
     B --> C["品質・thought トークン・時間・<br/>status を記録"]
     C --> D["タスク単価を算出"]
     D --> E{"品質基準を満たす<br/>最小の構成はどれか"}
@@ -2199,6 +2201,8 @@ document.querySelectorAll('.code-block').forEach(box=>{
   mermaid.initialize({startOnLoad:false,theme:'base',securityLevel:'loose',
     themeVariables:{darkMode:true,background:'#0a1830',fontSize:'16px',primaryColor:'#14305c',primaryTextColor:'#ffffff',primaryBorderColor:'#7c9eff',lineColor:'#9fb3cc',secondaryColor:'#0f2342',tertiaryColor:'#0a1830',edgeLabelBackground:'#0a1830',fontFamily:'"Noto Sans JP","Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif'},
     flowchart:{useMaxWidth:false,htmlLabels:true,curve:'basis',padding:14}});
+  // 図の文字幅は描画時のフォントで決まるため、フォントの読み込みを待つ
+  if(document.fonts)await document.fonts.ready;
   for(const el of document.querySelectorAll('.diagram-canvas')){
     const id=el.dataset.diagramId;
     try{

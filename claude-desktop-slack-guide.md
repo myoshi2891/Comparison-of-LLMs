@@ -1,6 +1,6 @@
 # デスクトップ版Claude × Slack 連携ベストプラクティス(初学者向け)
 
-(最終更新日: 2027-01-01)
+(最終更新日: 2027-01-02)
 
 > 情報の確認日: **2026年12月28日**
 > 対象読者: Claude DesktopとSlackを初めて連携する人、チームに広めたい人
@@ -387,6 +387,35 @@ Claude Codeのセッション内では次のコマンドです。
 
 起動後、ブラウザでSlackへの認証を行います。
 
+### 投稿の承認を確認する
+
+Step 3の **Always ask** は、チャットとCoworkでコネクタを使うときの設定です。**Claude Codeのセッションでは、プラグイン経由の呼び出しは、この設定では確認されません**。Claude Codeでは、次の3つを確認してください。
+
+- **権限モード**: Autoなどのモードでは、確認なしで実行されることがあります。
+- **対象のサーバー**: `/mcp` を開き、表示された**すべてのSlackのサーバー**と、それぞれの書き込みツール(送信、予約送信、リアクション、Canvasの作成と更新)の名前を確認します。デスクトップ版のCodeタブでは、ローカルとSSHの**セッションごと**に確認します。プラグインとコネクタの両方を入れていても、どちらか一方だけが使われるとは考えないでください。
+- **保存済みのルール**: 見つけた書き込みツールを、サーバーごとにすべて **Ask** に登録します。`/permissions` を開き、どのツールも **Ask** にあり、**Allow** に入っていないことを確認します。
+
+プラグインのツール名は `mcp__plugin_slack_slack__` で始まります。コネクタなど、ほかのサーバーのツールは始まりが違うため、プラグインのルールだけでは確認されません。
+
+**Askのルールは、ユーザー設定の `~/.claude/settings.json` に保存します。** このファイルのルールは、そのパソコンのすべてのプロジェクトで使われます。
+
+```json
+{
+  "permissions": {
+    "ask": [
+      "mcp__plugin_slack_slack__書き込みツール名",
+      "ほかのSlackサーバーの書き込みツールの完全な名前"
+    ]
+  }
+}
+```
+
+- 日本語の部分を、`/mcp` で確認した名前に置き換えます。**名前の前後に、かっこや空白を付けないでください。** すでに設定がある場合は、`ask` の項目だけを書き足します。
+- プロジェクトの設定(`.claude/settings.json` など)に保存したルールは、そのプロジェクトでしか使われません。この方法を選ぶ場合は、**Slackを使うすべてのプロジェクト**で、`/permissions` にAskのルールが出ることを確認してください。
+- SSHのセッションが、手元と接続先のどちらの `~/.claude/settings.json` を使うかは、公式ドキュメントで確認できませんでした。接続したあとに `/permissions` を開き、ルールが出ない場合は、接続先のファイルにも保存してください。
+
+**Always ask** に頼る前に、テスト用のチャンネルで、同じ投稿をデスクトップ版のチャットとCodeのセッションで1回ずつ試します。Codeのセッションでは、**登録したAskのルールを1つずつ**、サーバーとツールを指定して試します。ローカルとSSHの両方を使う場合は、それぞれで試します。どの場合も、実行前に確認が出ることを確かめてください。
+
 ### 依頼の例
 
 ```markdown
@@ -592,6 +621,9 @@ flowchart TD
 | 定期タスク(ドキュメント) | https://claude.com/docs/cowork/scheduled-tasks |
 | 定期タスク(ヘルプ) | https://support.claude.com/en/articles/13854387 |
 | 安全な使い方 | https://claude.com/docs/cowork/safety |
+| Claude Codeの権限ルール | https://code.claude.com/docs/en/permissions |
+| Claude Codeの設定ファイルと適用範囲 | https://code.claude.com/docs/en/settings |
+| Claude CodeのMCPとプラグインのツール名 | https://code.claude.com/docs/en/mcp |
 | Claude Tag GA発表 | https://claude.com/resources/articles/claude-tag-generally-available-in-slack |
 | Claude Tag概要 | https://claude.com/docs/claude-tag/overview |
 | Claude Tagの良い習慣 | https://claude.com/docs/claude-tag/users/good-habits.md |

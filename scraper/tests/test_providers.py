@@ -483,12 +483,18 @@ class TestOpenAI:
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 cached)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M input ($0.55 / 1K tokens)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($TBD)</p>",
+            "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input ($3.10 / 1M<sup>b</sup> images)</p>",
             "<p>{name} input $9.00</p><p>{name} output: $1.05 / 1M tokens Input: (USD $)</p>",
             # 単位が別のテーブルセルに分割されている並び（後ろに別セルが続いてもセル境界で閉じる）。
             "<table><tr><td>{name}</td><td>Input</td><td>$1.05</td><td>per hour</td><td>Output</td><td>$19.00</td></tr></table>"
             "<p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p>"
             "<table><tr><td>{name}</td><td>Output</td><td>$1.05</td><td>/ hour</td><td>Notes</td></tr></table>",
+            # 価格のブロックが閉じた後ろのセルにある単位。条件はセルの終わりで終わり、次のセルの内容を含めない。
+            "<table><tr><td>{name}</td><td>Input</td><td><div>$1.05</div></td><td>per session</td><td>Tier 1: standard</td></tr></table>"
+            "<p>{name} output $19.00</p>",
+            "<table><tr><td>{name}</td><td>Input</td><td><div>$1.05</div></td><td>per session with 1 GB</td><td>Tier 1: standard</td></tr></table>"
+            "<p>{name} output $19.00</p>",
             # 上限まで読んでも説明文と分からない表記は、単位が後ろにあり得る。
             "<div>{name}</div><div>Input: $1.05</div><div>per" + "<b></b>" * 30 + " agent session</div><p>{name} output $19.00</p>",
             "<p>{name} input $9.00</p><div>{name}</div><div>Output: $1.05</div>"
@@ -510,6 +516,163 @@ class TestOpenAI:
             model = _find(openai.scrape(), name)
         assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
         assert model.scrape_status == "fallback"
+
+    # 単位だけのブロックは、条件の長さや単位名の途中のタグによらず、入力・出力と価格の前後のどの並びでも fallback にすること。
+    _UNIT_LAYOUTS = (
+        "<div>{name}</div><div>Input: $3.10</div><div>{unit}</div><p>{name} output: $15.10</p>",
+        "<p>{name} input: $3.10</p><div>{name}</div><div>Output: $15.10</div><div>{unit}</div>",
+        "<div>Input $3.10 {name}</div><div>{unit}</div><p>Output $15.10 {name}</p>",
+        "<p>Input $3.10 {name}</p><div>Output $15.10 {name}</div><div>{unit}</div>",
+    )
+
+    @pytest.mark.parametrize("layout", _UNIT_LAYOUTS, ids=["input", "output", "input-reverse", "output-reverse"])
+    @pytest.mark.parametrize(
+        ("unit", "is_unit"),
+        [
+            # 1 つの条件の語数（6 語と 7 語以上）と、条件の数（6 つと 7 つ以上）。
+            ("per container with 1 GB RAM and 2 CPUs", True),
+            ("per container with 1 GB RAM and 2 CPU cores", True),
+            ("per container with 1 GB RAM and 2 dedicated CPU cores and 20 GB disk [1].", True),
+            ("per session" + " with 1 GB" * 6, True),
+            ("per session" + " with 1 GB" * 7, True),
+            ("per session" + " with 1 GB RAM and 2 dedicated CPU cores" * 7, True),
+            # 短い条件と、単位の名前までが長い表記では、"your" や "we" があっても説明文とみなさない。
+            ("per container with your own GPU", True),
+            ("per seat for your team", True),
+            ("per container with 1 GB RAM and your disk", True),
+            ("per dedicated agent session we host for enterprise accounts", True),
+            # 長い条件の途中で説明文と分かるものと、自分の金額を持つ欄。
+            ("Per session with volume discounts our enterprise customers also negotiate directly", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores is billed separately", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores: $0.03", False),
+            ("Per container with 1 GB RAM and 2 dedicated CPU cores ($0.03)", False),
+            # 単位名の途中にあるタグ。
+            ("per session", True),
+            ("per ses<b>sion</b>", True),
+            ("per <b>s</b>ession", True),
+            ("/ ses<wbr>sion", True),
+            ("per agent session", True),
+            ("per agent ses<b>sion</b>", True),
+            ("per user per <b>m</b>onth", True),
+            ("per <b>m</b>inute", True),
+            ("per 1K loo<i>k<b>u</b></i>ps", True),
+            ("per <span>session</span><span>with 1 GB RAM</span>", True),
+            ("per hour<sup>a</sup>", True),
+            ("Per im<b>age</b> pricing is separate", False),
+            ("Per min<b>ute</b> limits apply to requests.", False),
+            ("per <b>1M</b> <i>tokens</i>", False),
+            ("per <b>1M</b><i>tokens</i>", False),
+            ("per <b>m</b>illion tokens", False),
+            # 標準の単位に付く注記と、注記の後ろに続く別の単位。
+            ("per 1M<sup>b</sup>", False),
+            ("per 1M<sup>b</sup> tokens", False),
+            ("per 1M<sup><a>b</a></sup> tokens", False),
+            ("per 1 million<sup>b</sup> tokens", False),
+            ("per 1M<sup>b</sup> images", True),
+            ("per 1M<sup>1</sup> images", True),
+            ("per 1M<sup>b,c</sup> tokens", False),
+            ("per 1M<sup>b,c</sup> images", True),
+            ("per 1M<sup><a>b</a>, <a>c</a></sup> images", True),
+            ("per 1M<sup>b </sup> images", True),
+            ("per 1M<sup>*</sup> images", True),
+            ("per 1<b>M</b>B", True),
+            # 数と寸法は、条件の語数に数えない。"4-core" のように語とつながるものは 1 語と数える。
+            ("per container with 1 GB RAM and your 20 GB disk", True),
+            ("per container with 1,024 MB RAM and your 1.5 GB disk", True),
+            ("per container with your 1 GB RAM and 2 CPU cores", True),
+            ("per container with 1 GB RAM and your disk 1024x1024", True),
+            ("per container with your 1024 × 1024 px image output at high quality", True),
+            ("per container with 1 GB RAM and our extra 4-core CPU", False),
+            ("Per session with 2 volume discounts our enterprise customers also negotiate directly", False),
+            ("Per container with 1 GB RAM and your 20 GB disk is billed separately", False),
+            ("Per container with 1 GB RAM and your 20 GB disk: $0.03", False),
+            # 条件に付く注記は、条件の語数に数えない。
+            ("per container with 1 GB RAM and your disk<sup>1</sup>", True),
+            ("per container with 1 GB RAM and your disk<sup><a>1</a></sup>", True),
+            ("per container with 1 GB RAM and your disk<sup>b,c</sup>", True),
+            ("per container with 1 GB RAM<sup>1</sup> and your disk", True),
+            ("per container with 1 GB RAM and 2 CPUs<sup>b,c</sup>", True),
+            ("per container with 10<sup>6</sup> rows", True),
+            ("per session<sup>b,c</sup>", True),
+            ("Per session with volume discounts our enterprise customers also negotiate directly<sup>1</sup>", False),
+            ("per 1M<b>b</b>", True),
+        ],
+    )
+    def test_unit_block_is_rejected_in_every_layout(self, layout, unit, is_unit):
+        name = "GPT-6.2 Sol"
+        with patch("scraper.providers.openai.get_page_text", return_value=layout.format(name=name, unit=unit)):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (openai._FALLBACKS[name] if is_unit else (3.10, 15.10))
+        assert model.scrape_status == ("fallback" if is_unit else "success")
+
+    # 標準の単位の後ろにある、別のセルやブロックの語を、単位の続きと読まないこと。
+    @pytest.mark.parametrize("note", ["", "<sup>1</sup>"])
+    @pytest.mark.parametrize("text", ["Image input supported", "Requests", "B", "onth"])
+    @pytest.mark.parametrize(
+        "row",
+        [
+            "<tr><td>{name}</td><td>{field} / 1M{note}</td><td>{text}</td></tr>",
+            "<tr><td>{name}</td><th>{field} / 1M{note}</th><th>{text}</th></tr>",
+            "<div><div>{name} {field} / 1M{note}</div><div>{text}</div></div>",
+            "<dl><dt>{name}</dt><dd>{field} / 1M{note}</dd><dd>{text}</dd></dl>",
+        ],
+        ids=["td", "th", "div", "dd"],
+    )
+    def test_unit_does_not_continue_into_the_next_cell_or_block(self, row, text, note):
+        name = "GPT-6.2 Sol"
+        page = "".join(
+            row.format(name=name, field=field, note=note, text=text) for field in ("Input: $3.10", "Output: $15.10")
+        )
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == (3.10, 15.10)
+        assert model.scrape_status == "success"
+
+    # 同じセルの中なら、インラインのタグを挟んでも単位の続きと読むこと。
+    @pytest.mark.parametrize("unit", ["1M <b>images</b>", "1M<span> images</span>", "1M<sup>1</sup> <b>images</b>", "1<b>M</b>B"])
+    def test_unit_continues_across_inline_tags_in_a_cell(self, unit):
+        name = "GPT-6.2 Sol"
+        page = "".join(
+            f"<tr><td>{name}</td><td>{field} / {unit}</td><td>Text</td></tr>" for field in ("Input: $3.10", "Output: $15.10")
+        )
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
+    # 標準の単位に注記が付いていても、後ろのラベルが別の欄を指す価格は採用しないこと。
+    @pytest.mark.parametrize("note", ["", "<sup>1</sup>", "<sup>b</sup>", "<sup><a>b</a></sup>", "<sup>b,c</sup>", "<sup>*</sup>"])
+    def test_label_after_annotated_unit_names_the_field(self, note):
+        name = "GPT-6.2 Sol"
+        page = f"<p>{name} input: $15.10 / 1M{note} output</p><p>{name} output: $3.10 / 1M{note} input</p>"
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            model = _find(openai.scrape(), name)
+        assert (model.price_in, model.price_out) == openai._FALLBACKS[name]
+        assert model.scrape_status == "fallback"
+
+    # 長い条件や、途中にタグが続く単位名でも、読み方が分岐して後戻りが増え続けないこと。
+    @pytest.mark.parametrize(
+        "unit",
+        [
+            "per session" + " with 1 GB" * 400 + " &",
+            "per session with" + " word" * 2000 + " &",
+            "per " + "s<b></b>" * 2000 + " &",
+            "per agent " + "<b>s</b>" * 2000 + " &",
+            "per session with 1 GB" + "<sup>1</sup>" * 1000 + " &",
+            "per session with 1 GB<sup>" + "1, " * 1000 + " &",
+            "per session with" + " 1,024 1024 x 1024 px" * 500 + " &",
+            "per session with" + " at 1024x1024 2" * 500 + " &",
+        ],
+        ids=["conditions", "words", "one-word-tags", "noun-tags", "condition-notes", "note-list", "numbers", "dimensions"],
+    )
+    def test_long_unit_blocks_do_not_backtrack(self, unit):
+        name = "GPT-6.2 Sol"
+        page = self._UNIT_LAYOUTS[0].format(name=name, unit=unit)
+        with patch("scraper.providers.openai.get_page_text", return_value=page):
+            openai.scrape()  # 正規表現のコンパイル時間を計測に含めない。
+            started = time.perf_counter()
+            openai.scrape()
+        assert time.perf_counter() - started < 2.0
 
     # 入れ子の sup が続いても、注記の読み方が分岐して指数的に後戻りしないこと。
     @pytest.mark.parametrize("note", ["<sup><sup>1</sup></sup>", "<sup><b><sup>a</sup></b></sup>"])
@@ -675,6 +838,16 @@ class TestOpenAI:
              None),
             ("<div><h2>Batch</h2><p><b>Cached</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS + "</div>",
              None),
+            # キャッシュの欄は、"Cache" でも "Cached" でも、標準の入力の価格ではない。
+            ("<div><h2>Batch</h2><p>Cached input: $0.10</p><p>Output: $5.05</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p>Cache input: $0.10</p><p>Output: $5.05</p></div><div>" + _TIER_ROWS + "</div>", None),
+            ("<div><h2>Batch</h2><p><b>Cache</b> input: $0.10, output: $5.05</p></div><div>" + _TIER_ROWS
+             + "</div><h2>Standard</h2>" + _STANDARD_ROWS, (3.10, 15.10)),
+            # "Non-cache" は、キャッシュの欄ではなく標準の入力の価格。
+            ("<div><h2>Batch</h2><p>Non-cache input: $1.05</p><p>Output: $5.05</p></div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>No cache input: $1.05</p><p>Output: $5.05</p></div>" + _STANDARD_ROWS, (3.10, 15.10)),
+            ("<div><h2>Batch</h2><p>Without cache input: $1.05</p><p>Output: $5.05</p></div>" + _STANDARD_ROWS,
+             (3.10, 15.10)),
             ("<div><h2>Batch</h2><p>Input and output: $1</p><p>$2 / 1M tokens</p></div><div>" + _TIER_ROWS + "</div>",
              None),
             ("<div><h2>Batch</h2><p>Save up to $2</p><p>Input and output: $1</p></div><div>" + _TIER_ROWS + "</div>", None),
@@ -754,6 +927,24 @@ class TestOpenAI:
             ('<div data-tip="a > b">Input $1 Output $2</div>', True),
             ("<p>Input $1 Output $2</p>", True),
             ("Input $1 Output $2", True),
+            ("<p>Cached input $1 Output $2</p>", False),
+            ("<p>Cache input $1 Output $2</p>", False),
+            ("<p>Cache input $1 Input $3 Output $2</p>", True),
+            ("<p>Non-cache input $1 Output $2</p>", True),
+            ("<p>Non-cached input $1 Output $2</p>", True),
+            ("<p>Non cached input $1 Output $2</p>", True),
+            # インラインのタグの位置に入る空白で、ハイフンの前後が離れる。
+            ("<p>Non-<b>cache</b> input $1 Output $2</p>", True),
+            ("<p><b>Non</b>-cached input $1 Output $2</p>", True),
+            ("<p><b>Non</b>-<b>cached</b> input $1 Output $2</p>", True),
+            ("<p>Input (<b>non</b>-<b>cached</b>): $1 Output $2</p>", True),
+            ("<p>No cache input $1 Output $2</p>", True),
+            ("<p>No-<b>cached</b> input $1 Output $2</p>", True),
+            ("<p>Without cache input $1 Output $2</p>", True),
+            ("<p>Without <b>cached</b> input $1 Output $2</p>", True),
+            ("<p>Volcano cache input $1 Output $2</p>", False),
+            ("<p><b>Cached</b> input $1 Output $2</p>", False),
+            ("<p>-<b>cache</b> input $1 Output $2</p>", False),
         ],
     )
     def test_has_rates_ignores_quoted_attribute_gt(self, snippet, expected):
@@ -774,6 +965,8 @@ class TestOpenAI:
             ("(text)", True),
             ("(non-cached)", True),
             ("(uncached)", True),
+            ("(no cache)", True),
+            ("(without caching)", True),
             ("(cached)", False),
             ("(Cached)", False),
             ("(cache hit)", False),
@@ -886,6 +1079,9 @@ class TestOpenAI:
             "<p>{name} output: $15.10 / 1M tokens Input USD: (USD $<b>3.10</b> )</p><p>{name} input: $3.10</p>",
             "<p>{name} input: $3.10 / 1M tokens Output (text) ( $1,015.10 / 1M tokens)</p><p>{name} output: $15.10</p>",
             "<p>{name} input: $3.10 / 1M tokens Cached input: (text) ($0.31 per million)</p><p>{name} output: $15.10</p>",
+            # 括弧の中の単位に、注記が付いている並び。
+            "<p>{name} output: $15.10 / 1M tokens Input ($3.10 / 1M<sup>b</sup> tokens)</p><p>{name} input: $3.10</p>",
+            "<p>{name} input: $3.10 / 1M<sup>1</sup> Output ($15.10 / 1M<sup><a>b</a>, <a>c</a></sup>)</p><p>{name} output: $15.10</p>",
             # 新しい単位の名前で始まる説明文も、価格の単位ではない。
             "<div>{name}</div><div>Input: $3.10</div><div>Per session pricing</div>"
             "<div>{name} output: $15.10</div><div>Per day limits apply</div>",
@@ -961,6 +1157,7 @@ class TestOpenAI:
             "next-tier-tag-in-price", "next-tier-input-tag-in-price", "next-tier-inline-tag",
             "next-input-parenthesized", "next-input-parenthesized-currency", "next-output-parenthesized-unit",
             "next-cached-parenthesized-note",
+            "next-input-parenthesized-annotated-unit", "next-output-parenthesized-annotated-units",
             "later-block-session-prose", "later-block-prose-period", "later-block-prose-unit-period",
             "later-block-prose-hyphen", "later-block-prose-note",
             "later-block-prose-session-separate", "later-block-prose-condition-sentence", "later-block-prose-period-and-label",

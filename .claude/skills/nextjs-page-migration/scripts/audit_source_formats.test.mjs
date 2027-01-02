@@ -6888,6 +6888,15 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`let g = {}; Reflect.get(window, 'eval')(${swap}); ${write}`,
 		`let g = {}; eval(${swap}); const h = g; h.createElement = null;`,
 		`function run() { let g = {}; eval(${swap}); ${write} } run();`,
+		// frames は window 自身を指す別名。
+		`let g = {}; window.frames.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; root.frames.eval(${swap}); ${write}`,
+		`let g = {}; const w = window["frames"]; w.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; function f(p) { p.eval(${swap}); } f(root["frames"]); ${write}`,
+		`let g = {}; const root = window; const other = root["window"]; const w = root["frames"]; w.eval(${swap}); ${write}`,
+		// 最上位の文書では、parent と top も window 自身を指す。
+		`let g = {}; window.parent.eval(${swap}); ${write}`,
+		`let g = {}; const root = window; root.top.eval(${swap}); ${write}`,
 		// sloppy の関数内の eval は、外側の const を隠す var を作れる。
 		`const g = {}; function run() { eval("var g = document"); ${write} } run();`,
 	]) {
@@ -6898,6 +6907,10 @@ test("keeps receivers and keys unresolved when a named or looked-up eval can reb
 		`const g = {}; eval("1 + 1"); ${write}`,
 		`const g = {}; window['eval']("1 + 1"); ${write}`,
 		`let g = {}; parser.eval("1 + 1"); ${write}`,
+		`let g = {}; const frames = {}; frames.eval("1 + 1"); ${write}`,
+		`let g = {}; const video = {}; function f(p) { p.eval("1 + 1"); } f(video.frames); ${write}`,
+		`let g = {}; const parent = {}; parent.eval("1 + 1"); ${write}`,
+		`let g = {}; const node = {}; function f(p) { p.eval("1 + 1"); } f(node.parent); ${write}`,
 		`let g = {}; log("run 'eval' later"); ${write}`,
 		// 別の関数の中の eval からは、この関数の変数は見えない。
 		`function run() { let g = {}; ${write} } function other() { eval("1 + 1"); } run();`,
@@ -9177,4 +9190,299 @@ test("only exempts established read-only built-ins when checking mapped argument
 	]) {
 		assert.equal(tracedVerdict(body), false, `read-only built-in: ${body}`);
 	}
+});
+
+test("tells quoted members of the same length apart when one of them is a name of the global object", () => {
+	const own = "const root = window; function f(parser) { parser.eval('1'); }";
+	for (const body of [
+		`${own} use(root["window"]); f(root["parser"]);`,
+		`${own} use(root['window']); f(root['parser']);`,
+		`${own} use(root["self"]); f(root["make"]);`,
+		`${own} use(root["window"]); const w = root["parser"]; w.eval('1');`,
+		`${own} use(root["window"]); function get() { return root["parser"]; } f(get());`,
+		`${own} use(root["window"]); f(ok ? root["parser"] : {});`,
+		`${own} use(root["window"]); f(...[root["parser"]]);`,
+		// 式の外にある同じ長さのキー、別の経路の途中のキー、途中の段のキー、ほかのコードが渡す引数。
+		`${own} f(root["parser"]); use(root["window"]);`,
+		`${own} use(root["window"]); f(make.root["window"] || root["parser"]);`,
+		`${own} use(root["self"]["window"]); f(root["make"]["window"]);`,
+		`${own} use(root["window"]); lib.each(f, root["parser"]);`,
+		`${own} use(root["window"]); const { eval: run } = root["parser"]; run('1');`,
+		`${own} use(root["window"]); (root["parser"]).eval('1');`,
+		`${own} use(root["window"]); var w = {}; Object.assign(root["parser"], other); w.eval('1');`,
+		// Reflect.set の第4引数。
+		`${own} use(root["window"]); var w = {}; Reflect.set({}, "w", other, root["parser"]); w.eval('1');`,
+		`${own} use(root["window"]); var w = {}; Reflect.set({}, "w", other, ...[root["parser"]]); w.eval('1');`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	for (const body of [
+		`${own} use(root["parser"]); f(root["window"]);`,
+		`${own} use(root["parser"]); f(root["w\\u0069ndow"]);`,
+		`${own} use(root["parser"]); const w = root["window"]; w.eval('1');`,
+		`${own} use(root["parser"]); function get() { return root["window"]; } f(get());`,
+		`${own} f(root["parser"] || root["window"]);`,
+		`${own} f(...[root["parser"], 1]); f(root["window"]);`,
+		`${own} use(root["parser"]); const { eval: run } = root["window"]; run('1');`,
+		`${own} use(root["parser"]); (root["window"]).eval('1');`,
+		`${own} use(root["parser"]); lib.each(f, root["window"]);`,
+		`${own} use(root["parser"]); var w = {}; Reflect.set({}, "w", other, root["window"]); w.eval('1');`,
+		`${own} use(root["parser"]); var w = {}; Reflect.set({}, "w", other, ...[root["window"]]); w.eval('1');`,
+		`${own} var w = {}; Reflect.set({}, "w", other, ...args); w.eval('1');`,
+		`${own} use(root["window"]); f(root["parent"]);`,
+		`${own} f(root["parent"]);`,
+		`${own} use(root["parser"]); f(root["top"]);`,
+		// 名前をエスケープで書いたキー。
+		`${own} use(root["w\\x69ndow"]); f(root["\\167indow"]);`,
+		// スクリプトが値を入れるメンバーと、どこに入れるか分からない代入があるときは、これまでどおり未解決とする。
+		`${own} use(root["window"]); root["parser"] = window; f(root["parser"]);`,
+		`${own} use(root["window"]); root[k] = window; f(root["parser"]);`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+});
+
+test("takes a number in brackets for a known key, which is no write to another member", () => {
+	const inspect = "function f(w) { [].slice.call(arguments); Array.from(arguments); w.eval('1'); } f({});";
+	for (const write of ["a[0] = 1;", "a[12] = 1;", "a[(0)] = 1;", "a [ 0 ] = 1;", "[a[0]] = [1];", "for (a[0] of b) go();"]) {
+		assert.equal(tracedVerdict(`const a = []; ${write} ${inspect}`), false, `known key: ${write}`);
+	}
+	for (const write of ["a[k] = 1;", "a[k + 1] = 1;", "a[n0] = 1;", "a['sl' + 'ice'] = 1;", "a['slice'] = 1;", "a.slice = 1;", "a[00] = 1;"]) {
+		assert.equal(tracedVerdict(`const a = []; ${write} ${inspect}`), true, `may replace a method: ${write}`);
+	}
+	// 引数と同じ位置への代入と、数値のキーで定義した関数は、これまでどおり追う。
+	assert.equal(tracedVerdict("function f(w) { arguments[0] = window; w.eval('1'); } f({});"), true, "same index");
+	assert.equal(tracedVerdict("function f(w) { arguments[1] = window; w.eval('1'); } f({});"), false, "other index");
+	for (const call of ["o[0](window);", "o['0'](window);", "o[i](window);", "o[0].call(null, window);"]) {
+		for (const key of ["0", "'0'"]) {
+			assert.equal(tracedVerdict(`const o = {}; o[${key}] = function (w) { w.eval('1'); }; ${call}`), true, `o[${key}]: ${call}`);
+		}
+	}
+});
+
+test("ends the trace of a function that calls itself and keeps the receivers on the way apart", () => {
+	const run = "g.eval('1');";
+	const other = [
+		`function walk(n) { return n ? walk(n - 1) : {}; } const g = walk(3); ${run}`,
+		`function walk(n) { return n.a ? walk(n.a) : n.b ? walk(n.b) : n.c ? walk(n.c) : {}; } const g = walk(t); ${run}`,
+		`function walk(n) { return n.a ? walk(n.a) : n.b ? o.walk(n.b) : {}; } const o = { walk }; const g = o.walk(t); ${run}`,
+		`function a(n) { return n ? b(n) : {}; } function b(n) { return a(n - 1); } const g = a(3); ${run}`,
+		`function self(n) { return n ? self.call(this, n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function self(n) { return n.a ? self.call(this, n.a) : n.b ? self.call(this, n.b) : n.c ? self.call(this, n.c) : this; } const g = self.call({}, t); ${run}`,
+		`function find(n) { return n ? this.find(n - 1) : this; } const box = { find }; const g = box.find(3); ${run}`,
+		`function a(n) { return n ? b.call(this, n) : this; } function b(n) { return a.call(this, n - 1); } const g = a.call({}, 3); ${run}`,
+		// 厳格な関数が this を渡しても、受け手があるか、渡した先も厳格なら window にならない。
+		`function s() { return this; } function t() { 'use strict'; return s.call(this); } const g = t.call({}); ${run}`,
+		`function s() { 'use strict'; return this; } function t() { 'use strict'; return s.call(this); } const g = t(); ${run}`,
+		// 2通りの呼び出しが20段続いても、this を読まない関数は経路を区別しない。
+		`${Array.from({ length: 20 }, (_, i) => `function l${i}(n) { return n ? l${i + 1}(1) : l${i + 1}(2); }`).join(" ")} function l20() { return {}; } const g = l0(1); ${run}`,
+		// window になり得ない値は、再帰しても未解決にしない。
+		...["[]", "[1, 2]", "`x`", "'a'.length", "1", "n + 1", "typeof b.w", "!b.w", "new Foo(1)", "/x/", ".5",
+			// 文字列そのものと、その長さや文字。
+			'"x"', '"x".length', "`x`.length", '"x"?.length', '"abc"[0]', "`x${n}`", "`a${`b`}c`", '"a" + b.w',
+			// 作ったばかりのオブジェクトと、数値そのもの。
+			"new Foo", "new lib.Foo", "new lib.Foo()", "new lib[k]", "new Foo(b.w)", "new (f())()", "new class {}()", "new Foo(1) || {}", "new Foo().w + 1", "new.target",
+			"1.", "1.5", "1e-3", "1n", "0xFF", "1_000", "017", "1..w + 1", "1.5 * n"].map(value =>
+			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
+		// スクリプトにあるメソッドは、`new` の後でも中を調べる。
+		`class Box { get() { return {}; } } function walk(n) { return n ? walk(n - 1) : new Box().get(); } const g = walk(3); ${run}`,
+	];
+	const untraced = [
+		// 調べていない値を返し得る関数は、再帰の追跡が終わっても、解決済みとしない。
+		...["b.w", "b?.w", "b[k]", "b.w || {}", "lib.x", "lib.get()", "get(n)", "lib`x`", "[window][0]", "this.w", "/x/.w", "/x/g.w", "/x/?.w", "/x/.w.v", "/x/.get(n)", '"x".w', "'x'?.w", "`x`.w", '"x".length.w', '"x".get(n)', '"abc"[n]',
+			"new Foo().w", "new Foo()?.w", "new Foo()[k]", "new Foo().w.v", "new Foo().w || {}", "new Foo().get(n)", "new lib.Foo(1).w", "new (f())().w", "new (class { w = window; })().w", "new function () { this.w = window; }().w", "new new Foo()().w", "new.target.w",
+			"1..w", "1 .w", "1?.w", "1[k]", "1..get(n)", "1.5.w", ".5.w", "1e3.w", "1.e3.w", "1e-3.w", "1n.w", "1_000n.w", "0x1F.w", "0b1.w", "017.w"].map(value =>
+			`const b = { w: window }; function walk(n) { return n ? walk(n - 1) : ${value}; } const g = walk(3); ${run}`),
+		`const b = { w: window }; function a(n) { return n ? c(n) : b.w; } function c(n) { return a(n - 1); } const g = a(3); ${run}`,
+		`const b = { w: window }; function h() { return b.w; } function walk(n) { return n ? walk(n - 1) : h(); } const g = walk(3); ${run}`,
+		`const b = { w: window }; function walk(n) { return n ? walk(b.w) : n; } const g = walk(3); ${run}`,
+		`const b = { w: window }; var v; function walk(n) { return n ? v : b.w; } v = walk(3); const g = v; ${run}`,
+		`const b = { w: window }; function self(n) { return n ? self.call(this, n - 1) : n === 0 ? this : b.w; } const g = self.call({}, 3); ${run}`,
+	];
+	const global = [
+		`class Box { get() { return window; } } function walk(n) { return n ? walk(n - 1) : new Box().get(); } const g = walk(3); ${run}`,
+		`function walk(n) { return n ? walk(n - 1) : window; } const g = walk(3); ${run}`,
+		`function a(n) { return n ? b(n) : {}; } function b(n) { return n ? a(n - 1) : window; } const g = a(3); ${run}`,
+		`function self(n) { return n ? self.call(this, n - 1) : this; } const g = self.call(window, 3); ${run}`,
+		`function self(n) { return n ? self(n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function self(n) { return n ? self.call(window, n - 1) : this; } const g = self.call({}, 3); ${run}`,
+		`function find(n) { return n ? this.find(n - 1) : this; } const box = { find }; window.find = find; const g = window.find(3); ${run}`,
+		// 厳格な関数では、受け手のない呼び出しの this は undefined で、渡した先の緩い関数でだけ window になる。
+		`function f(n) { 'use strict'; return n ? f.call(window) : this; } const g = f(1); ${run}`,
+		`function show() { return this; } function f(n) { 'use strict'; return n ? f() : show.call((0, this)); } const g = f.call({}, 1); ${run}`,
+		`function s() { return this; } function t() { 'use strict'; return s.call(this); } const g = t(); ${run}`,
+		`function s() { return this; } function t() { 'use strict'; return s.apply(this, []); } const g = t(); ${run}`,
+		`function f(n) { return n ? f.call(this, n - 1) : this; } function t() { 'use strict'; return f.call(this, 2); } const g = t(); ${run}`,
+		`function a(n) { 'use strict'; return n ? b.call(this) : a(1); } function b() { return this; } const g = a.call({}, 0); ${run}`,
+		// 途中の呼び出しで this が window に変わる、互いに呼び合う関数。
+		`function a(n) { return n ? this : b.call(window); } function b() { return a.call(this); } const g = b.call({}); ${run}`,
+		`var s; function a() { s = this; return b.call(window); } function b(n) { return n ? s : a.call(this); } const g = b.call({}); ${run}`,
+	];
+	const started = performance.now();
+	for (const body of other) assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	for (const body of untraced) assert.equal(tracedVerdict(body), true, `not traced: ${body}`);
+	for (const body of global) assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	const elapsed = performance.now() - started;
+	assert.ok(elapsed < 2000, `tracing recursive functions took ${elapsed.toFixed(0)}ms`);
+});
+
+test("traces the value of a member named like the global object on a receiver that is another object", () => {
+	const run = "g.eval('1');";
+	const rec = (receiver, member = "window") => `function s(n) { return n ? s.call(${receiver}, n - 1) : this.${member}; } const g = s.call({}, 1); ${run}`;
+	const own = [
+		// 受け手がどれも window でなく、そのメンバーにも window を入れていない。
+		rec("this"), rec("{ window: {} }"), rec("{ window: maker }"), rec("{ self: window }"), rec("this", "parent"),
+		`const b = { window: {} }; b.window = {}; ${rec("b")}`,
+		`const b = { get window() { return {}; } }; ${rec("b")}`,
+		// 自分のメンバーを読み直す値でも、追跡が終わる。
+		`const b = { window: {} }; b.window = b.window; const c = { window: b.window }; ${rec("c")}`,
+		// 分割代入・引数・ラベルの名前は、オブジェクトのメンバーではない。
+		`const { window: w } = lib; const { self } = lib; const k = ({ self }) => { go(); }; ${rec("{}", "self")}`,
+		`log(a, self, b); ${rec("{}", "self")}`,
+		// 名前が分からないキーの値も、展開や代入元の中身も、分かっていれば調べる。
+		rec("{ [k]: 1 }"), rec('{ ["a"]: window }'), rec("{ ...{ a: 1 } }"),
+		`const b = { [k]: {} }; const g = b.window; ${run}`, `const b = { [k]() { return window; } }; const g = b.window; ${run}`,
+		`class B { [k] = 1; } const b = new B(); ${rec("b")}`,
+		`const b = {}; Object.assign(b, { window: {} }); ${rec("b")}`,
+		// 残りのメンバー・配列・引数の `...` は、オブジェクトへの展開ではない。
+		`const { a, ...rest } = lib; ${rec("{}")}`,
+		`const k = ({ a, ...rest }) => { go(rest); }; ${rec("{}")}`,
+		`use([...a], f(1, ...c)); ${rec("{}")}`,
+		// 再帰しない関数が返す値は、調べきれなくても、今までどおり解決済みとする。
+		`const b = { ...lib }; const g = b.window; ${run}`,
+		`const b = Object.create(lib); const g = b.window; ${run}`,
+		// スクリプトが書いたプロトタイプ・null・組み込みのものは、中身が分かる。
+		rec("Object.create(null)"), rec("Object.create({ a: 1 })"), rec("{ __proto__: null }"), rec("{ __proto__: { a: 1 } }"), rec("Object.create({}, { a: { value: 1 } })"),
+		`const p = { window: {} }; const b = Object.create(p); ${rec("b")}`,
+		`const p = Object.create(null); const b = Object.create(p); ${rec("b")}`,
+		`const b = {}; Object.setPrototypeOf(b, null); b[k] = maker; ${rec("b")}`,
+		`class A { a = 1; } class B extends A {} ${rec("new B()")}`, `class B extends HTMLElement {} ${rec("new B()")}`, `const A = class {}; class B extends (A) {} ${rec("new B()")}`,
+		`function A() {} function B() {} B.prototype = Object.create(A.prototype, { constructor: { value: B } }); ${rec("new B()")}`,
+		`function A() {} function B() {} A.prototype = B.prototype = { a: 1 }; ${rec("new B()")}`, `function A() {} function B() {} B.prototype = new A(1); ${rec("new B()")}`,
+		// 計算したキーと省略した書き方の `__proto__` は、ふつうのメンバー。
+		`const b = { ["__proto__"]: lib, c: { __proto__ } }; ${rec("{}")}`,
+		`lib.create(lib.x); ${rec("{}")}`, `const b = { a: c ? d.__proto__ : lib }; ${rec("{}")}`,
+		// `new` で作ったオブジェクトのメンバーも、スクリプトが入れた値を調べる。
+		...["new B()", "new B", "new B().window", 'new B()["window"]', "new B().w.window"].map(value => `class B { window = {}; w = {}; } const g = ${value}; ${run}`),
+		`class B { window = window; } const g = new B(); ${run}`,
+		`class B { a = 1; } function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
+		...["new (b).window", "new (b).window()", "new b.window", "new b.window()"].map(value => `const b = { window: window }; const g = ${value}; ${run}`),
+	];
+	const global = [
+		rec("{ window: window }"), rec("{ window }"), rec("{ 'window': window }"), rec("{ ['window']: window }"),
+		rec("{ self: window }", "self"), rec("{ a: 1, parent: globalThis }", "parent"),
+		// メンバーの値を集めきれないときは、再帰の追跡が終わっても、解決済みとしない。
+		rec("{ [k]: window }"), rec("{ a: 1, [k]: window }"), rec("{ ...lib }"), rec("{ a: 1, ...lib }"), rec("{ get [k]() { return window; } }"),
+		`class B { [k] = window; } const b = new B(); ${rec("b")}`,
+		`class B { a = 1; static [k] = window; } ${rec("B")}`,
+		`const b = { [k]: window }; const g = b.window; ${run}`,
+		`const b = {}; Object.assign(b, lib); ${rec("b")}`,
+		`const b = {}; Object.assign(b, { a: 1 }, ...list); ${rec("b")}`,
+		`const b = { window: window }; ${rec("b")}`,
+		`const b = {}; b.window = window; ${rec("b")}`,
+		`const b = {}; b["window"] = window; ${rec("b")}`,
+		`const b = {}; b[k] = window; ${rec("b")}`,
+		`const b = {}; Object.defineProperty(b, "window", { value: window }); ${rec("b")}`,
+		`const b = Object.assign({}, { window: window }); ${rec("b")}`,
+		`const b = { get window() { return window; } }; ${rec("b")}`,
+		`class B { self = window; } ${rec("new B()", "self")}`,
+		`const root = window; const b = { window: root }; ${rec("b")}`,
+		`const h = (b = { self: window }) => { go(b); }; ${rec("h", "self")}`,
+		// 中身の分からないプロトタイプは、メンバーの値を持ち得る。
+		...["Object.create(lib)", "{ __proto__: lib }", "{ a: 1, '__proto__': lib.x }", "Object.create({}, lib)", "Object.create({}, { window: { value: window } })", "Object.create(...list)", "Object.create.call(Object, lib)"].map(value => `const b = ${value}; ${rec("b")}`),
+		...["Object.setPrototypeOf(b, lib)", "Reflect.setPrototypeOf(b, lib)", "Object.setPrototypeOf(...list)", "b.__proto__ = lib", 'b["__proto__"] = lib', "b.__proto__ = lib || {}", 'Reflect.set(b, "__proto__", lib)'].map(write => `const b = {}; ${write}; ${rec("b")}`),
+		...["lib.Base", "Base", "mix(Object)"].map(parent => `class B extends ${parent} {} ${rec("new B()")}`),
+		`import { Base } from "x"; class B extends Base {} ${rec("new B()")}`,
+		`let A = class {}; A = lib; class B extends A {} ${rec("new B()")}`,
+		`function B() {} B.prototype = lib; ${rec("new B()")}`,
+		`const p = lib; const b = Object.create(p); ${rec("b")}`,
+		`function mk(p) { return Object.create(p); } ${rec("mk(lib)")}`,
+		`const p = {}; function mk(p) { return Object.create(p); } ${rec("mk(lib)")}`,
+		`const mk = Object.create.bind(Object, lib); ${rec("mk()")}`, `const mk = Object.create.bind(Object); ${rec("mk(lib)")}`,
+		// `new` で作ったオブジェクトのメンバー。
+		...["new B().window", 'new B()["window"]', "new B(1, [2]).window", "new B().w.window"].map(value => `class B { window = window; w = { window }; } const g = ${value}; ${run}`),
+		`class B { constructor() { this.parent = window; } } const g = new B().parent; ${run}`,
+		`class B { get window() { return window; } } const g = new B().window; ${run}`,
+		`class B { window = window; } (new B().window).eval('1');`,
+		`class B { window = window; } function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
+		`class B extends lib.Base {} function w(n) { return n ? w(n - 1) : new B().window; } const g = w(3); ${run}`,
+		`function s(n) { return n ? s.call({ window: window }, 0) : this["window"]; } const g = s.call({}, 1); ${run}`,
+		// 再帰しない関数と、メソッドの this でも同じ。
+		`function s() { return this.window; } const g = s.call({ window: window }); ${run}`,
+		`function find(n) { return n ? this.find(0) : this.self; } const box = { find, self: window }; const g = box.find(1); ${run}`,
+		`const b = { window: window }; const g = b.window; ${run}`,
+	];
+	for (const body of own) assert.equal(tracedVerdict(body), false, `own member: ${body}`);
+	for (const body of global) assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+});
+
+test("awaits a regular expression, which is masked to spaces, as an object that may inherit a then", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	for (const body of [
+		"async function go() { f(await /x/g); }",
+		"async function go() { const g = await /x/; g.eval('1'); }",
+		"async function go() { f(ok ? await /x/ : {}); }",
+		"const go = async () => { f(await (/x/)); };",
+	]) {
+		assert.equal(tracedVerdict(`${f} ${write} ${body}`), true, `may be global: ${body}`);
+		assert.equal(tracedVerdict(`${f} ${body}`), false, `no then: ${body}`);
+	}
+	// 非同期関数の外の await は変数の名前で、正規表現を待つ式ではない。
+	assert.equal(tracedVerdict(`${f} ${write} const await = {}; const g = await; g.eval('1');`), false, "identifier");
+});
+
+test("keeps a quoted member unresolved when a variable or a call may write it on the global object", () => {
+	const use = `function f(p) { p.eval('1'); } use(root["window"]); f(root["parser"]);`;
+	const root = "var root = window;";
+	for (const body of [
+		`var parser = window; ${root} ${use}`,
+		`parser = window; ${root} ${use}`,
+		`function parser() {} ${root} ${use} parser = window;`,
+		`${root} Object.assign(root, { parser: window }); ${use}`,
+		`${root} Object.assign(root, other); ${use}`,
+		`${root} Object.defineProperty(root, "parser", { value: window }); ${use}`,
+		`${root} Object.defineProperties(root, { parser: { value: window } }); ${use}`,
+		`${root} Reflect.set(root, "parser", window); ${use}`,
+		`${root} Reflect.set({}, "parser", window, root); ${use}`,
+	]) {
+		assert.equal(tracedVerdict(body), true, `may be global: ${body}`);
+	}
+	for (const body of [
+		// グローバルオブジェクトのプロパティにならない変数と、ほかのオブジェクトやほかの名前への書き込み。
+		`function q() { let parser = window; return 1; } ${root} ${use}`,
+		`function q() { var parser = window; return 1; } ${root} ${use}`,
+		`${root} Object.assign({}, { parser: window }); ${use}`,
+		`${root} Object.defineProperty({}, "parser", { value: window }); ${use}`,
+		`${root} Reflect.set(root, "other", window); ${use}`,
+	]) {
+		assert.equal(tracedVerdict(body), false, `not global: ${body}`);
+	}
+	// モジュールの最上位の変数は、グローバルオブジェクトのプロパティにならない。
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; var parser = window; ${root} ${use} ${TRACER_USE}`, true), false, "module variable");
+});
+
+test("does not take an awaited regular expression for a missing receiver", () => {
+	const self = "function s() { return this; }";
+	const run = "g.eval('1');";
+	const go = receiver => `${self} async function go() { const g = s.call(${receiver}); ${run} } go();`;
+	for (const receiver of ["await /x/", "await (/x/)", "ok ? await /x/ : {}", "ok ? /x/ : {}"]) {
+		assert.equal(tracedVerdict(go(receiver)), false, `regular expression: ${receiver}`);
+		assert.equal(tracedVerdict(`const o = { m() { this.eval('1'); } }; async function go() { o.m.call(${receiver}); }`), false, `method: ${receiver}`);
+	}
+	for (const receiver of ["", "await null", "await undefined", "await void 0", "ok ? await /x/ : null"]) {
+		assert.equal(tracedVerdict(go(receiver)), true, `missing: ${receiver}`);
+	}
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	assert.equal(tracedVerdict(`${write} ${go("await /x/")}`), true, "inherited then");
+});
+
+test("tells from where an argument is written whether await in it is a name", () => {
+	const f = "function f(w) { w.eval('1'); }";
+	const write = "RegExp.prototype.then = r => { r(window); };";
+	assert.equal(tracedVerdict(`${f} ${write} const await = {}; f(await);`), false, "identifier argument");
+	assert.equal(tracedVerdict(`${f} ${write} function h(p) { f(p); } const await = {}; h(await);`), false, "relayed identifier argument");
+	assert.equal(tracedVerdict(`${f} ${write} const await = window; f(await);`), true, "identifier that holds the global object");
+	assert.equal(tracedVerdict(`${f} ${write} async function go() { f(await /x/); }`), true, "awaited regular expression");
+	assert.equal(hasSyntheticDispatchInScript(`let key = 'scrollTo'; ${f} ${write} f(await /x/); ${TRACER_USE}`, true), true, "module");
 });

@@ -305,7 +305,7 @@ flowchart LR
 | 項目 | 内容 |
 |---|---|
 | 共有プロジェクト | Drive からの追加は**非公開プロジェクトのみ** |
-| 同期 | Drive 側の変更は定期的に反映。大きいプロジェクトでは数時間かかることがある |
+| 同期 | Drive 側の変更は、**プロジェクトを開いたとき**に定期的に反映される。開いたままのプロジェクトには、最近の変更が反映されていないことがあるため、開き直して確認する。大きいプロジェクトでは数時間かかることがある |
 | 変換形式 | ドキュメントは Markdown、スプレッドシートは全タブを CSV、スライドはテキスト |
 | RAG | 知識量が増えると自動で検索方式に切り替わり、容量が最大約10倍になる |
 | 新版プロジェクト | ベータ版が順次展開中で、画面や挙動が異なる場合がある |
@@ -345,7 +345,7 @@ flowchart LR
 | ストリーミング方式のファイルは実体が PC にない | 対象を「オフラインで使用可能」にするか、ミラー方式にする |
 | `.gdoc` `.gsheet` は本文を含まない参照ファイル | Google 形式はコネクタで読む。一括処理は Office 形式などに書き出す |
 | 同期フォルダへの直接書き込みで競合・上書きの報告がある | **通常のローカル作業フォルダ**にコピーして処理し、確認後に戻す |
-| 同期前にミラーフォルダを削除するとデータを失う恐れ | 同期完了を確認してから操作する |
+| ミラー方式のままフォルダを削除すると、クラウド側のファイルもゴミ箱に移る。同期前ならデータを失う恐れ | 次の順で操作する: ①同期の完了を確認する → ②ストリーミング方式に切り替える → ③Drive for desktop を終了する → ④古いミラーフォルダを削除する |
 
 ### 9.3 推奨する安全な流れ
 
@@ -447,6 +447,7 @@ flowchart LR
 - [ ] 仕事の情報は、会社が許可したアカウントとプランで扱う
 - [ ] 共有・削除系は Always ask か Blocked にした
 - [ ] 出所が不明なファイルを読ませる前に、書き込み権限と、画面にある Web 関連の設定(**Web search**、コード実行とその外部通信、組み込みブラウザ、Claude in Chrome)を OFF にする。Web search を OFF にできない場合は読ませない。**これらを OFF にしても web fetch の経路は閉じない**ため、自分が共有していない URL の取得は拒否する(下の説明を参照)
+- [ ] 出所が不明なファイルを開く前に、コンピュータ操作(**Enable computer use**)を OFF にし、OFF になったことを確認する。個人向けプランでは **Settings > Capabilities**(項目がない場合は **Settings > System**)、Team / Enterprise では、まず自分のデスクトップアプリの同じ場所で OFF にし、そのうえで Owner に **Organization settings > Capabilities** での OFF を依頼する。**OFF を確認できない場合は、そのセッションではファイルを開かない**
 - [ ] 使わないコネクタは、チャットごとに OFF にする
 - [ ] 承認画面では、対象ファイルと共有先を読んでから許可する
 - [ ] 依頼していない操作を始めたら、すぐに停止する
@@ -572,6 +573,7 @@ sequenceDiagram
 | Web 検索の ON / OFF | https://support.claude.com/en/articles/10684626 |
 | Web のリンクを開くときの確認 | https://claude.com/docs/cowork/guide/web-links.md |
 | コード実行と通信の設定 | https://support.claude.com/en/articles/12111783 |
+| コンピュータ操作の ON / OFF | https://support.claude.com/en/articles/14128542-let-claude-use-your-computer-in-cowork |
 | 組み込みブラウザ | https://support.claude.com/en/articles/16607400 |
 | 組み込みブラウザの管理者設定 | https://claude.com/docs/cowork/browser-setup |
 | プロジェクト | https://support.claude.com/en/articles/9517075 |
